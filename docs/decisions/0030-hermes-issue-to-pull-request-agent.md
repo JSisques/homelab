@@ -1,6 +1,6 @@
 # ADR-0030: Hermes turns labelled issues into pull requests, and only the owner merges
 
-- **Status:** Accepted (GitHub App identity proposed)
+- **Status:** Accepted
 - **Date:** 2026-11-28
 
 ## Decision
@@ -26,10 +26,10 @@ Hermes is a development agent that works on GitHub issues on its own, from the i
 |-------|--------------------|
 | Hermes only follows comments written by the owner | The comment author is checked before the comment reaches the agent |
 | Only the owner merges | Branch protection on `main`, and Hermes's credentials have no merge permission |
-| Hermes only works on repositories the owner allows | An explicit allowlist. Proposed: Hermes is a GitHub App, and installing it on a repository is the allowlist |
+| Hermes only works on repositories the owner allows | An explicit allowlist. Hermes is a GitHub App, and installing it on a repository is the allowlist ([ADR-0032](0032-hermes-network-egress.md)) |
 | A merge attempt is detectable | Hermes logs every action it attempts on GitHub |
 
-**Notifications:** the review request on GitHub for now. Telegram is wanted later.
+**Notifications:** the review request on GitHub, and a Telegram message from the notification bot ([ADR-0032](0032-hermes-network-egress.md)).
 
 **Pilot:** the first repository is `JSisques/skills`.
 

@@ -9,9 +9,7 @@ Undecided topics, ordered by the release that needs them. When one is resolved, 
 | Topic | Recommendation | Needed by | Where |
 |-------|----------------|-----------|-------|
 | Domains beyond monitoring, tools, and media | See the catalog | Each domain's release | [domains.md](domains.md) |
-| One VPN or two | Two: admin VPN in `network`, friends VPN in `games` | `network` / `games` | [ADR-0010](decisions/0010-vpn-only-access.md) |
-| Hermes identity on GitHub | A GitHub App, whose installation on a repository is the allowlist | Hermes pilot | [ADR-0030](decisions/0030-hermes-issue-to-pull-request-agent.md) |
-## Needed to build release 1
+| One VPN or two | Two: admin VPN in `network`, friends VPN in `games` | `network` / `games` | [ADR-0010](decisions/0010-vpn-only-access.md) |## Needed to build release 1
 
 None left. The six questions found while planning release 1 were answered by [ADR-0024](decisions/0024-plan-guard-before-apply.md) to [ADR-0029](decisions/0029-renovate-app-and-commit-types.md).
 
@@ -26,5 +24,6 @@ None left. The six questions found while planning release 1 were answered by [AD
 | Portainer | Keep it, or drop it because clicking changes into containers creates drift from Git | Release 2 |
 | Hermes credentials | How Hermes authenticates to OpenCode, the model providers, GitHub, and Engram Cloud, with secrets per [ADR-0006](decisions/0006-secrets-management.md). What it may change and how it works are decided in [ADR-0030](decisions/0030-hermes-issue-to-pull-request-agent.md) and [ADR-0031](decisions/0031-hermes-engram-memory-scope.md) | Hermes pilot |
 | Hermes polling interval | How often Hermes polls GitHub for labelled issues and review work ([ADR-0030](decisions/0030-hermes-issue-to-pull-request-agent.md)) | Hermes pilot |
+| Egress proxy software | Which proxy enforces the domain allowlist with temporary permissions, and how the approval bot changes them ([ADR-0032](decisions/0032-hermes-network-egress.md)) | Hermes pilot |
 | Where Engram Cloud runs | The Engram Cloud server shared by the owner and Hermes ([ADR-0031](decisions/0031-hermes-engram-memory-scope.md)): which LXC, and how it is reached over HTTPS | Hermes pilot |
 | Order of the remaining domains | After `control`, `platform`, and `monitoring` ([ADR-0012](decisions/0012-rollout-order.md)) | Release 3 |
