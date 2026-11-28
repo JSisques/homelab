@@ -17,7 +17,7 @@ Hermes and its OpenCode use Engram, synced with a separate Engram Cloud server t
 
 **Where Hermes runs:** in its own LXC in the `ai` domain, never in the Engram LXC. Hermes reaches Engram only over the network, with its managed token.
 
-**Where Engram Cloud runs:** in the `engram` LXC of the `ai` domain, shared with `cookidoo-mcp` as the catalog groups them ([domains.md](../domains.md)). It runs with its Postgres database, and is reached over HTTPS through Traefik, because clients with a bearer token require HTTPS.
+**Where Engram Cloud runs:** in the `engram` LXC of the `ai` domain, shared with `cookidoo-mcp` as the catalog groups them ([domains.md](../domains.md)). It runs with its Postgres database. Clients with a bearer token require HTTPS, so **Engram Cloud serves its own TLS certificate**, and Hermes connects to it directly, not through Traefik ([ADR-0032](0032-hermes-network-egress.md)).
 
 **Telling Hermes's memories apart**, in two layers:
 
@@ -43,7 +43,7 @@ Verified in the Engram documentation and source (`gentleman-programming/engram`,
 - Hermes must not sync through `POST /sync/push`, where attribution can be forged.
 - Residual risk: an injected memory inside an allowed project still reaches the owner's sessions on that project.
 - A flaw in `cookidoo-mcp` shares a container with the memory of every project.
-- Engram Cloud needs the internal domain and TLS of the `network` domain ([open questions](../open-questions.md)) before Hermes or the owner can sync with it.
+- Engram Cloud needs a certificate of its own, managed apart from Traefik's. Where it comes from depends on the internal domain and TLS of the `network` domain ([open questions](../open-questions.md)), so nobody can sync with it before that is decided.
 
 ## Alternatives rejected
 
@@ -53,6 +53,7 @@ Verified in the Engram documentation and source (`gentleman-programming/engram`,
 | The shared `ENGRAM_CLOUD_TOKEN` | Its `ENGRAM_CLOUD_ALLOWED_PROJECTS` allowlist applies to every client of the server, so it cannot limit Hermes alone |
 | No way to tell memories apart | An injected memory could not be found or removed |
 | Only the `hermes/` prefix | It is a convention, not a guarantee |
+| Engram Cloud behind Traefik for Hermes | Traefik fronts every service, and the firewall cannot restrict by requested host. Excluding Hermes from every other router fails open when a new service forgets it |
 | Engram Cloud in an LXC of its own | Allowed by the grouping rule ([ADR-0002](0002-lxc-grouping-rule.md)), since neither service accepts connections from the internet. The owner kept the catalog grouping |
 | Hermes in the Engram LXC | A compromised Hermes would read the database directly and bypass the grants |
 | A new `development` domain for Hermes | A domain with a single service. Hermes is an AI agent that depends on Engram, which is already in `ai` |

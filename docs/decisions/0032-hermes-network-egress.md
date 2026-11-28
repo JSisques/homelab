@@ -7,8 +7,8 @@
 
 **LAN:** blocked by default by the Proxmox firewall on the Hermes LXC, managed with OpenTofu. Hermes may reach only:
 
-- Engram Cloud ([ADR-0031](0031-hermes-engram-memory-scope.md))
-- The egress proxy
+- Engram Cloud, directly on its HTTPS port in the `engram` LXC, never through Traefik ([ADR-0031](0031-hermes-engram-memory-scope.md))
+- The egress proxy, on its proxy port
 
 It cannot reach the Proxmox host, the deploy agent, the NAS, or any other service. **It has no DNS either**: Squid resolves the names of what Hermes requests, and the addresses of the proxy and Engram Cloud are fixed in the Hermes LXC configuration (`/etc/hosts`).
 
@@ -88,6 +88,7 @@ No current or planned repository needs Hermes to reach the LAN.
 | A proxy written for this homelab | A security boundary written from scratch |
 | A proxy that decrypts TLS | More risk and complexity, and not needed to filter by domain |
 | Relying on `HTTPS_PROXY` alone | Hermes could ignore it and connect directly |
+| Reaching Engram Cloud through Traefik | Traefik fronts every service. Reaching it would let Hermes request any of them |
 | DNS through AdGuard | Data can be sent out encoded in DNS queries, such as `<data>.attacker-domain.com`, which AdGuard forwards to the attacker's DNS server. The proxy never sees them |
 | Allowlist changed only by pull request | Every new domain would cost a merge plus a polling cycle |
 | Approval from Telegram applied permanently | Permanent configuration outside Git, never reviewed |
