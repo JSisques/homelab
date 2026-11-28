@@ -102,7 +102,7 @@ What describes the infrastructure never lives inside it.
 | Asset | Lives in | Recovery |
 |-------|----------|----------|
 | Code and configuration | GitHub | `git clone` |
-| Secrets (`.env`) | Control LXC, NAS copy, encrypted offsite copy | [ADR-0006](decisions/0006-secrets-management.md) |
+| Secrets (`.env`) | Control LXC, NAS copy, encrypted offsite copy. Each LXC receives only the keys it declares | [ADR-0006](decisions/0006-secrets-management.md), [ADR-0034](decisions/0034-per-lxc-secrets.md) |
 | OpenTofu state | AWS S3, versioned and encrypted client-side | [ADR-0007](decisions/0007-encrypted-remote-state.md), [ADR-0018](decisions/0018-state-bucket-on-aws-s3.md) |
 
 ```mermaid
