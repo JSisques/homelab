@@ -10,7 +10,7 @@ Hermes is a development agent that works on GitHub issues on its own, from the i
 **Flow:**
 
 1. The owner adds a label to an issue. The issue must be atomic and well defined, with written acceptance criteria.
-2. Hermes polls GitHub periodically and picks up labelled issues. No webhook is used.
+2. Hermes polls GitHub **every 5 minutes** while idle, like the deploy agent ([ADR-0021](0021-agent-polling-and-health-check.md)), and picks up labelled issues. When it finishes an issue or review work, it polls at once instead of waiting for the next cycle. No webhook is used.
 3. Hermes implements the issue and opens a pull request.
 4. When the pull request is ready, Hermes asks the owner for review. That notification ends the issue's work.
 
