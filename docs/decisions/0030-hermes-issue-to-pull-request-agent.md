@@ -20,7 +20,17 @@ Hermes is a development agent that works on GitHub issues on its own, from the i
 |-------|------------|---------|
 | `hermes` | The owner | Work on this issue. The only label that starts work |
 | `hermes:working` | Hermes | Hermes is working on it |
-| `hermes:blocked` | Hermes | Hermes gave up after its CI attempts, ran out of quota ([ADR-0033](0033-hermes-models-and-budget.md)), or the issue changed after it was labelled |
+| `hermes:blocked` | Hermes | Hermes gave up after its CI attempts, ran out of quota ([ADR-0033](0033-hermes-models-and-budget.md)), the issue is missing a required section, or the issue changed after it was labelled |
+
+**Issue format:** every allowed repository has a GitHub issue form, `.github/ISSUE_TEMPLATE/hermes.yml`, with three required sections:
+
+| Section | Holds |
+|---------|-------|
+| Goal | What the issue must achieve, in one or two sentences |
+| Acceptance criteria | The list Hermes must meet, and the one the pilot measures against |
+| Out of scope | What Hermes must not change |
+
+The form only enforces the sections on the GitHub website. An issue created through the API or `gh` skips it, so Hermes checks the sections itself before it starts. If one is missing, it applies `hermes:blocked` and tells the owner what is missing.
 
 **Which issues Hermes takes:**
 
@@ -82,7 +92,8 @@ Polling follows the same pull pattern as the deploy agent: nothing in the homela
 
 ## Consequences
 
-- An issue without acceptance criteria cannot be judged by the pilot criteria. Allowed repositories need an issue template with an acceptance criteria section.
+- Every issue has the same structure, so a failed pull request can be traced to the model or to a badly written issue.
+- Even a trivial issue needs its three sections filled in.
 - A labelled issue waits up to one polling interval, plus the issue in progress.
 - The owner's review comments wait until the issue in progress is finished.
 - Pull requests accumulate while the owner does not review them. Hermes keeps taking new issues.
@@ -104,6 +115,8 @@ Polling follows the same pull pattern as the deploy agent: nothing in the homela
 | Trusting a label without checking who applied it | Hermes could assign itself work |
 | Only issues written by the owner | Useful issues opened by others would need to be rewritten. The owner's label already approves the text |
 | Ignoring edits made after the label | The author could replace the approved text with instructions |
+| Free-form issues with only an acceptance criteria section | Pilot failures could not be told apart from badly written issues, and nothing would say what Hermes must not change |
+| Trusting the issue form alone | Issues created through the API skip it |
 | Pilot on `homelab` | Its merges are deployed to the infrastructure |
 | Pilot on `skills` alone | Reaching 10 issues would take longer, and it shows only one kind of work |
 | `portfolio` with the `preview` environment unprotected | Code written by Hermes would run with a Cloudflare token before the owner reviews it |
