@@ -33,6 +33,8 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0027](0027-release-please-token.md) | release-please uses a fine-grained token, and only `main` can be deployed | Accepted |
 | [0028](0028-bpg-provider-and-debian-13.md) | `bpg/proxmox` provider pinned to an exact version, and Debian 13 in every LXC | Accepted |
 | [0029](0029-renovate-app-and-commit-types.md) | Renovate runs as the hosted app, and its commit type follows what reaches the server | Accepted |
+| [0030](0030-hermes-issue-to-pull-request-agent.md) | Hermes turns labelled issues into pull requests, and only the owner merges | Accepted (GitHub App identity proposed) |
+| [0031](0031-hermes-engram-memory-scope.md) | Hermes shares Engram memory only for the projects it works on | Accepted |
 
 ## Statuses
 

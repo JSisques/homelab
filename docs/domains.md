@@ -25,7 +25,7 @@ From [ADR-0002](decisions/0002-lxc-grouping-rule.md):
 | `media` | jellyfin \| downloads (qbittorrent, prowlarr, sonarr, radarr, pyload, metube) | qBittorrent accepts peer connections from the internet |
 | `tools` | it-tools, stirling-pdf | — |
 | `automation` | n8n | — |
-| `ai` | engram, cookidoo-mcp | — |
+| `ai` | engram, cookidoo-mcp \| hermes | Hermes processes text from public repositories and must not reach the Engram database directly ([ADR-0031](decisions/0031-hermes-engram-memory-scope.md)) |
 | `storage` | rustfs \| pbs | PBS must be a VM |
 | `games` | minecraft + friends VPN \| soulfire | Minecraft is reached by people outside the household |
 
