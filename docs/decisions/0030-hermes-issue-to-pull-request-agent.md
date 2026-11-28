@@ -14,6 +14,19 @@ Hermes is a development agent that works on GitHub issues on its own, from the i
 3. Hermes implements the issue and opens a pull request.
 4. When the pull request is ready, Hermes asks the owner for review. That notification ends the issue's work.
 
+**Labels:**
+
+| Label | Applied by | Meaning |
+|-------|------------|---------|
+| `hermes` | The owner | Work on this issue. The only label that starts work |
+| `hermes:working` | Hermes | Hermes is working on it |
+| `hermes:blocked` | Hermes | Hermes gave up after its CI attempts, ran out of quota ([ADR-0033](0033-hermes-models-and-budget.md)), or the issue changed after it was labelled |
+
+**Which issues Hermes takes:**
+
+- Any issue, whoever wrote it, as long as **the owner applied `hermes`**. Hermes checks the issue timeline for who applied the label, not only that it is there. Applying the label means the owner approves the issue text.
+- If anyone other than the owner edits the issue after the label was applied, Hermes stops, applies `hermes:blocked`, notifies the owner, and waits for the owner to apply `hermes` again.
+
 **Work order:**
 
 - Hermes develops **one issue at a time**.
@@ -63,6 +76,8 @@ The pilot repositories publish only after two merges by the owner. Checked on 20
 | `skills` | release-please opens a release pull request | Merging the release pull request publishes `@jsisques/skills` to npm. A mistake that gets through would be installed into other people's agents |
 | `portfolio` | release-please opens a release pull request | Production deploys only release tags, never `main`. But `preview.yml` builds every pull request from the repository itself, Hermes's included, with a Cloudflare token, before the owner reviews it. The `preview` environment had no protection rules |
 
+In a public repository only collaborators with triage access can apply labels, but Hermes's own GitHub App can apply them too. An injected instruction could make Hermes label other issues and assign itself work, so the presence of the label is not enough. An issue author can also edit the issue after it is labelled and replace the text the owner approved.
+
 Polling follows the same pull pattern as the deploy agent: nothing in the homelab is exposed to the internet.
 
 ## Consequences
@@ -86,6 +101,9 @@ Polling follows the same pull pattern as the deploy agent: nothing in the homela
 | Review work interrupts the issue in progress | Leaves work half done |
 | Hermes may merge in some cases | Removes the only human gate before production |
 | Following comments from anyone | Any GitHub user could instruct the agent |
+| Trusting a label without checking who applied it | Hermes could assign itself work |
+| Only issues written by the owner | Useful issues opened by others would need to be rewritten. The owner's label already approves the text |
+| Ignoring edits made after the label | The author could replace the approved text with instructions |
 | Pilot on `homelab` | Its merges are deployed to the infrastructure |
 | Pilot on `skills` alone | Reaching 10 issues would take longer, and it shows only one kind of work |
 | `portfolio` with the `preview` environment unprotected | Code written by Hermes would run with a Cloudflare token before the owner reviews it |
