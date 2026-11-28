@@ -14,6 +14,15 @@ It cannot reach the Proxmox host, the deploy agent, the NAS, or any other servic
 
 **Internet:** only through an **egress proxy** with a domain allowlist. The base allowlist holds GitHub, the model providers' APIs, and the package registries the owner approves.
 
+**The proxy is Squid**, from the Debian 13 packages ([ADR-0028](0028-bpg-provider-and-debian-13.md)):
+
+- It filters HTTPS by the host of the `CONNECT` request (`dstdomain`), without decrypting TLS.
+- The permanent allowlist is a file from Git. The temporary allowlist is a separate file that the approval bot writes and cleans up when entries expire.
+- After either file changes, `squid -k reconfigure` reloads them without dropping connections.
+- The approval bot reads denials from the Squid access log. The access log also goes to Loki.
+
+**Hermes cannot bypass the proxy.** `HTTPS_PROXY` is only a convention that Hermes could ignore, so the Proxmox firewall blocks every outbound connection from the Hermes LXC except to the proxy and the LAN destinations listed above.
+
 **A domain outside the allowlist:**
 
 1. The proxy blocks the request.
@@ -74,6 +83,11 @@ No current or planned repository needs Hermes to reach the LAN.
 | Alternative | Why not |
 |-------------|---------|
 | Open internet access | An injected instruction could send tokens and code anywhere |
+| Smokescreen | Built for egress allowlists, but not for reloading lists at runtime |
+| Tinyproxy | More limited filtering |
+| A proxy written for this homelab | A security boundary written from scratch |
+| A proxy that decrypts TLS | More risk and complexity, and not needed to filter by domain |
+| Relying on `HTTPS_PROXY` alone | Hermes could ignore it and connect directly |
 | Allowlist changed only by pull request | Every new domain would cost a merge plus a polling cycle |
 | Approval from Telegram applied permanently | Permanent configuration outside Git, never reviewed |
 | Firewall rules inside the Hermes LXC | Hermes, with root in its container, could remove them |

@@ -22,5 +22,4 @@ None left. The six questions found while planning release 1 were answered by [AD
 | Internal domain and TLS | Which domain name services use on the LAN, and how Traefik gets certificates for it ([ADR-0022](decisions/0022-ip-addressing-plan.md)) | `network` |
 | DNS during host reboots | Both AdGuard replicas live on the same host, so the LAN has no DNS while it reboots ([ADR-0016](decisions/0016-host-reboot-maintenance-window.md)) | `network` |
 | Portainer | Keep it, or drop it because clicking changes into containers creates drift from Git | Release 2 |
-| Egress proxy software | Which proxy enforces the domain allowlist with temporary permissions, and how the approval bot changes them ([ADR-0032](decisions/0032-hermes-network-egress.md)) | Hermes pilot |
 | Order of the remaining domains | After `control`, `platform`, and `monitoring` ([ADR-0012](decisions/0012-rollout-order.md)) | Release 3 |
