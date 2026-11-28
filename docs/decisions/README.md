@@ -36,6 +36,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0030](0030-hermes-issue-to-pull-request-agent.md) | Hermes turns labelled issues into pull requests, and only the owner merges | Accepted |
 | [0031](0031-hermes-engram-memory-scope.md) | Hermes shares Engram memory only for the projects it works on | Accepted |
 | [0032](0032-hermes-network-egress.md) | Hermes cannot reach the LAN, and reaches the internet only through an allowlist proxy | Accepted |
+| [0033](0033-hermes-models-and-budget.md) | Hermes runs on fixed-cost subscriptions, with Opus only for orchestration and verification | Accepted |
 
 ## Statuses
 
