@@ -20,7 +20,7 @@ From [ADR-0002](decisions/0002-lxc-grouping-rule.md):
 |--------|----------------|-----------------|
 | `platform` | Proxmox host (`answer.toml`, host configuration, Grafana Alloy), LXC base, and inside every LXC: common base, Docker, Grafana Alloy | — |
 | `control` | deploy agent | — |
-| `monitoring` | prometheus, grafana, loki, alertmanager, tempo, otel-collector, uptime-kuma | — |
+| `monitoring` | prometheus, alertmanager, grafana, loki, blackbox-exporter ([ADR-0047](decisions/0047-monitoring-stack.md)) | — |
 | `network` | adguard-home-1 \| adguard-home-2 + adguard-home-sync \| traefik + homepage \| wireguard \| tailscale \| egress-proxy + approval bot | DNS replicas (redundancy); WireGuard accepts internet connections; Tailscale is the fallback when WireGuard fails, so they must not fail together ([ADR-0037](decisions/0037-tailscale-second-access-path.md)); the egress proxy is the boundary for an untrusted client ([ADR-0032](decisions/0032-hermes-network-egress.md)) |
 | `media` | jellyfin \| downloads (qbittorrent, prowlarr, sonarr, radarr, pyload, metube) | qBittorrent accepts peer connections from the internet |
 | `tools` | it-tools, stirling-pdf | — |
@@ -42,7 +42,10 @@ From [ADR-0002](decisions/0002-lxc-grouping-rule.md):
 | portfolio | Hosted elsewhere |
 | cloudflared | Nothing needs public HTTP today (YAGNI). Returns when a self-developed app is published ([ADR-0010](decisions/0010-vpn-only-access.md)) |
 | Promtail | End of life since 2026-03-02 (Grafana). Replaced by Grafana Alloy in `platform` |
-| Portainer | Pending decision: clicking changes into containers creates drift from Git ([open questions](open-questions.md)) |
+| Portainer | Clicking changes into containers creates drift from Git ([ADR-0047](decisions/0047-monitoring-stack.md)) |
+| uptime-kuma | Its checks live in its database, not in Git. Replaced by the blackbox exporter ([ADR-0047](decisions/0047-monitoring-stack.md)) |
+| otel-collector | Grafana Alloy already is an OpenTelemetry Collector ([ADR-0047](decisions/0047-monitoring-stack.md)) |
+| Tempo | Nothing emits traces yet. Returns with the first self-developed application that needs them ([ADR-0047](decisions/0047-monitoring-stack.md)) |
 
 ## Per-domain documents
 

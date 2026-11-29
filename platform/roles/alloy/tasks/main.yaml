@@ -1,4 +1,4 @@
-# Grafana Alloy (ADR-0005, ADR-0047): system metrics, plus the metrics other
+# Grafana Alloy (ADR-0005, ADR-0048): system metrics, plus the metrics other
 # components write to the textfile directory. Applied to every LXC by the
 # platform base role and to the Proxmox host by platform/host/host.yaml, with
 # the same settings. Every task is idempotent: a second run reports no changes.

@@ -130,7 +130,7 @@
       args:
         creates: /var/lib/vz/template/cache/{{ lxc_template }}
 
-    # Grafana Alloy, with the same role and settings as every LXC (ADR-0047):
+    # Grafana Alloy, with the same role and settings as every LXC (ADR-0048):
     # the system metrics of the machine, and host.prom in its textfile
     # directory. Before the reboot window, whose metric needs that directory.
     # The base role is not used: it also installs Docker, and is written for
@@ -142,7 +142,7 @@
       ansible.builtin.include_role:
         name: ../roles/alloy
 
-    # The reboot maintenance window (ADR-0016, ADR-0046, ADR-0047): the host
+    # The reboot maintenance window (ADR-0016, ADR-0046, ADR-0048): the host
     # reboots only on Saturday at 04:00, only if an update requires it, and
     # never while a deploy runs.
     - name: Install the maintenance reboot script
@@ -178,7 +178,7 @@
         - host-reboot-required.timer
         - maintenance-reboot.timer
 
-    # Until ADR-0047 the metric was written to the control LXC, CT 201. The
+    # Until ADR-0048 the metric was written to the control LXC, CT 201. The
     # new script no longer writes it there, so the old file is removed once.
     # While CT 201 is stopped this is skipped, and a later run removes it.
     - name: Read the status of the control LXC

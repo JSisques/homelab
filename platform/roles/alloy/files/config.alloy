@@ -1,4 +1,4 @@
-// Grafana Alloy on every LXC and on the Proxmox host (ADR-0005, ADR-0047),
+// Grafana Alloy on every LXC and on the Proxmox host (ADR-0005, ADR-0048),
 // from the platform Alloy role. Prometheus scrapes these metrics once it
 // exists (see docs/domains/platform.md):
 // http://<address>:12345/api/v0/component/prometheus.exporter.unix.system/metrics

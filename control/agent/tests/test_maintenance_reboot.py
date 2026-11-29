@@ -1,4 +1,4 @@
-"""platform/host/files/maintenance-reboot.sh: the host reboot window (ADR-0016, ADR-0046, ADR-0047).
+"""platform/host/files/maintenance-reboot.sh: the host reboot window (ADR-0016, ADR-0046, ADR-0048).
 
 The script runs with pct and systemctl replaced by fakes that log their arguments. The fake
 `pct exec` runs its command on this machine, so the deploy lock is a temporary path, like the

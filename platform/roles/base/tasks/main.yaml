@@ -89,7 +89,7 @@
     state: started
     enabled: true
 
-# Grafana Alloy, the same on every LXC and on the host (ADR-0047).
+# Grafana Alloy, the same on every LXC and on the host (ADR-0048).
 - name: Apply the Alloy role
   ansible.builtin.include_role:
     name: alloy

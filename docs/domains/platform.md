@@ -113,7 +113,7 @@ Ansible configures the installed host instead of the community `post-pve-install
 | No-subscription repository enabled | `proxmox.sources`, with `pve-no-subscription` for Debian `trixie` |
 | Subscription notice removed | The script is installed as `/usr/local/bin/remove-subscription-notice` and runs after every package change, through `/etc/apt/apt.conf.d/no-subscription-notice`, since an upgrade of the interface packages restores the notice. Reload the browser page without its cache to see the change |
 | Package updates | `apt dist-upgrade`, keeping the current configuration files. The host never reboots here, only in the [maintenance window](#host-reboot-window) ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)) |
-| Grafana Alloy | The [Alloy role](#grafana-alloy), the same as every LXC: the host's system metrics on `http://192.168.0.200:12345/api/v0/component/prometheus.exporter.unix.system/metrics`, and its own textfile directory. The base role is not used, since it also installs Docker and is written for LXC ([ADR-0047](../decisions/0047-alloy-on-the-host-serves-host-reboot-required.md)). The run fails unless the endpoint serves system metrics |
+| Grafana Alloy | The [Alloy role](#grafana-alloy), the same as every LXC: the host's system metrics on `http://192.168.0.200:12345/api/v0/component/prometheus.exporter.unix.system/metrics`, and its own textfile directory. The base role is not used, since it also installs Docker and is written for LXC ([ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). The run fails unless the endpoint serves system metrics |
 | Reboot window | The script and timers of the [host reboot window](#host-reboot-window). Only the timers are started. The `host.prom` that ADR-0046 wrote in CT `201` is removed, when CT `201` is running |
 | NAS mounted | The SMB share `homelab` on `192.168.0.111` ([ADR-0022](../decisions/0022-ip-addressing-plan.md)) is added as the Proxmox storage `nas`, with content `backup`. Proxmox mounts it at `/mnt/pve/nas` and mounts it again after every boot. The password is kept in `/etc/pve/priv/storage/nas.pw`, readable only by `root`, and never in the repository |
 | LXC template downloaded | `debian-13-standard_13.6-1_amd64.tar.zst` ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)) is downloaded to the `local` storage with `pveam`, which checks it against the signed Proxmox index. It runs only while the template is missing. See [LXC base module](#lxc-base-module) |
@@ -158,7 +158,7 @@ docker volume rm homelab-ssh
 
 ## Host reboot window
 
-The host installs updates without rebooting, and reboots only on **Saturday at 04:00**, only if an update requires it, and never while a deploy runs ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md), [ADR-0046](../decisions/0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md), [ADR-0047](../decisions/0047-alloy-on-the-host-serves-host-reboot-required.md)). [Configure the host](#configure-the-host) installs it, and the deploy agent keeps it up to date with every release that changes it.
+The host installs updates without rebooting, and reboots only on **Saturday at 04:00**, only if an update requires it, and never while a deploy runs ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md), [ADR-0046](../decisions/0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md), [ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). [Configure the host](#configure-the-host) installs it, and the deploy agent keeps it up to date with every release that changes it.
 
 | File on the host | From | Contents |
 |------------------|------|----------|
@@ -519,7 +519,7 @@ Docker Compose files set CPU and memory limits per container ([ADR-0002](../deci
 
 ### Grafana Alloy
 
-Every LXC and the Proxmox host expose their system metrics, and the metrics other components write, through Alloy ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0047](../decisions/0047-alloy-on-the-host-serves-host-reboot-required.md)). One role, [`platform/roles/alloy`](../../platform/roles/alloy/tasks/main.yaml), installs it with the same settings everywhere: the base role applies it to every LXC, and [`host.yaml`](#proxmox-host-configuration) to the host. Prometheus arrives with the `monitoring` release and scrapes them; until then they are exposed but not collected.
+Every LXC and the Proxmox host expose their system metrics, and the metrics other components write, through Alloy ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). One role, [`platform/roles/alloy`](../../platform/roles/alloy/tasks/main.yaml), installs it with the same settings everywhere: the base role applies it to every LXC, and [`host.yaml`](#proxmox-host-configuration) to the host. Prometheus arrives with the `monitoring` release and scrapes them; until then they are exposed but not collected.
 
 | Setting | Value |
 |---------|-------|

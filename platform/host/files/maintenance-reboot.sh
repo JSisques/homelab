@@ -1,5 +1,5 @@
 #!/bin/sh
-# The host reboot maintenance window (ADR-0016, ADR-0046, ADR-0047). Installed
+# The host reboot maintenance window (ADR-0016, ADR-0046, ADR-0048). Installed
 # by host.yaml as /usr/local/sbin/maintenance-reboot and run by two timers:
 #
 #   maintenance-reboot metric   every 15 minutes: publishes host_reboot_required

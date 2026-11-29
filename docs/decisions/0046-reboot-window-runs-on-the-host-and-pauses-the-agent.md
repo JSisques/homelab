@@ -1,6 +1,6 @@
 # ADR-0046: The reboot window runs on the host, pauses the agent, and publishes its metric through the control LXC
 
-- **Status:** Accepted (metric decision superseded by [ADR-0047](0047-alloy-on-the-host-serves-host-reboot-required.md), proposed)
+- **Status:** Accepted (metric decision superseded by [ADR-0048](0048-alloy-on-the-host-serves-host-reboot-required.md))
 - **Date:** 2026-11-29
 - **Extends:** [ADR-0016](0016-host-reboot-maintenance-window.md), which sets the window and its two conditions without saying how they are checked or where the metric is published, and [ADR-0042](0042-deploy-lock-and-apply-steps.md), which defines the deploy lock it reads
 

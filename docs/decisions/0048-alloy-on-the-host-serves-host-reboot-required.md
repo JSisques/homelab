@@ -1,6 +1,6 @@
-# ADR-0047: The Proxmox host runs Alloy, which serves the host's metrics and `host_reboot_required`
+# ADR-0048: The Proxmox host runs Alloy, which serves the host's metrics and `host_reboot_required`
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-29
 - **Supersedes:** the **Metric** decision of [ADR-0046](0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md). The rest of ADR-0046 stands
 - **Extends:** [ADR-0005](0005-deploy-observability.md), which puts Alloy on every machine without naming the host
