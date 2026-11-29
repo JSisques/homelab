@@ -31,13 +31,15 @@ The `control_lxc` run of the `OpenTofu` CI check fails if `control/lxc.yaml` sto
 
 ## Deploy agent
 
-A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. So far it only loads and checks its configuration.
+A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. So far it loads and checks its configuration, then [detects a new release](#release-detection); it does not deploy it yet.
 
 | Setting | Value |
 |---------|-------|
 | Python | 3.13 or later, the version of Debian 13 ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)) |
 | Entry point | `python -m deploy_agent`, or `deploy-agent` once installed |
 | Configuration | The `.env` given by `--env-file`, `./.env` by default |
+| Repository | The clone given by `--repo-dir`, the current directory by default. Its `origin` is the GitHub repository |
+| State | The directory given by `--state-dir`, `/var/lib/deploy-agent` by default |
 | Tests | pytest, run with ruff by the `Python` CI check ([repository.md](../repository.md#ci-checks)) |
 
 ### Configuration
@@ -58,6 +60,31 @@ An empty value counts as missing. When the file cannot be read, a line is not `K
 deploy-agent: missing required settings in .env: DEPLOY_MAX_MAJOR, TF_ENCRYPTION
 ```
 
+GitHub is not contacted until the configuration is valid.
+
+### Release detection
+
+Each run compares the latest GitHub release with the deployed version ([ADR-0004](../decisions/0004-pull-based-deployment.md)):
+
+| Source | How the agent reads it |
+|--------|------------------------|
+| Latest release | `GET https://api.github.com/repos/JSisques/homelab/releases/latest`, unauthenticated ([ADR-0021](../decisions/0021-agent-polling-and-health-check.md)). GitHub never returns drafts or pre-releases there. Its tag must be `vMAJOR.MINOR.PATCH`, as release-please writes it ([ADR-0008](../decisions/0008-release-versioning.md)) |
+| Deployed version | The file `deployed-version` in the state directory, holding one tag such as `v0.1.0` ([ADR-0039](../decisions/0039-deployed-version-record.md)). It is absent until the first deploy, and then any release counts as newer |
+
+Versions compare as numbers: `v0.10.0` is newer than `v0.9.0`. A newer release is selected only if its tag's commit is an ancestor of `origin/main` ([ADR-0027](../decisions/0027-release-please-token.md)); the agent runs `git fetch --force --tags origin` in the clone, then `git merge-base --is-ancestor refs/tags/<tag> refs/remotes/origin/main`.
+
+| Situation | Output | Exit status |
+|-----------|--------|-------------|
+| No release published yet (GitHub answers `404`) | stdout: `no release published yet, nothing to do` | `0` |
+| Latest release equals the deployed version | stdout: `v0.2.0 is already deployed, nothing to do` | `0` |
+| Latest release is older than the deployed version ([ADR-0039](../decisions/0039-deployed-version-record.md)) | stderr: `the latest release v0.1.0 is older than the deployed v0.2.0, nothing to do` | `0` |
+| Latest release is newer and on `origin/main` | stdout: `v0.2.0 selected for deployment (deployed: v0.1.0)`, or `(deployed: none)` | `0` |
+| Latest release is newer but not on `origin/main` | stderr: `release v0.3.0 is not deployed: its commit is not on origin/main` | `1` |
+| GitHub unreachable, an HTTP error, or a response without `tag_name` | stderr: `cannot read the latest release from GitHub: <reason>` | `1` |
+| A tag that is not `vMAJOR.MINOR.PATCH`, an unreadable `deployed-version`, or a failing `git` command | stderr: names the tag, the file, or the `git` error | `1` |
+
+Every message starts with `deploy-agent: `. In every case but a selected release, the agent takes no action.
+
 ### Run the checks locally
 
 ```bash
@@ -65,5 +92,7 @@ cd control/agent
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 ruff check && ruff format --check && pytest
-PYTHONPATH=src python -m deploy_agent --env-file ../../.env && echo configuration OK
+PYTHONPATH=src python -m deploy_agent --env-file ../../.env --repo-dir ../.. --state-dir "$(mktemp -d)"
+# deploy-agent: no release published yet, nothing to do
+# once a release exists: deploy-agent: v0.1.0 selected for deployment (deployed: none)
 ```

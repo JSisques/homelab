@@ -42,6 +42,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0036](0036-opentofu-root-module-at-repository-root.md) | The OpenTofu root module lives at the repository root | Accepted |
 | [0037](0037-tailscale-second-access-path.md) | Tailscale is a second access path alongside WireGuard | Accepted (placement proposed) |
 | [0038](0038-ansible-reaches-lxc-through-the-host.md) | Ansible reaches every LXC through the Proxmox host, with `pct exec` | Accepted |
+| [0039](0039-deployed-version-record.md) | The agent records the deployed version in a file, and ignores an older latest release | Accepted |
 
 ## Statuses
 
