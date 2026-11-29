@@ -13,6 +13,7 @@ from deploy_agent.deploy import (
     exit_on_sigterm,
 )
 from deploy_agent.health import Unhealthy
+from deploy_agent.metrics import MetricsError, publish
 from deploy_agent.release import (
     ReleaseError,
     deployed_version,
@@ -63,8 +64,24 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("/run/deploy-agent/deploy.lock"),
         help="exists only while a deploy runs (default: /run/deploy-agent/deploy.lock)",
     )
+    parser.add_argument(
+        "--textfile-dir",
+        type=Path,
+        default=Path("/var/lib/alloy/textfile"),
+        help="where the agent writes deploy.prom for Alloy (default: /var/lib/alloy/textfile)",
+    )
     args = parser.parse_args(argv)
 
+    status = run(args)
+    # Every run ends with its metrics, a failed one too (ADR-0005).
+    try:
+        publish(args.state_dir, args.textfile_dir, status)
+    except MetricsError as error:
+        return fail(str(error))
+    return status
+
+
+def run(args: argparse.Namespace) -> int:
     try:
         config = load_config(args.env_file)
     except ConfigError as error:

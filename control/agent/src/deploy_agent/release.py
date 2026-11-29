@@ -116,6 +116,22 @@ def record_deployed(state_dir: Path, version: Version) -> None:
         raise ReleaseError(f"cannot record {path}: {error.strerror}") from error
 
 
+def pending_version(state_dir: Path) -> Version | None:
+    """Return the held release, or None if no release is held."""
+    path = state_dir / PENDING_VERSION_FILE
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise ReleaseError(f"cannot read {path}: {error.strerror}") from error
+
+    version = Version.parse(text)
+    if version is None:
+        raise ReleaseError(f"{path} does not hold a vMAJOR.MINOR.PATCH version: {text!r}")
+    return version
+
+
 def record_pending(state_dir: Path, version: Version | None) -> None:
     """Record the held release, or remove the record when version is None."""
     path = state_dir / PENDING_VERSION_FILE
