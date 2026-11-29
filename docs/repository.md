@@ -128,6 +128,7 @@ The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) ru
 | `ansible-lint` | A finding of ansible-lint `v26.11.1` in any playbook or inventory, with every rule enabled |
 | `No pull_request_target` | A workflow triggered by `pull_request_target` ([ADR-0027](decisions/0027-release-please-token.md)) |
 | `Docs links` | A broken relative link or anchor in `README.md` or `docs/`. External links are not checked |
+| `Python` | In the deploy agent ([`control/agent/`](../control/agent/)): a ruff `0.17.6` lint finding, a file `ruff format` would change, or a failing pytest test. Python 3.13 |
 | `OpenTofu` | `tofu fmt -check` finding unformatted `.tf` files, `tofu validate` finding invalid configuration, or a failing `tofu test`: an LXC inventory that breaks the addressing rules ([ADR-0025](decisions/0025-lxc-definitions-in-domain-inventories.md)), or the LXC base module, with a mocked provider. Runs with no backend and no credentials, and fails if `.terraform.lock.hcl` would change |
 
 Run the same checks locally before pushing:
@@ -139,6 +140,7 @@ tofu test -test-directory=platform/lxc/tests
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
 git ls-files -z '*.sh' | xargs -0 -r docker run --rm -v "$PWD:/mnt" --workdir /mnt koalaman/shellcheck:v0.11.0
 docker run --rm -v "$PWD:/repo" -w /repo python:3.14-slim bash -c 'pip install -q ansible-lint==26.11.1 && ansible-lint'
+docker run --rm -v "$PWD:/repo" -w /repo/control/agent python:3.13-slim bash -c 'pip install -q -r requirements-dev.txt && ruff check --no-cache && ruff format --check --no-cache && pytest -p no:cacheprovider'
 gitleaks git . --redact
 lychee --offline --no-progress --include-fragments README.md 'docs/**/*.md'
 for f in .github/workflows/*.yml; do

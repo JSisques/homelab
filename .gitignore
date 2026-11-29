@@ -12,3 +12,9 @@
 # and ISOs are build artefacts (ADR-0015)
 platform/host/answer.toml
 *.iso
+
+# Python caches of the deploy agent
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
