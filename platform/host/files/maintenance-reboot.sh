@@ -1,6 +1,6 @@
 #!/bin/sh
-# The host reboot maintenance window (ADR-0016, ADR-0046). Installed by
-# host.yaml as /usr/local/sbin/maintenance-reboot and run by two timers:
+# The host reboot maintenance window (ADR-0016, ADR-0046, ADR-0047). Installed
+# by host.yaml as /usr/local/sbin/maintenance-reboot and run by two timers:
 #
 #   maintenance-reboot metric   every 15 minutes: publishes host_reboot_required
 #   maintenance-reboot reboot   Saturday at 04:00: also reboots the host, only
@@ -10,9 +10,9 @@
 # proxmox-kernel-helper writes it after installing a kernel other than the
 # running one, and /run is emptied at every boot.
 #
-# The deploy runs in the control LXC, so its lock and the metrics file are
-# reached with `pct exec`. Every path can be changed through the environment,
-# for the tests.
+# The metric goes to the textfile directory of the host's own Alloy. The
+# deploy runs in the control LXC, so its lock is reached with `pct exec`.
+# Every path can be changed through the environment, for the tests.
 set -u
 
 control_vmid=${CONTROL_VMID:-201}
@@ -28,13 +28,12 @@ required() {
 }
 
 # Written to a temporary file and renamed, so Alloy never reads half a file.
-# shellcheck disable=SC2016 # the quoted $1 expands in the container, not here
 publish() {
   printf '%s\n' \
     '# HELP host_reboot_required Whether the Proxmox host needs a reboot to finish an update.' \
     '# TYPE host_reboot_required gauge' \
-    "host_reboot_required $1" |
-    pct exec "$control_vmid" -- sh -c 'cat > "$1/.host.prom.tmp" && mv "$1/.host.prom.tmp" "$1/host.prom"' sh "$textfile_dir"
+    "host_reboot_required $1" >"$textfile_dir/.host.prom.tmp" &&
+    mv "$textfile_dir/.host.prom.tmp" "$textfile_dir/host.prom"
 }
 
 # Prints free, locked or running. The service counts too: a run that has not
@@ -109,13 +108,13 @@ reboot_window() {
 case ${1:-} in
   metric)
     publish "$(required)" || {
-      fail "cannot write host.prom in CT $control_vmid"
+      fail "cannot write $textfile_dir/host.prom"
       exit 1
     }
     ;;
   reboot)
     # A failed metric is reported but does not stop the window.
-    publish "$(required)" || fail "cannot write host.prom in CT $control_vmid"
+    publish "$(required)" || fail "cannot write $textfile_dir/host.prom"
     reboot_window
     ;;
   *)

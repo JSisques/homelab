@@ -113,7 +113,8 @@ Ansible configures the installed host instead of the community `post-pve-install
 | No-subscription repository enabled | `proxmox.sources`, with `pve-no-subscription` for Debian `trixie` |
 | Subscription notice removed | The script is installed as `/usr/local/bin/remove-subscription-notice` and runs after every package change, through `/etc/apt/apt.conf.d/no-subscription-notice`, since an upgrade of the interface packages restores the notice. Reload the browser page without its cache to see the change |
 | Package updates | `apt dist-upgrade`, keeping the current configuration files. The host never reboots here, only in the [maintenance window](#host-reboot-window) ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)) |
-| Reboot window | The script and timers of the [host reboot window](#host-reboot-window). Only the timers are started |
+| Grafana Alloy | The [Alloy role](#grafana-alloy), the same as every LXC: the host's system metrics on `http://192.168.0.200:12345/api/v0/component/prometheus.exporter.unix.system/metrics`, and its own textfile directory. The base role is not used, since it also installs Docker and is written for LXC ([ADR-0047](../decisions/0047-alloy-on-the-host-serves-host-reboot-required.md)). The run fails unless the endpoint serves system metrics |
+| Reboot window | The script and timers of the [host reboot window](#host-reboot-window). Only the timers are started. The `host.prom` that ADR-0046 wrote in CT `201` is removed, when CT `201` is running |
 | NAS mounted | The SMB share `homelab` on `192.168.0.111` ([ADR-0022](../decisions/0022-ip-addressing-plan.md)) is added as the Proxmox storage `nas`, with content `backup`. Proxmox mounts it at `/mnt/pve/nas` and mounts it again after every boot. The password is kept in `/etc/pve/priv/storage/nas.pw`, readable only by `root`, and never in the repository |
 | LXC template downloaded | `debian-13-standard_13.6-1_amd64.tar.zst` ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)) is downloaded to the `local` storage with `pveam`, which checks it against the signed Proxmox index. It runs only while the template is missing. See [LXC base module](#lxc-base-module) |
 
@@ -157,7 +158,7 @@ docker volume rm homelab-ssh
 
 ## Host reboot window
 
-The host installs updates without rebooting, and reboots only on **Saturday at 04:00**, only if an update requires it, and never while a deploy runs ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md), [ADR-0046](../decisions/0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md)). [Configure the host](#configure-the-host) installs it, and the deploy agent keeps it up to date with every release that changes it.
+The host installs updates without rebooting, and reboots only on **Saturday at 04:00**, only if an update requires it, and never while a deploy runs ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md), [ADR-0046](../decisions/0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md), [ADR-0047](../decisions/0047-alloy-on-the-host-serves-host-reboot-required.md)). [Configure the host](#configure-the-host) installs it, and the deploy agent keeps it up to date with every release that changes it.
 
 | File on the host | From | Contents |
 |------------------|------|----------|
@@ -168,7 +169,7 @@ The host installs updates without rebooting, and reboots only on **Saturday at 0
 | Rule | Value |
 |------|-------|
 | Reboot required | While `/run/reboot-required` exists. Proxmox writes it after installing a kernel other than the running one, and names the package in `/run/reboot-required.pkgs`. `/run` is emptied at every boot. Other packages never set it |
-| Metric | `host_reboot_required`, `1` or `0`, in `host.prom` in the [textfile directory](#grafana-alloy) of the control LXC, CT `201`. It is served on the control LXC's endpoint, next to the [deploy metrics](control.md#metrics), until the host has an Alloy of its own ([#68](https://github.com/JSisques/homelab/issues/68)) |
+| Metric | `host_reboot_required`, `1` or `0`, in `host.prom` in the [textfile directory](#grafana-alloy) of the host's own Alloy, served on `192.168.0.200:12345`. It does not depend on CT `201`, and keeps updating while it is stopped |
 | Deploy running | The [deploy lock](control.md#deploy-lock) exists, or the `ActiveState` of `deploy-agent.service` is anything but `inactive` or `failed`, in CT `201`. A oneshot run is `activating`, not `active`, while it runs, which is why `systemctl is-active` is not used. `deploy-agent.timer` is stopped before the check, so no deploy can start before the reboot; the timer fires at 04:00 too, so a run started at that instant counts as running |
 
 ```mermaid
@@ -189,7 +190,7 @@ flowchart TD
 | A deploy runs | `maintenance-reboot: reboot required but skipped: a deploy is running (locked); next window next Saturday`, or `(running)` before the run takes the lock | `0` |
 | Required, no deploy | `maintenance-reboot: rebooting: proxmox-kernel-7.0.15-1-pve`, then the host reboots. `deploy-agent.timer` starts again with CT `201` | `0` |
 | CT `201` cannot be read, or the timer cannot be stopped, or the lock cannot be checked | `maintenance-reboot: reboot required but not done: <reason>`. No reboot, and the timer is started again | `1` |
-| `host.prom` cannot be written, for example while CT `201` is stopped | `maintenance-reboot: cannot write host.prom in CT 201`. In the window, the reboot decision goes on | `1` for `metric` |
+| `host.prom` cannot be written, for example when the textfile directory is missing | The shell's own error, such as `cannot create /var/lib/alloy/textfile/.host.prom.tmp: Directory nonexistent`, then `maintenance-reboot: cannot write /var/lib/alloy/textfile/host.prom`. In the window, the reboot decision goes on | `1` for `metric` |
 
 ### Check the acceptance criteria
 
@@ -198,7 +199,8 @@ On the host, as `root`. The timers, and the metric:
 ```bash
 systemctl list-timers maintenance-reboot.timer host-reboot-required.timer   # NEXT: Sat ... 04:00:00, and the next quarter hour
 systemctl start host-reboot-required.service
-pct exec 201 -- cat /var/lib/alloy/textfile/host.prom   # host_reboot_required 0, or 1 after a kernel update
+curl -fs http://192.168.0.200:12345/api/v0/component/prometheus.exporter.unix.system/metrics | grep '^host_reboot_required'   # 0, or 1 after a kernel update
+pct exec 201 -- ls /var/lib/alloy/textfile   # deploy.prom only: no host.prom in the control LXC
 ```
 
 No reboot when none is required. Run the window now, only if `/run/reboot-required` is absent; it prints `no reboot required`:
@@ -495,8 +497,9 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 |------|----------|
 | [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml` |
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
-| [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Alloy when its configuration or flags change |
-| [`platform/roles/base/files/config.alloy`](../../platform/roles/base/files/config.alloy) | The Alloy configuration, the same on every LXC |
+| [`platform/roles/alloy/tasks/main.yaml`](../../platform/roles/alloy/tasks/main.yaml) | The [Alloy role](#grafana-alloy), included by the base role and by [`host.yaml`](#proxmox-host-configuration) |
+| [`platform/roles/alloy/handlers/main.yaml`](../../platform/roles/alloy/handlers/main.yaml) | Restarts Alloy when its configuration or flags change |
+| [`platform/roles/alloy/files/config.alloy`](../../platform/roles/alloy/files/config.alloy) | The Alloy configuration, the same on every LXC and on the host |
 | [`platform/requirements.yaml`](../../platform/requirements.yaml) | The `community.proxmox` collection, pinned; Renovate proposes its updates |
 | [`platform/health.yaml`](../../platform/health.yaml) | Not part of the role: reads every Docker container of every LXC, the same way, for the deploy agent's [health check](control.md#health-check). It changes nothing |
 
@@ -508,21 +511,22 @@ Ansible reaches each container through the host ([ADR-0038](../decisions/0038-an
 | Debian 13 only | The run stops before any change on any other distribution or release |
 | Time zone | `Europe/Madrid`, the same as the host |
 | Docker repository | `https://download.docker.com/linux/debian`, `trixie`, `stable`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`. If Docker replaces the key, the run fails until the checksum in the role is updated |
-| Grafana repository | `https://apt.grafana.com`, `stable`, `main`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `B53A E77B ADB6 30A6 8304 6005 963F A277 1045 8545`, expiring 2027-08-22. If Grafana replaces the key, the run fails until the checksum in the role is updated |
 | Package updates | `apt dist-upgrade`, keeping the current configuration files, Docker and Alloy included. The container never reboots here |
 | Docker | `docker-ce`, `docker-ce-cli`, `containerd.io` and `docker-compose-plugin`, started now and at every boot |
-| Grafana Alloy | The `alloy` package, started now and at every boot. See [Grafana Alloy](#grafana-alloy). The run fails unless the endpoint serves system metrics |
+| Grafana Alloy | The [Alloy role](#grafana-alloy), last. The run fails unless the endpoint serves system metrics |
 
 Docker Compose files set CPU and memory limits per container ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) under `deploy.resources.limits`; Docker applies them inside the LXC, as the check below shows.
 
 ### Grafana Alloy
 
-Every LXC exposes its system metrics, and the metrics other components write, through Alloy ([ADR-0005](../decisions/0005-deploy-observability.md)). Prometheus arrives with the `monitoring` release and scrapes them; until then they are exposed but not collected.
+Every LXC and the Proxmox host expose their system metrics, and the metrics other components write, through Alloy ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0047](../decisions/0047-alloy-on-the-host-serves-host-reboot-required.md)). One role, [`platform/roles/alloy`](../../platform/roles/alloy/tasks/main.yaml), installs it with the same settings everywhere: the base role applies it to every LXC, and [`host.yaml`](#proxmox-host-configuration) to the host. Prometheus arrives with the `monitoring` release and scrapes them; until then they are exposed but not collected.
 
 | Setting | Value |
 |---------|-------|
-| Endpoint | `http://192.168.0.2NN:12345/api/v0/component/prometheus.exporter.unix.system/metrics`, on every address of the LXC, so Prometheus can reach it from the `monitoring` LXC. Port `12345` also serves, with no authentication, the Alloy debugging interface at `/`, which shows the configuration of every component, and Go profiling at `/debug/pprof`. It is reachable only from the LAN and the VPN ([ADR-0010](../decisions/0010-vpn-only-access.md)), and no secret goes in this configuration |
-| System metrics | `prometheus.exporter.unix`, with its default collectors: CPU, memory, disks, filesystems, network. Inside an unprivileged LXC they describe the container. At every start the log shows one `Failed to open directory, disabling udev device properties` error, since a container has no `/run/udev`; disk metrics are still served |
+| Grafana repository | `https://apt.grafana.com`, `stable`, `main`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `B53A E77B ADB6 30A6 8304 6005 963F A277 1045 8545`, expiring 2027-08-22. If Grafana replaces the key, the run fails until the checksum in the role is updated |
+| Package | `alloy`, started now and at every boot. Not pinned: the package updates of the base role and of `host.yaml` upgrade it |
+| Endpoint | `http://192.168.0.2NN:12345/api/v0/component/prometheus.exporter.unix.system/metrics` on an LXC, `http://192.168.0.200:12345/...` on the host, on every address of the machine, so Prometheus can reach it from the `monitoring` LXC. Port `12345` also serves, with no authentication, the Alloy debugging interface at `/`, which shows the configuration of every component, and Go profiling at `/debug/pprof`. It is reachable only from the LAN and the VPN ([ADR-0010](../decisions/0010-vpn-only-access.md)), and no secret goes in this configuration |
+| System metrics | `prometheus.exporter.unix`, with its default collectors: CPU, memory, disks, filesystems, network. Inside an unprivileged LXC they describe the container; on the host, the physical machine: its disks, total memory and CPU. In an LXC, at every start the log shows one `Failed to open directory, disabling udev device properties` error, since a container has no `/run/udev`; disk metrics are still served |
 | Textfile directory | `/var/lib/alloy/textfile`. Every `*.prom` file in it, in the [Prometheus text format](https://prometheus.io/docs/instrumenting/exposition_formats/), is served on the endpoint at each scrape. Only `root` can write there, since `/var/lib/alloy` is closed to every user but `alloy` |
 | Turned off | The support bundle at `/-/support`, which would hand out the logs (`403`), and the anonymous usage report Alloy sends to Grafana |
 | Flags | `CUSTOM_ARGS` in `/etc/default/alloy`. The rest of that file stays as the package ships it |

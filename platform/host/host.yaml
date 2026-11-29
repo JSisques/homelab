@@ -130,9 +130,21 @@
       args:
         creates: /var/lib/vz/template/cache/{{ lxc_template }}
 
-    # The reboot maintenance window (ADR-0016, ADR-0046): the host reboots
-    # only on Saturday at 04:00, only if an update requires it, and never
-    # while a deploy runs.
+    # Grafana Alloy, with the same role and settings as every LXC (ADR-0047):
+    # the system metrics of the machine, and host.prom in its textfile
+    # directory. Before the reboot window, whose metric needs that directory.
+    # The base role is not used: it also installs Docker, and is written for
+    # LXC. The role is named by path, relative to this playbook: platform/roles
+    # is not on Ansible's role search path from platform/host/, and an
+    # ansible.cfg setting roles_path is ignored in a world-writable directory,
+    # such as a bind mount from Windows.
+    - name: Apply the Alloy role # noqa: role-name[path]
+      ansible.builtin.include_role:
+        name: ../roles/alloy
+
+    # The reboot maintenance window (ADR-0016, ADR-0046, ADR-0047): the host
+    # reboots only on Saturday at 04:00, only if an update requires it, and
+    # never while a deploy runs.
     - name: Install the maintenance reboot script
       ansible.builtin.copy:
         src: files/maintenance-reboot.sh
@@ -165,3 +177,19 @@
       loop:
         - host-reboot-required.timer
         - maintenance-reboot.timer
+
+    # Until ADR-0047 the metric was written to the control LXC, CT 201. The
+    # new script no longer writes it there, so the old file is removed once.
+    # While CT 201 is stopped this is skipped, and a later run removes it.
+    - name: Read the status of the control LXC
+      ansible.builtin.command: pct status 201
+      register: control_status
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Remove host.prom from the control LXC
+      ansible.builtin.command: pct exec 201 -- rm -fv /var/lib/alloy/textfile/host.prom
+      register: old_metric
+      changed_when: old_metric.stdout != ""
+      when: "control_status.stdout == 'status: running'"

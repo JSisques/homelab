@@ -129,7 +129,7 @@ flowchart TD
 | Every LXC | `ansible-playbook -i <domain>/lxc.yaml ... platform/base.yaml`, with every `<domain>/lxc.yaml` of the tag, first with `--check --diff` |
 | Health check | `platform/health.yaml` again, every 10 seconds, until the [changed containers are healthy](#health-check) |
 
-`platform/host/network.yaml` is never run by the agent: it cuts the agent's own network, so the owner applies it by hand ([Apply a bridge change](platform.md#apply-a-bridge-change)). The `--check --diff` runs only inform: a failing one is reported and the real run follows. The first release that installs a systemd unit always fails its check run, because check mode does not copy the unit file, so the task that starts it finds nothing: v0.1.0 logged `Could not find the requested service host-reboot-required.timer` and still deployed. Only the real run decides.
+`platform/host/network.yaml` is never run by the agent: it cuts the agent's own network, so the owner applies it by hand ([Apply a bridge change](platform.md#apply-a-bridge-change)). The `--check --diff` runs only inform: a failing one is reported and the real run follows. The first release that installs a systemd unit always fails its check run, because check mode does not copy the unit file, so the task that starts it finds nothing: v0.1.0 logged `Could not find the requested service host-reboot-required.timer` and still deployed. The first release that installs Alloy on the host fails its check run of `host.yaml` the same way: check mode adds no Grafana repository, so the `alloy` package is not found ([ADR-0047](../decisions/0047-alloy-on-the-host-serves-host-reboot-required.md)). Only the real run decides.
 
 | Situation | Output | Exit status |
 |-----------|--------|-------------|

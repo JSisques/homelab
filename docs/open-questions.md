@@ -11,6 +11,7 @@ Undecided topics, ordered by the release that needs them. When one is resolved, 
 | Domains beyond monitoring, tools, and media | See the catalog | Each domain's release | [domains.md](domains.md) |
 | One VPN or two | Two: admin VPN in `network`, friends VPN in `games` | `network` / `games` | [ADR-0010](decisions/0010-vpn-only-access.md) |
 | Where Tailscale runs | Its own LXC in `network`, as a subnet router | `network` | [ADR-0037](decisions/0037-tailscale-second-access-path.md) |
+| Alloy on the host | Installed with the same role as every LXC, serving the host's metrics and `host_reboot_required` | Release 2 | [ADR-0047](decisions/0047-alloy-on-the-host-serves-host-reboot-required.md) |
 
 ## Needed to build release 1
 
@@ -29,6 +30,5 @@ None left. The six questions found while planning release 1 were answered by [AD
 | otel-collector | Grafana Alloy is already a distribution of the OpenTelemetry Collector. Keep a separate otel-collector, or let Alloy take that role | Release 2 |
 | uptime-kuma or blackbox exporter | uptime-kuma checks are configured in its web interface, so they are not in Git. The previous repository used the blackbox exporter, whose checks are code | Release 2 |
 | Logs to Loki | Alloy only exposes metrics today ([platform.md](domains/platform.md#grafana-alloy)), but Hermes already expects its logs in Loki ([ADR-0030](decisions/0030-hermes-issue-to-pull-request-agent.md)). Which logs Alloy ships, and how | Release 2 |
-| Alloy on the host | Install Alloy on the Proxmox host ([#68](https://github.com/JSisques/homelab/issues/68)), and supersede the `host_reboot_required` metric decision of [ADR-0046](decisions/0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md) | Release 2 |
 | Monitoring LXC layout | One LXC or several for the `monitoring` services, their CPU and memory limits ([ADR-0002](decisions/0002-lxc-grouping-rule.md)), metric and log retention, and where that data is stored | Release 2 |
 | Order of the remaining domains | After `control`, `platform`, and `monitoring` ([ADR-0012](decisions/0012-rollout-order.md)) | Release 3 |

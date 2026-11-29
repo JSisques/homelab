@@ -66,30 +66,10 @@
       Components: stable
       Signed-By: /etc/apt/keyrings/docker.asc
 
-# Fingerprint B53A E77B ADB6 30A6 8304 6005 963F A277 1045 8545, expiring
-# 2027-08-22. If Grafana replaces the key, this task fails until the checksum
-# is updated.
-- name: Install the Grafana repository key
-  ansible.builtin.get_url:
-    url: https://apt.grafana.com/gpg.key
-    dest: /etc/apt/keyrings/grafana.asc
-    checksum: sha256:3d4029689bc7e4444ec00abafa07f21e9c812b41f1123ab5bbe6f8c3e3f7ff8c
-    mode: "0644"
-
-- name: Add the Grafana repository
-  ansible.builtin.copy:
-    dest: /etc/apt/sources.list.d/grafana.sources
-    mode: "0644"
-    content: |
-      Types: deb
-      URIs: https://apt.grafana.com
-      Suites: stable
-      Components: main
-      Signed-By: /etc/apt/keyrings/grafana.asc
-
 # Never reboots. Docker and Alloy are upgraded here too, from their
-# repositories. The apt module answers every package question with its default, keeping the current
-# configuration files.
+# repositories; the Grafana repository is added by the Alloy role, so Alloy is
+# upgraded from the second run on. The apt module answers every package
+# question with its default, keeping the current configuration files.
 - name: Install package updates
   ansible.builtin.apt:
     update_cache: true
@@ -109,56 +89,7 @@
     state: started
     enabled: true
 
-# Grafana Alloy (ADR-0005): system metrics, plus the metrics other components
-# write to the textfile directory.
-- name: Install Grafana Alloy
-  ansible.builtin.apt:
+# Grafana Alloy, the same on every LXC and on the host (ADR-0047).
+- name: Apply the Alloy role
+  ansible.builtin.include_role:
     name: alloy
-
-# Inside /var/lib/alloy, which only the alloy user can enter, so only root
-# writes here. A component writes <name>.prom to a temporary file in this
-# directory and renames it, so Alloy never reads half a file.
-- name: Create the textfile directory
-  ansible.builtin.file:
-    path: /var/lib/alloy/textfile
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-
-- name: Configure Alloy
-  ansible.builtin.copy:
-    src: config.alloy
-    dest: /etc/alloy/config.alloy
-    mode: "0644"
-  notify: Restart Alloy
-
-# Listens on every address, so Prometheus can scrape it from the monitoring
-# LXC. The support bundle, which holds the configuration and the logs, is
-# turned off, and so is the anonymous usage report sent to Grafana.
-- name: Set the Alloy command-line flags
-  ansible.builtin.lineinfile:
-    path: /etc/default/alloy
-    regexp: ^CUSTOM_ARGS=
-    line: CUSTOM_ARGS="--server.http.listen-addr=0.0.0.0:12345 --server.http.disable-support-bundle --disable-reporting"
-  notify: Restart Alloy
-
-- name: Start Alloy, now and at every boot
-  ansible.builtin.service:
-    name: alloy
-    state: started
-    enabled: true
-
-- name: Apply a changed Alloy configuration
-  ansible.builtin.meta: flush_handlers
-
-# systemd restarts a failing Alloy in a loop and reports it as started, so the
-# run checks the endpoint itself.
-- name: Check Alloy serves the system metrics
-  ansible.builtin.uri:
-    url: http://127.0.0.1:12345/api/v0/component/prometheus.exporter.unix.system/metrics
-    return_content: true
-  register: base_alloy_metrics
-  until: "'node_load1' in (base_alloy_metrics.content | default(''))"
-  retries: 10
-  delay: 3

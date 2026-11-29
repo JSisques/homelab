@@ -1,8 +1,8 @@
-"""platform/host/files/maintenance-reboot.sh: the host reboot window (ADR-0016, ADR-0046).
+"""platform/host/files/maintenance-reboot.sh: the host reboot window (ADR-0016, ADR-0046, ADR-0047).
 
 The script runs with pct and systemctl replaced by fakes that log their arguments. The fake
-`pct exec` runs its command on this machine, so the deploy lock and the textfile directory are
-temporary paths, and nothing reaches the server or reboots anything.
+`pct exec` runs its command on this machine, so the deploy lock is a temporary path, like the
+host's textfile directory, and nothing reaches the server or reboots anything.
 """
 
 import os
@@ -107,14 +107,42 @@ def test_publishes_whether_a_reboot_is_required(host, flag, value):
     assert metric(host).splitlines()[-1] == f"host_reboot_required {value}"
     assert "# TYPE host_reboot_required gauge" in metric(host)
     assert sorted(path.name for path in (host / "textfile").iterdir()) == ["host.prom"]
-    assert REBOOT not in calls(host)
+    # Written to the host's own textfile directory, never through the control LXC.
+    assert calls(host) == []
+
+
+# The metric no longer depends on CT 201: it is updated while the control LXC is stopped.
+def test_the_metric_is_published_while_the_control_lxc_is_stopped(host):
+    require_reboot(host)
+
+    result = window(host, "metric", FAKE_CT_STATUS="stopped", FAKE_EXEC_FAIL="pct")
+
+    assert result.returncode == 0, result.stderr
+    assert metric(host).splitlines()[-1] == "host_reboot_required 1"
+    assert calls(host) == []
 
 
 def test_a_metric_that_cannot_be_written_fails(host):
-    result = window(host, "metric", FAKE_EXEC_FAIL="host.prom")
+    missing = host / "missing"
+
+    result = window(host, "metric", TEXTFILE_DIR=str(missing))
 
     assert result.returncode == 1
-    assert result.stderr == "maintenance-reboot: cannot write host.prom in CT 201\n"
+    assert result.stderr.endswith(f"maintenance-reboot: cannot write {missing}/host.prom\n")
+    assert not missing.exists()
+    # Nothing written to the real directory either.
+    assert list((host / "textfile").iterdir()) == []
+
+
+def test_a_metric_that_cannot_be_written_does_not_stop_the_window(host):
+    require_reboot(host)
+    missing = host / "missing"
+
+    result = window(host, TEXTFILE_DIR=str(missing))
+
+    assert result.returncode == 0, result.stderr
+    assert f"maintenance-reboot: cannot write {missing}/host.prom\n" in result.stderr
+    assert REBOOT in calls(host)
 
 
 def test_no_reboot_when_none_is_required(host):
@@ -272,3 +300,24 @@ def test_the_playbook_installs_the_script_and_starts_only_the_timers():
         assert f"- {unit}.service\n" in playbook
         assert f"- {unit}.timer\n" in start
         assert f"- {unit}.service" not in start
+
+
+def test_the_playbook_installs_alloy_before_the_metric_timer_starts():
+    playbook = (HOST / "host.yaml").read_text(encoding="utf-8")
+
+    # The same role as every LXC, so the textfile directory exists before the first metric.
+    assert "name: ../roles/alloy\n" in playbook
+    assert playbook.index("name: ../roles/alloy\n") < playbook.index(
+        "- name: Start the maintenance reboot timers"
+    )
+
+
+def test_the_playbook_removes_the_old_metric_from_the_control_lxc():
+    playbook = (HOST / "host.yaml").read_text(encoding="utf-8")
+    removal = playbook.split("- name: Remove host.prom from the control LXC", 1)[1]
+
+    # Only after the new script is installed, so the old one cannot write it again.
+    assert playbook.index("src: files/maintenance-reboot.sh") < playbook.index(
+        "- name: Remove host.prom from the control LXC"
+    )
+    assert "/var/lib/alloy/textfile/host.prom" in removal.split("- name:", 1)[0]
