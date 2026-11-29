@@ -1,0 +1,9 @@
+# Secrets: only .env.example, with empty values, is committed (ADR-0006)
+.env
+.env.*
+!.env.example
+
+# OpenTofu state lives in the encrypted remote backend (ADR-0007)
+*.tfstate
+*.tfstate.*
+.terraform/
