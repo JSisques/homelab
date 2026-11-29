@@ -1,6 +1,6 @@
 # ADR-0046: The reboot window runs on the host, pauses the agent, and publishes its metric through the control LXC
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-29
 - **Extends:** [ADR-0016](0016-host-reboot-maintenance-window.md), which sets the window and its two conditions without saying how they are checked or where the metric is published, and [ADR-0042](0042-deploy-lock-and-apply-steps.md), which defines the deploy lock it reads
 
@@ -42,6 +42,6 @@ ADR-0016 reboots the host only when an update needs it and no deploy runs, and e
 ## Consequences
 
 - A deploy running at 04:00 on Saturday postpones the reboot by a week. Prometheus sees `host_reboot_required 1` meanwhile.
-- `host_reboot_required` is served by the control LXC's endpoint, so it is labelled as the control LXC's metric, not the host's. While CT `201` is stopped it is not updated, and the timer's runs fail.
+- `host_reboot_required` is served by the control LXC's endpoint, so it is labelled as the control LXC's metric, not the host's. While CT `201` is stopped it is not updated, and the timer's runs fail. Alloy on the host, planned for the `monitoring` release ([#68](https://github.com/JSisques/homelab/issues/68)), moves it there; a new ADR then supersedes this metric decision.
 - Only kernel packages set the flag. An update of another package that needs a reboot, such as a new `systemd`, waits for the next kernel.
 - A reboot that leaves the host down stops the heartbeats, and the external dead man's switch alerts ([ADR-0005](0005-deploy-observability.md)).
