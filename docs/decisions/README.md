@@ -43,6 +43,8 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0037](0037-tailscale-second-access-path.md) | Tailscale is a second access path alongside WireGuard | Accepted (placement proposed) |
 | [0038](0038-ansible-reaches-lxc-through-the-host.md) | Ansible reaches every LXC through the Proxmox host, with `pct exec` | Accepted |
 | [0039](0039-deployed-version-record.md) | The agent records the deployed version in a file, and ignores an older latest release | Accepted |
+| [0040](0040-held-release-record.md) | The agent records a held release in a file, and holds it without failing | Proposed |
+| [0041](0041-failed-versions-record.md) | The agent records failed versions in a file, and skips them without failing | Accepted |
 
 ## Statuses
 
