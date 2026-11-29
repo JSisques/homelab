@@ -44,4 +44,9 @@ run "container" {
     condition     = proxmox_virtual_environment_container.this.operating_system[0].template_file_id == "local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst"
     error_message = "The container must be created from the Debian 13 template."
   }
+
+  assert {
+    condition     = proxmox_virtual_environment_container.this.features[0].nesting == true
+    error_message = "The container must allow nesting, which Docker needs."
+  }
 }

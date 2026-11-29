@@ -1,0 +1,7 @@
+# Ansible collections, installed before a run with
+# `ansible-galaxy collection install -r platform/requirements.yaml`.
+# Renovate proposes every update (ADR-0014).
+collections:
+  # The proxmox_pct_remote connection, used by platform/base.yaml (ADR-0037).
+  - name: community.proxmox
+    version: 2.1.0

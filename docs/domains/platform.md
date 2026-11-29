@@ -382,12 +382,19 @@ OpenTofu reads only these four keys, which are all required; any other host vari
 | Network | `eth0` on `vmbr0`, the address from `lxc.yaml` with `/24`, gateway `192.168.0.1` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
 | Disk | 8 GB on `local-lvm` | |
 | Privileges | Unprivileged | |
+| Features | `nesting`, which Docker needs in an unprivileged container. The only feature flag a token other than `root@pam` may set, and only through `VM.Allocate` | |
 | Start | Started when created, and at every host boot | |
 | CPU, memory | `cores` and `memory` from `lxc.yaml`, changed in place | |
 
 The template is not tracked by Renovate. A newer one means changing its file name in `platform/lxc/main.tf` and in `platform/host/host.yaml`, then running [Configure the host](#configure-the-host) before `tofu apply`. Only new containers use it: OpenTofu ignores a template change on an existing container, which would otherwise recreate it, and apt upgrades it in place.
 
 A change that recreates a container is shown by the plan as `must be replaced`: changing its VMID, its disk storage or `unprivileged`.
+
+A container created before `nesting` was added gets it as an in-place change, but on an update `bpg/proxmox` sends every feature flag, which Proxmox allows only for `root@pam`, so `tofu apply` fails with `changing feature flags (except nesting) is only allowed for root@pam`. Set the flag on the host once, as `root`; the next plan then shows no change:
+
+```bash
+ssh root@192.168.0.200 'pct set 2NN --features nesting=1 && pct reboot 2NN'
+```
 
 ### Check the acceptance criteria
 
@@ -408,4 +415,66 @@ The CI test runs the same rules locally:
 ```bash
 tofu init -backend=false -input=false -lockfile=readonly -test-directory=platform/lxc/tests
 tofu test -test-directory=platform/lxc/tests
+```
+
+## Platform base role
+
+Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017-platform-includes-the-host.md)), on Debian 13 only ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)). No step asks a question, and a second run reports no changes.
+
+| File | Contents |
+|------|----------|
+| [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml` |
+| [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
+| [`platform/requirements.yaml`](../../platform/requirements.yaml) | The `community.proxmox` collection, pinned; Renovate proposes its updates |
+
+Ansible reaches each container through the host ([ADR-0037](../decisions/0037-ansible-reaches-lxc-through-the-host.md)): it logs in to `192.168.0.200` as `root` with `PROXMOX_ROOT_PASSWORD`, and runs every task inside the container with `pct exec`, using the container's `vmid` from `lxc.yaml`. No LXC needs SSH or a key.
+
+| Change | How |
+|--------|-----|
+| Python | Installed first, with a raw command, if the template lacks it; every other task needs it |
+| Debian 13 only | The run stops before any change on any other distribution or release |
+| Time zone | `Europe/Madrid`, the same as the host |
+| Docker repository | `https://download.docker.com/linux/debian`, `trixie`, `stable`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`. If Docker replaces the key, the run fails until the checksum in the role is updated |
+| Package updates | `apt dist-upgrade`, keeping the current configuration files, Docker included. The container never reboots here |
+| Docker | `docker-ce`, `docker-ce-cli`, `containerd.io` and `docker-compose-plugin`, started now and at every boot |
+
+Docker Compose files set CPU and memory limits per container ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) under `deploy.resources.limits`; Docker applies them inside the LXC, as the check below shows.
+
+### Configure every LXC
+
+Run after [Configure the host](#configure-the-host), whose first run records the host key in the `homelab-ssh` volume, and after `tofu apply` has created the containers. Run it again whenever the role changes, from the repository root, with Docker running. The same command works in bash and PowerShell:
+
+```bash
+docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core python3-paramiko; ansible-galaxy collection install -r platform/requirements.yaml; set -a; . ./.env; set +a; shopt -s nullglob; inventories=(); for f in */lxc.yaml; do inventories+=(-i $f); done; ansible-playbook ${inventories[@]} platform/base.yaml'
+```
+
+The run ends with a `PLAY RECAP` line for every LXC. Running it a second time shows `changed=0` for each.
+
+### Check the acceptance criteria
+
+With one container created and configured, `2NN` being its VMID, check that Docker Compose applies CPU and memory limits. On the host, as `root`:
+
+```bash
+pct enter 2NN
+```
+
+Then, inside the container:
+
+```bash
+mkdir /tmp/limits && cd /tmp/limits
+cat > compose.yaml <<'EOF'
+services:
+  limits:
+    image: busybox:1.37
+    command: sh -c 'cat /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max'
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 64M
+EOF
+docker compose run --rm limits   # 50000 100000, then 67108864: half a CPU and 64 MiB
+docker compose down
+cd / && rm -r /tmp/limits
+exit
 ```
