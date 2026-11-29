@@ -40,6 +40,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0034](0034-per-lxc-secrets.md) | Each LXC receives only the secrets it declares | Accepted |
 | [0035](0035-hermes-credentials.md) | Hermes credentials are generated once from the owner's PC and stored in the `.env` | Accepted |
 | [0036](0036-opentofu-root-module-at-repository-root.md) | The OpenTofu root module lives at the repository root | Accepted |
+| [0037](0037-tailscale-second-access-path.md) | Tailscale is a second access path alongside WireGuard | Accepted (placement proposed) |
 
 ## Statuses
 
