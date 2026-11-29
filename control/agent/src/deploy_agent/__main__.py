@@ -5,12 +5,21 @@ import sys
 from pathlib import Path
 
 from deploy_agent.config import ConfigError, load_config
+from deploy_agent.deploy import (
+    DeployError,
+    PlanRefused,
+    apply_release,
+    deploy_lock,
+    exit_on_sigterm,
+)
 from deploy_agent.release import (
     ReleaseError,
     deployed_version,
     failed_versions,
     is_on_main,
     latest_release,
+    mark_failed,
+    record_deployed,
     record_pending,
 )
 
@@ -46,6 +55,12 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path("/var/lib/deploy-agent"),
         help="where the agent records the deployed version (default: /var/lib/deploy-agent)",
+    )
+    parser.add_argument(
+        "--lock-file",
+        type=Path,
+        default=Path("/run/deploy-agent/deploy.lock"),
+        help="exists only while a deploy runs (default: /run/deploy-agent/deploy.lock)",
     )
     args = parser.parse_args(argv)
 
@@ -97,7 +112,24 @@ def main(argv: list[str] | None = None) -> int:
     except ReleaseError as error:
         return fail(str(error))
 
-    report(f"{latest} selected for deployment (deployed: {deployed or 'none'})")
+    report(f"deploying {latest} (deployed: {deployed or 'none'})")
+    exit_on_sigterm()
+    try:
+        with deploy_lock(args.lock_file, latest):
+            apply_release(args.repo_dir, args.state_dir, latest, config.env)
+            record_deployed(args.state_dir, latest)
+    except PlanRefused as error:
+        try:
+            mark_failed(args.state_dir, latest)
+        except ReleaseError as mark_error:
+            return fail(f"release {latest} is not applied: {error}; {mark_error}")
+        return fail(f"release {latest} is not applied: {error}; marked as failed")
+    except DeployError as error:
+        return fail(f"release {latest} is not deployed: {error}")
+    except ReleaseError as error:
+        return fail(str(error))
+
+    report(f"{latest} deployed")
     return 0
 
 

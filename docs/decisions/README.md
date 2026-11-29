@@ -45,6 +45,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0039](0039-deployed-version-record.md) | The agent records the deployed version in a file, and ignores an older latest release | Accepted |
 | [0040](0040-held-release-record.md) | The agent records a held release in a file, and holds it without failing | Proposed |
 | [0041](0041-failed-versions-record.md) | The agent records failed versions in a file, and skips them without failing | Accepted |
+| [0042](0042-deploy-lock-and-apply-steps.md) | The agent applies a release behind a lock file, with fixed steps and playbooks | Accepted |
 
 ## Statuses
 

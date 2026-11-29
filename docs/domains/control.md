@@ -31,15 +31,17 @@ The `control_lxc` run of the `OpenTofu` CI check fails if `control/lxc.yaml` sto
 
 ## Deploy agent
 
-A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. So far it loads and checks its configuration, then [detects a new release](#release-detection); it does not deploy it yet.
+A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. Each run loads and checks its configuration, [detects a new release](#release-detection), then [applies it](#release-apply). It does not run the health check yet ([#28](https://github.com/JSisques/homelab/issues/28)).
 
 | Setting | Value |
 |---------|-------|
 | Python | 3.13 or later, the version of Debian 13 ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)) |
 | Entry point | `python -m deploy_agent`, or `deploy-agent` once installed |
 | Configuration | The `.env` given by `--env-file`, `./.env` by default |
-| Repository | The clone given by `--repo-dir`, the current directory by default. Its `origin` is the GitHub repository |
-| State | The directory given by `--state-dir`, `/var/lib/deploy-agent` by default. It holds `deployed-version` and, while a release is held, `pending-version` |
+| Repository | The clone given by `--repo-dir`, the current directory by default. Its `origin` is the GitHub repository. The agent checks out each release tag in it, so it is the agent's own clone, never one someone works in |
+| State | The directory given by `--state-dir`, `/var/lib/deploy-agent` by default. It holds `deployed-version`, `failed-versions` once a version failed, `pending-version` while a release is held, and `release.tfplan` during a deploy |
+| Deploy lock | The file given by `--lock-file`, `/run/deploy-agent/deploy.lock` by default. It exists only while a deploy runs ([ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
+| Tools | `git`, `tofu`, `ansible-galaxy` and `ansible-playbook` on the `PATH` |
 | Tests | pytest, run with ruff by the `Python` CI check ([repository.md](../repository.md#ci-checks)) |
 
 ### Configuration
@@ -70,7 +72,7 @@ Each run compares the latest GitHub release with the deployed version ([ADR-0004
 |--------|------------------------|
 | Latest release | `GET https://api.github.com/repos/JSisques/homelab/releases/latest`, unauthenticated ([ADR-0021](../decisions/0021-agent-polling-and-health-check.md)). GitHub never returns drafts or pre-releases there. Its tag must be `vMAJOR.MINOR.PATCH`, as release-please writes it ([ADR-0008](../decisions/0008-release-versioning.md)) |
 | Deployed version | The file `deployed-version` in the state directory, holding one tag such as `v0.1.0` ([ADR-0039](../decisions/0039-deployed-version-record.md)). It is absent until the first deploy, and then any release counts as newer |
-| Failed versions | The file `failed-versions` in the state directory, one tag per line ([ADR-0041](../decisions/0041-failed-versions-record.md)). A version is added when its deploy fails the health check, and is never retried ([ADR-0009](../decisions/0009-roll-forward.md)). It is absent until the first failure |
+| Failed versions | The file `failed-versions` in the state directory, one tag per line ([ADR-0041](../decisions/0041-failed-versions-record.md)). A version is added when its plan destroys or replaces a resource ([ADR-0024](../decisions/0024-plan-guard-before-apply.md)) or its deploy fails the health check, and is never retried ([ADR-0009](../decisions/0009-roll-forward.md)). It is absent until the first failure |
 
 Versions compare as numbers: `v0.10.0` is newer than `v0.9.0`. A newer release is selected only if its tag's commit is an ancestor of `origin/main` ([ADR-0027](../decisions/0027-release-please-token.md)); the agent runs `git fetch --force --tags origin` in the clone, then `git merge-base --is-ancestor refs/tags/<tag> refs/remotes/origin/main`.
 
@@ -82,22 +84,97 @@ A newer release on `origin/main` whose major version is above `DEPLOY_MAX_MAJOR`
 | Latest release equals the deployed version | stdout: `v0.2.0 is already deployed, nothing to do` | `0` |
 | Latest release is older than the deployed version ([ADR-0039](../decisions/0039-deployed-version-record.md)) | stderr: `the latest release v0.1.0 is older than the deployed v0.2.0, nothing to do` | `0` |
 | Latest release is newer but marked as failed ([ADR-0041](../decisions/0041-failed-versions-record.md)) | stderr: `v0.3.0 failed before and is not retried, nothing to do`. A later release, such as `v0.3.1`, is selected normally | `0` |
-| Latest release is newer and on `origin/main` | stdout: `v0.2.0 selected for deployment (deployed: v0.1.0)`, or `(deployed: none)` | `0` |
+| Latest release is newer and on `origin/main` | Selected: the agent [applies it](#release-apply) | See below |
 | Latest release is newer, on `origin/main`, and its major is above `DEPLOY_MAX_MAJOR` | stderr: `release v1.0.0 is held: its major version is above DEPLOY_MAX_MAJOR=0, recorded as pending` | `0` |
 | Latest release is newer but not on `origin/main` | stderr: `release v0.3.0 is not deployed: its commit is not on origin/main` | `1` |
 | GitHub unreachable, an HTTP error, or a response without `tag_name` | stderr: `cannot read the latest release from GitHub: <reason>` | `1` |
 | A tag that is not `vMAJOR.MINOR.PATCH`, an unreadable `deployed-version` or `failed-versions`, a `pending-version` that cannot be written or removed, or a failing `git` command | stderr: names the tag, the file, or the `git` error | `1` |
 
-Every message starts with `deploy-agent: `. In every case but a selected release, the agent takes no action.
+Every message starts with `deploy-agent: `. In every case but a selected release, the agent takes no action and runs neither `tofu` nor `ansible-playbook`.
+
+### Release apply
+
+A selected release is applied in these steps, in the clone, with every setting of the `.env` in the environment ([ADR-0024](../decisions/0024-plan-guard-before-apply.md), [ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)). The first step that fails stops the deploy.
+
+```mermaid
+flowchart TD
+  A["Create the deploy lock"] --> B["git checkout --detach<br/>of the release tag"]
+  B --> C["tofu init, then tofu plan -out"]
+  C --> D{"Plan destroys or<br/>replaces anything?"}
+  D -- "yes" --> E["Not applied<br/>version marked as failed"]
+  D -- "no" --> F["tofu apply of the saved plan"]
+  F --> G["ansible-galaxy collection install"]
+  G --> H["host.yaml: --check --diff, then for real"]
+  H --> I["base.yaml: --check --diff, then for real"]
+  I --> J["Write deployed-version"]
+  E --> K["Remove the deploy lock"]
+  J --> K
+```
+
+| Step | Command |
+|------|---------|
+| Checkout | `git checkout --quiet --detach refs/tags/<tag>`. Local changes to tracked files make it fail |
+| Initialise | `tofu init -input=false -lockfile=readonly` |
+| Plan | `tofu plan -input=false -out=<state dir>/release.tfplan`, then `tofu show -json` of that file. The plan is removed once applied or refused |
+| Plan guard | Any resource change whose actions include `delete`, a destroy or a replace, stops the deploy before `tofu apply` |
+| Apply | `tofu apply -input=false <state dir>/release.tfplan`: only the saved plan |
+| Collections | `ansible-galaxy collection install -r platform/requirements.yaml` |
+| Host | `ansible-playbook -i platform/host/inventory.yaml platform/host/host.yaml`, first with `--check --diff` |
+| Every LXC | `ansible-playbook -i <domain>/lxc.yaml ... platform/base.yaml`, with every `<domain>/lxc.yaml` of the tag, first with `--check --diff` |
+
+`platform/host/network.yaml` is never run by the agent: it cuts the agent's own network, so the owner applies it by hand ([Apply a bridge change](platform.md#apply-a-bridge-change)). The `--check --diff` runs only inform: a failing one is reported and the real run follows.
+
+| Situation | Output | Exit status |
+|-----------|--------|-------------|
+| Every step succeeds | stdout: `deploying v0.2.0 (deployed: v0.1.0)`, then `v0.2.0 deployed`. `deployed-version` now holds `v0.2.0` | `0` |
+| The plan destroys or replaces a resource | stderr: `release v0.2.0 is not applied: the plan destroys or replaces module.lxc["web"]...; marked as failed`, naming every such resource. `v0.2.0` is added to `failed-versions` and never retried | `1` |
+| A step fails, such as `tofu apply` | stderr: `release v0.2.0 is not deployed: tofu apply failed with exit status 1`. No later step runs: a failing `tofu apply` stops before Ansible. The version is not marked as failed, and the next run tries it again | `1` |
+| A tool is not installed | stderr: `release v0.2.0 is not deployed: cannot run tofu init: <reason>` | `1` |
+| `ansible-playbook --check --diff` fails | stderr: `ansible-playbook --check --diff platform/host/host.yaml exited with status 2; it does not block, running it for real` | as the real run |
+| The deploy lock already exists | stderr: `release v0.2.0 is not deployed: a deploy is already running: /run/deploy-agent/deploy.lock exists`. Nothing runs and the lock is left in place | `1` |
+
+The output of `tofu` and `ansible-playbook` goes to the agent's own stdout and stderr, between these lines.
+
+#### Deploy lock
+
+The lock holds the tag being deployed. It is created before the checkout and removed when the deploy ends, after a failure too, so other components can test whether a deploy is running, as the host reboot window does ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)):
+
+```bash
+ssh root@192.168.0.200 'pct exec 201 -- test -e /run/deploy-agent/deploy.lock' && echo "a deploy is running"
+```
+
+The lock never outlives the deploy that created it, except in one case:
+
+| How the deploy ends | The lock |
+|---------------------|----------|
+| It succeeds, a step fails, or the plan is refused | Removed by the agent |
+| `SIGTERM`, as `systemctl stop` or a systemd timeout sends | Removed by the agent as it exits |
+| A reboot or a power loss | Gone: `/run` is emptied at every boot |
+| `SIGKILL` (`kill -9`, the out-of-memory killer) while run by systemd | Removed by systemd with the unit's runtime directory: the unit sets `RuntimeDirectory=deploy-agent` without `RuntimeDirectoryPreserve=` ([#30](https://github.com/JSisques/homelab/issues/30), [ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
+| `SIGKILL` while run by hand, outside systemd, with no reboot | **Left in place** |
+
+In that last case every later run reports the lock and exits `1`. Check that no deploy is running, then remove it: every later run reports it and exits `1`. Check that no `deploy-agent`, `tofu` or `ansible-playbook` process runs in the LXC, then remove it:
+
+```bash
+ssh root@192.168.0.200 'pct exec 201 -- pgrep -af "deploy_agent|deploy-agent|tofu|ansible"; pct exec 201 -- rm /run/deploy-agent/deploy.lock'
+```
 
 ### Run the checks locally
+
+The tests stand in for `tofu`, `ansible-galaxy` and `ansible-playbook`, so they change nothing on the server.
 
 ```bash
 cd control/agent
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 ruff check && ruff format --check && pytest
-PYTHONPATH=src python -m deploy_agent --env-file ../../.env --repo-dir ../.. --state-dir "$(mktemp -d)"
+```
+
+A real run applies the latest release to the server, and checks its tag out in the clone it is given. Run it only from a separate clone, never from the one you work in:
+
+```bash
+git clone https://github.com/JSisques/homelab.git /tmp/homelab-agent
+PYTHONPATH=src python -m deploy_agent --env-file ../../.env --repo-dir /tmp/homelab-agent --state-dir "$(mktemp -d)" --lock-file "$(mktemp -d)/deploy.lock"
 # deploy-agent: no release published yet, nothing to do
-# once a release exists: deploy-agent: v0.1.0 selected for deployment (deployed: none)
+# once a release exists: deploy-agent: deploying v0.1.0 (deployed: none), the tofu and ansible output, then: deploy-agent: v0.1.0 deployed
 ```
