@@ -42,6 +42,51 @@ git branch -m master main
 git config branch.main.merge refs/heads/main
 ```
 
+### Branch protection
+
+Applied to `main` on 2026-11-29, after the first CI run on `main` (`a2fefd8`), and verified through the GitHub API.
+
+| Setting | Value |
+|---------|-------|
+| Required checks | `PR title`, `gitleaks`, `actionlint`, `No pull_request_target`, `Docs links`, all from the GitHub Actions app (`app_id` 15368) |
+| Branch up to date before merging (`strict`) | `true` |
+| Pull request before merging | Required, 0 approvals |
+| Admin enforcement (`enforce_admins`) | `true`, no bypass |
+| Push restrictions | None |
+| Force pushes and deletions | Not allowed |
+
+Admin enforcement is required because `RELEASE_PLEASE_TOKEN` acts as the owner: with a bypass, the token could push straight to `main` ([ADR-0027](decisions/0027-release-please-token.md)). The owner cannot push to `main` either; every change goes through a pull request.
+
+`PR title` reports `skipped` on pushes to `main`, since it only runs on pull requests; that does not block anything.
+
+Check names are never invented: they are read from the latest commit on `main`. When a new check is added ([ADR-0023](decisions/0023-ci-checks.md)), merge it first, then add its name to `protection.json` and re-apply.
+
+#### Commands used
+
+```bash
+# List the check names from the latest commit on main
+gh api repos/JSisques/homelab/commits/main/check-runs --jq '.check_runs[].name'
+
+cat > protection.json <<'EOF'
+{
+  "required_status_checks": {
+    "strict": true,
+    "checks": [
+      { "context": "PR title", "app_id": 15368 },
+      { "context": "gitleaks", "app_id": 15368 },
+      { "context": "actionlint", "app_id": 15368 },
+      { "context": "No pull_request_target", "app_id": 15368 },
+      { "context": "Docs links", "app_id": 15368 }
+    ]
+  },
+  "enforce_admins": true,
+  "required_pull_request_reviews": { "required_approving_review_count": 0 },
+  "restrictions": null
+}
+EOF
+gh api -X PUT repos/JSisques/homelab/branches/main/protection --input protection.json
+```
+
 ## Labels and milestones
 
 Work is planned as atomic issues: one issue is one unit of behavior, delivered with its tests and documentation in one pull request.
@@ -89,22 +134,6 @@ for f in .github/workflows/*.yml; do
   yq '.on | .. | select(. == "pull_request_target" or key == "pull_request_target") | path | join(".")' "$f"
 done  # any output is a failure
 ```
-
-## Pending: branch protection
-
-Blocked until two things exist:
-
-1. ~~The `main` branch on GitHub.~~ Done: first push on 2026-11-27 (`d18f418`).
-2. A first CI run, which provides the real check names. Check names are never invented. On 2026-11-27, `main` had 0 check runs.
-
-Then:
-
-```bash
-# List the check names from the latest commit on main
-gh api repos/JSisques/homelab/commits/main/check-runs --jq '.check_runs[].name'
-```
-
-Require them with `strict: true`, a pull request before merging (0 approvals), **admin enforcement with no bypass**, and no push restrictions. Admin enforcement is required because `RELEASE_PLEASE_TOKEN` acts as the owner: with a bypass, the token could push straight to `main` ([ADR-0027](decisions/0027-release-please-token.md)).
 
 ## Secrets
 
