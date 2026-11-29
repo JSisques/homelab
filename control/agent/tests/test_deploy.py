@@ -19,6 +19,9 @@ PLAYBOOK_STEPS = [
     "ansible-playbook",
 ]
 TOFU_STEPS = ["tofu init", "tofu plan", "tofu show", "tofu apply"]
+# platform/health.yaml: the snapshot before the deploy, then one round per poll.
+HEALTH = "ansible-playbook health"
+DEPLOY_STEPS = [HEALTH, *TOFU_STEPS, *PLAYBOOK_STEPS, HEALTH]
 
 
 def change(address: str, *actions: str) -> dict:
@@ -36,11 +39,13 @@ def test_release_is_applied_in_order_with_its_saved_plan(github, run, tools, rep
     status, out, err = run(deployed="v0.1.0\n")
 
     assert status == 0
-    assert (
-        out == "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\ndeploy-agent: v0.2.0 deployed\n"
+    assert out == (
+        "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+        "deploy-agent: no container changed\n"
+        "deploy-agent: v0.2.0 deployed\n"
     )
     assert err == ""
-    assert tools.steps() == TOFU_STEPS + PLAYBOOK_STEPS
+    assert tools.steps() == DEPLOY_STEPS
     assert git(repo, "describe", "--tags", "--exact-match", "HEAD") == "v0.2.0"
     assert (tmp_path / "state" / "deployed-version").read_text(encoding="utf-8") == "v0.2.0\n"
 
@@ -51,7 +56,9 @@ def test_release_is_applied_in_order_with_its_saved_plan(github, run, tools, rep
     assert calls["tofu apply"]["args"] == ["apply", "-input=false", plan]
     assert not (tmp_path / "state" / "release.tfplan").exists()
 
-    playbooks = [call["args"] for call in tools.calls() if call["step"].startswith("ansible-")]
+    playbooks = [call["args"] for call in tools.calls() if call["step"].startswith("ansible-")][
+        1:-1
+    ]
     assert playbooks == [
         ["collection", "install", "-r", "platform/requirements.yaml"],
         ["-i", "platform/host/inventory.yaml", "platform/host/host.yaml", "--check", "--diff"],
@@ -87,7 +94,7 @@ def test_failing_tofu_apply_stops_before_ansible_and_reports(github, run, tools,
         err
         == "deploy-agent: release v0.2.0 is not deployed: tofu apply failed with exit status 1\n"
     )
-    assert tools.steps() == TOFU_STEPS
+    assert tools.steps() == [HEALTH, *TOFU_STEPS]
     assert (tmp_path / "state" / "deployed-version").read_text(encoding="utf-8") == "v0.1.0\n"
     # A failed apply is retried on the next run: it is not marked as failed.
     assert failed_versions(tmp_path) == ""
@@ -120,7 +127,7 @@ def test_lock_is_released_after_a_failure(github, run, tools, tmp_path, failing,
 
     assert status == 1
     assert err == f"deploy-agent: release v0.2.0 is not deployed: {message}\n"
-    assert tools.steps() == ran
+    assert tools.steps() == [HEALTH, *ran]
     assert all(call["locked"] for call in tools.calls())
     assert not tools.lock_file.exists()
     assert (tmp_path / "state" / "deployed-version").read_text(encoding="utf-8") == "v0.1.0\n"
@@ -227,7 +234,7 @@ def test_plan_that_destroys_or_replaces_is_not_applied(github, run, tools, tmp_p
         "deploy-agent: release v0.2.0 is not applied: the plan destroys or replaces "
         'module.lxc["web"].proxmox_virtual_environment_container.this; marked as failed\n'
     )
-    assert tools.steps() == ["tofu init", "tofu plan", "tofu show"]
+    assert tools.steps() == [HEALTH, "tofu init", "tofu plan", "tofu show"]
     assert failed_versions(tmp_path) == "v0.2.0\n"
     assert (tmp_path / "state" / "deployed-version").read_text(encoding="utf-8") == "v0.1.0\n"
     assert not (tmp_path / "state" / "release.tfplan").exists()
@@ -237,7 +244,7 @@ def test_plan_that_destroys_or_replaces_is_not_applied(github, run, tools, tmp_p
     status, _, err = run()
     assert status == 0
     assert err == "deploy-agent: v0.2.0 failed before and is not retried, nothing to do\n"
-    assert tools.steps() == ["tofu init", "tofu plan", "tofu show"]
+    assert tools.steps() == [HEALTH, "tofu init", "tofu plan", "tofu show"]
 
 
 def test_refused_plan_names_every_destroyed_resource(github, run, tools):
@@ -291,7 +298,7 @@ def test_failed_ansible_check_does_not_block_the_real_run(github, run, tools):
         "it does not block, running it for real\n"
         for playbook in ("platform/host/host.yaml", "platform/base.yaml")
     )
-    assert tools.steps() == TOFU_STEPS + PLAYBOOK_STEPS
+    assert tools.steps() == DEPLOY_STEPS
 
 
 @pytest.mark.parametrize(

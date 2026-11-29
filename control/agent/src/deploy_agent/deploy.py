@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from deploy_agent import health
 from deploy_agent.release import Version
 
 # Commands as argument lists, so the tests can stand in for them.
@@ -130,15 +131,16 @@ def _apply_infrastructure(repo_dir: Path, state_dir: Path, env: dict[str, str]) 
         plan.unlink(missing_ok=True)
 
 
-def _configure(repo_dir: Path, env: dict[str, str]) -> None:
+def _lxc_inventories(repo_dir: Path) -> list[str]:
+    return sorted(path.relative_to(repo_dir).as_posix() for path in repo_dir.glob(LXC_INVENTORIES))
+
+
+def _configure(repo_dir: Path, env: dict[str, str], lxc_inventories: list[str]) -> None:
     _run(
         [*ANSIBLE_GALAXY, "collection", "install", "-r", COLLECTIONS],
         repo_dir,
         env,
         "ansible-galaxy",
-    )
-    lxc_inventories = sorted(
-        path.relative_to(repo_dir).as_posix() for path in repo_dir.glob(LXC_INVENTORIES)
     )
     # network.yaml is left out: it cuts the network of the agent itself (ADR-0042).
     for playbook, inventories in (
@@ -163,8 +165,12 @@ def _configure(repo_dir: Path, env: dict[str, str]) -> None:
 
 def apply_release(
     repo_dir: Path, state_dir: Path, version: Version, settings: dict[str, str]
-) -> None:
-    """Check out the release tag, apply its OpenTofu plan, then run its playbooks."""
+) -> list[health.Container]:
+    """Check out the release tag, apply its OpenTofu plan, run its playbooks, then wait
+    until the containers it changed are healthy, and return them.
+
+    Raises health.Unhealthy when they are not (ADR-0021).
+    """
     env = {**os.environ, **settings}
     _run(
         ["git", "checkout", "--quiet", "--detach", f"refs/tags/{version}"],
@@ -172,5 +178,11 @@ def apply_release(
         env,
         "git checkout",
     )
-    _apply_infrastructure(repo_dir, state_dir, env)
-    _configure(repo_dir, env)
+    inventories = _lxc_inventories(repo_dir)
+    try:
+        before = health.read_containers(repo_dir, env, inventories) or {}
+        _apply_infrastructure(repo_dir, state_dir, env)
+        _configure(repo_dir, env, inventories)
+        return health.wait_healthy(repo_dir, env, inventories, before)
+    except health.HealthError as error:
+        raise DeployError(str(error)) from error
