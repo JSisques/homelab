@@ -69,7 +69,7 @@ Each run compares the latest GitHub release with the deployed version ([ADR-0004
 | Source | How the agent reads it |
 |--------|------------------------|
 | Latest release | `GET https://api.github.com/repos/JSisques/homelab/releases/latest`, unauthenticated ([ADR-0021](../decisions/0021-agent-polling-and-health-check.md)). GitHub never returns drafts or pre-releases there. Its tag must be `vMAJOR.MINOR.PATCH`, as release-please writes it ([ADR-0008](../decisions/0008-release-versioning.md)) |
-| Deployed version | The file `deployed-version` in the state directory, holding one tag such as `v0.1.0`. It is absent until the first deploy, and then any release counts as newer |
+| Deployed version | The file `deployed-version` in the state directory, holding one tag such as `v0.1.0` ([ADR-0039](../decisions/0039-deployed-version-record.md)). It is absent until the first deploy, and then any release counts as newer |
 
 Versions compare as numbers: `v0.10.0` is newer than `v0.9.0`. A newer release is selected only if its tag's commit is an ancestor of `origin/main` ([ADR-0027](../decisions/0027-release-please-token.md)); the agent runs `git fetch --force --tags origin` in the clone, then `git merge-base --is-ancestor refs/tags/<tag> refs/remotes/origin/main`.
 
@@ -77,7 +77,7 @@ Versions compare as numbers: `v0.10.0` is newer than `v0.9.0`. A newer release i
 |-----------|--------|-------------|
 | No release published yet (GitHub answers `404`) | stdout: `no release published yet, nothing to do` | `0` |
 | Latest release equals the deployed version | stdout: `v0.2.0 is already deployed, nothing to do` | `0` |
-| Latest release is older than the deployed version | stderr: `the latest release v0.1.0 is older than the deployed v0.2.0, nothing to do` | `0` |
+| Latest release is older than the deployed version ([ADR-0039](../decisions/0039-deployed-version-record.md)) | stderr: `the latest release v0.1.0 is older than the deployed v0.2.0, nothing to do` | `0` |
 | Latest release is newer and on `origin/main` | stdout: `v0.2.0 selected for deployment (deployed: v0.1.0)`, or `(deployed: none)` | `0` |
 | Latest release is newer but not on `origin/main` | stderr: `release v0.3.0 is not deployed: its commit is not on origin/main` | `1` |
 | GitHub unreachable, an HTTP error, or a response without `tag_name` | stderr: `cannot read the latest release from GitHub: <reason>` | `1` |
