@@ -15,6 +15,11 @@ variable "name" {
   type        = string
 }
 
+variable "domain" {
+  description = "Domain of the LXC: the folder of its lxc.yaml."
+  type        = string
+}
+
 variable "vmid" {
   description = "Proxmox VMID, equal to the last octet of the address (ADR-0022)."
   type        = number
@@ -48,6 +53,11 @@ resource "proxmox_virtual_environment_container" "this" {
   unprivileged  = true
   started       = true
   start_on_boot = true
+
+  # Shown next to the container in the Proxmox UI, which can sort and filter
+  # by them. Proxmox stores tags sorted, so they are sorted here too, or every
+  # plan would show a change.
+  tags = sort(["lxc", var.domain])
 
   initialization {
     hostname = var.name

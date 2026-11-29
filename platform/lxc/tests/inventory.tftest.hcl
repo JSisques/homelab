@@ -27,6 +27,35 @@ run "inventory_reads_every_domain" {
     condition     = output.hosts["db"].cores == 1 && output.hosts["db"].memory == 512
     error_message = "CPU and memory must come from the definition."
   }
+
+  assert {
+    condition     = output.hosts["web"].domain == "web" && output.hosts["db"].domain == "data"
+    error_message = "The domain of an LXC must be the folder of its lxc.yaml."
+  }
+}
+
+# The repository's own inventories, not a fixture: the bootstrap targets the
+# control LXC by this name (ADR-0011), at the address ADR-0022 gives it.
+run "control_lxc" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "control")
+    error_message = "control/lxc.yaml must define the control LXC."
+  }
+
+  assert {
+    condition     = output.hosts["control"].vmid == 201 && output.hosts["control"].ip == "192.168.0.201"
+    error_message = "The control LXC must be VMID 201 at 192.168.0.201 (ADR-0022)."
+  }
 }
 
 run "duplicate_ip" {

@@ -17,6 +17,7 @@ locals {
       for name, host in yamldecode(file("${var.directory}/${inventory}")).all.hosts : {
         name   = name
         file   = inventory
+        domain = dirname(inventory)
         vmid   = try(tonumber(host.vmid), null)
         ip     = try(tostring(host.ip), null)
         cores  = try(tonumber(host.cores), null)
@@ -52,7 +53,7 @@ locals {
 }
 
 output "hosts" {
-  description = "Every LXC, by name, with its vmid, ip, cores and memory."
+  description = "Every LXC, by name, with its domain, vmid, ip, cores and memory."
   value       = { for name, hosts in local.by_name : name => hosts[0] }
 
   precondition {

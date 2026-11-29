@@ -11,6 +11,7 @@ module "lxc" {
   for_each = module.lxc_inventory.hosts
 
   name   = each.key
+  domain = each.value.domain
   vmid   = each.value.vmid
   ip     = each.value.ip
   cores  = each.value.cores
