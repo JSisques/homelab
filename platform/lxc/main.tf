@@ -79,6 +79,13 @@ resource "proxmox_virtual_environment_container" "this" {
     bridge = "vmbr0"
   }
 
+  # Docker, installed by the platform base role, needs nesting in an
+  # unprivileged container. On create, bpg sends only `nesting=1`, the one
+  # flag a token other than root@pam may set.
+  features {
+    nesting = true
+  }
+
   operating_system {
     template_file_id = local.template_file_id
     type             = "debian"
