@@ -429,6 +429,7 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 | [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Alloy when its configuration or flags change |
 | [`platform/roles/base/files/config.alloy`](../../platform/roles/base/files/config.alloy) | The Alloy configuration, the same on every LXC |
 | [`platform/requirements.yaml`](../../platform/requirements.yaml) | The `community.proxmox` collection, pinned; Renovate proposes its updates |
+| [`platform/health.yaml`](../../platform/health.yaml) | Not part of the role: reads every Docker container of every LXC, the same way, for the deploy agent's [health check](control.md#health-check). It changes nothing |
 
 Ansible reaches each container through the host ([ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md)): it logs in to `192.168.0.200` as `root` with `PROXMOX_ROOT_PASSWORD`, and runs every task inside the container with `pct exec`, using the container's `vmid` from `lxc.yaml`. No LXC needs SSH or a key.
 

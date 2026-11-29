@@ -1,0 +1,61 @@
+# Reads every Docker container of every LXC for the deploy agent's health
+# check (ADR-0021, ADR-0043). Run it with every <domain>/lxc.yaml as inventory
+# and `-e health_dir=<directory>`, whose lxc/ subdirectory must exist. For each
+# LXC it writes lxc/<lxc>.json, the output of `docker inspect` of every
+# container: `[]` when there is none or Docker is not installed yet. Changes
+# nothing in any LXC.
+#
+# The LXC are reached as platform/base.yaml reaches them (ADR-0038). An LXC
+# that cannot be reached, such as one OpenTofu has not created yet, or whose
+# command fails, gets `null`.
+- name: Read the containers of every LXC
+  hosts: all
+  # Facts need Python, which a new LXC does not have before the base role.
+  gather_facts: false
+  vars:
+    ansible_connection: community.proxmox.proxmox_pct_remote
+    ansible_host: 192.168.0.200
+    ansible_user: root
+    ansible_password: "{{ lookup('ansible.builtin.env', 'PROXMOX_ROOT_PASSWORD') }}"
+    proxmox_vmid: "{{ vmid }}"
+  tasks:
+    # raw, so it needs no Python in the container. `executable` keeps the
+    # whole command inside the container (see the base role). A failing
+    # `docker ps`, such as a stopped daemon, fails the task instead of
+    # reporting no containers.
+    - name: Inspect every container
+      ansible.builtin.raw: >-
+        command -v docker >/dev/null || { echo '[]'; exit 0; };
+        ids=$(docker ps --all --quiet --no-trunc) || exit 1;
+        if [ -z "$ids" ]; then echo '[]'; else docker inspect $ids; fi
+      args:
+        executable: /bin/sh
+      register: health_containers
+      changed_when: false
+      # Recorded as `null` below; the play goes on to write every LXC.
+      ignore_errors: true
+      ignore_unreachable: true
+
+# Written on the control LXC, where the agent runs. A separate play, so the
+# connection settings above do not apply to localhost.
+- name: Write the containers of every LXC
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    # `null` for an LXC that was not reached or whose command failed.
+    - name: Write lxc/<lxc>.json
+      ansible.builtin.copy:
+        content: "{{ result.stdout if result.rc | default(1) == 0 else 'null' }}"
+        dest: "{{ health_dir }}/lxc/{{ item }}.json"
+        mode: "0600"
+      vars:
+        result: "{{ hostvars[item].health_containers | default({}) }}"
+      loop: "{{ groups['all'] }}"
+
+    # Last, so its presence tells the agent every lxc/<lxc>.json was written.
+    - name: Write the list of LXC
+      ansible.builtin.copy:
+        content: "{{ groups['all'] | to_json }}"
+        dest: "{{ health_dir }}/lxc.json"
+        mode: "0600"

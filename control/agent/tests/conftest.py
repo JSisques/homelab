@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from test_config import VALID_ENV, write_env
 
-from deploy_agent import deploy, release
+from deploy_agent import deploy, health, release
 from deploy_agent.__main__ import main
 
 FAKE_TOOL = Path(__file__).with_name("fake_tool.py")
@@ -58,7 +58,8 @@ def github(monkeypatch):
 
 
 class FakeTools:
-    """tofu, ansible-galaxy and ansible-playbook, replaced by fake_tool.py."""
+    """tofu, ansible-galaxy and ansible-playbook, platform/health.yaml included, replaced by
+    fake_tool.py."""
 
     def __init__(self, directory: Path, lock_file: Path):
         self.directory = directory
@@ -66,10 +67,12 @@ class FakeTools:
         directory.mkdir()
         self.behave()
 
-    def behave(self, changes=None, exit=None, show=None):
+    def behave(self, changes=None, exit=None, show=None, health=None):
         behaviour = {"changes": changes or [], "exit": exit or {}}
         if show is not None:
             behaviour["show"] = show
+        if health is not None:
+            behaviour["health"] = health
         (self.directory / "behaviour.json").write_text(json.dumps(behaviour), encoding="utf-8")
 
     def calls(self) -> list[dict]:
@@ -88,6 +91,10 @@ def tools(tmp_path, monkeypatch):
     for name in ("TOFU", "ANSIBLE_GALAXY", "ANSIBLE_PLAYBOOK"):
         tool = name.lower().replace("_", "-")
         monkeypatch.setattr(deploy, name, [sys.executable, str(FAKE_TOOL), tool])
+    monkeypatch.setattr(
+        health, "ANSIBLE_PLAYBOOK", [sys.executable, str(FAKE_TOOL), "ansible-playbook"]
+    )
+    monkeypatch.setattr(health, "POLL_INTERVAL_SECONDS", 0)
     monkeypatch.setenv("FAKE_TOOLS_DIR", str(fake.directory))
     monkeypatch.setenv("FAKE_LOCK_FILE", str(fake.lock_file))
     return fake

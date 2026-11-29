@@ -12,6 +12,7 @@ from deploy_agent.deploy import (
     deploy_lock,
     exit_on_sigterm,
 )
+from deploy_agent.health import Unhealthy
 from deploy_agent.release import (
     ReleaseError,
     deployed_version,
@@ -116,19 +117,25 @@ def main(argv: list[str] | None = None) -> int:
     exit_on_sigterm()
     try:
         with deploy_lock(args.lock_file, latest):
-            apply_release(args.repo_dir, args.state_dir, latest, config.env)
+            changed = apply_release(args.repo_dir, args.state_dir, latest, config.env)
+            # Recorded only once healthy: a version that fails is not the deployed one.
             record_deployed(args.state_dir, latest)
-    except PlanRefused as error:
+    except (PlanRefused, Unhealthy) as error:
+        outcome = "is not applied" if isinstance(error, PlanRefused) else "failed its health check"
         try:
             mark_failed(args.state_dir, latest)
         except ReleaseError as mark_error:
-            return fail(f"release {latest} is not applied: {error}; {mark_error}")
-        return fail(f"release {latest} is not applied: {error}; marked as failed")
+            return fail(f"release {latest} {outcome}: {error}; {mark_error}")
+        return fail(f"release {latest} {outcome}: {error}; marked as failed")
     except DeployError as error:
         return fail(f"release {latest} is not deployed: {error}")
     except ReleaseError as error:
         return fail(str(error))
 
+    if changed:
+        report(f"changed containers healthy: {', '.join(str(c) for c in changed)}")
+    else:
+        report("no container changed")
     report(f"{latest} deployed")
     return 0
 

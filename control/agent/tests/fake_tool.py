@@ -2,7 +2,9 @@
 
 It logs every call to calls.jsonl in FAKE_TOOLS_DIR and behaves as behaviour.json there says:
 `exit` maps a step to its exit status, `changes` is the plan's resource_changes, and `show`
-replaces the whole output of `tofu show -json`.
+replaces the whole output of `tofu show -json`. `health` is the list of rounds that
+platform/health.yaml answers in turn, the last one repeated: each maps an LXC to its
+`docker inspect` output, or to None when it was not read; a round that is None writes nothing.
 """
 
 import json
@@ -16,7 +18,22 @@ def step_of(tool: str, args: list[str]) -> str:
         return f"tofu {args[0]}"
     if tool == "ansible-playbook" and "--check" in args:
         return "ansible-playbook --check"
+    if tool == "ansible-playbook" and "platform/health.yaml" in args:
+        return "ansible-playbook health"
     return tool
+
+
+def write_health(directory: Path, behaviour: dict, args: list[str]) -> None:
+    rounds = behaviour.get("health", [{}])
+    calls = (directory / "calls.jsonl").read_text(encoding="utf-8").splitlines()
+    done = sum(json.loads(line)["step"] == "ansible-playbook health" for line in calls)
+    answer = rounds[min(done, len(rounds)) - 1]
+    if answer is None:
+        return
+    output = Path(args[args.index("-e") + 1].removeprefix("health_dir="))
+    for lxc, containers in answer.items():
+        (output / "lxc" / f"{lxc}.json").write_text(json.dumps(containers), encoding="utf-8")
+    (output / "lxc.json").write_text(json.dumps(list(answer)), encoding="utf-8")
 
 
 def main() -> int:
@@ -41,6 +58,8 @@ def main() -> int:
     if step == "tofu show":
         default = json.dumps({"format_version": "1.2", "resource_changes": behaviour["changes"]})
         print(behaviour.get("show", default))
+    if step == "ansible-playbook health":
+        write_health(directory, behaviour, args)
     return behaviour["exit"].get(step, 0)
 
 

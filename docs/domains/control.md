@@ -31,7 +31,7 @@ The `control_lxc` run of the `OpenTofu` CI check fails if `control/lxc.yaml` sto
 
 ## Deploy agent
 
-A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. Each run loads and checks its configuration, [detects a new release](#release-detection), then [applies it](#release-apply). It does not run the health check yet ([#28](https://github.com/JSisques/homelab/issues/28)).
+A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. Each run loads and checks its configuration, [detects a new release](#release-detection), then [applies it](#release-apply) and [checks the containers it changed](#health-check).
 
 | Setting | Value |
 |---------|-------|
@@ -99,21 +99,26 @@ A selected release is applied in these steps, in the clone, with every setting o
 ```mermaid
 flowchart TD
   A["Create the deploy lock"] --> B["git checkout --detach<br/>of the release tag"]
-  B --> C["tofu init, then tofu plan -out"]
+  B --> S["health.yaml: snapshot<br/>of every container"]
+  S --> C["tofu init, then tofu plan -out"]
   C --> D{"Plan destroys or<br/>replaces anything?"}
   D -- "yes" --> E["Not applied<br/>version marked as failed"]
   D -- "no" --> F["tofu apply of the saved plan"]
   F --> G["ansible-galaxy collection install"]
   G --> H["host.yaml: --check --diff, then for real"]
   H --> I["base.yaml: --check --diff, then for real"]
-  I --> J["Write deployed-version"]
+  I --> W{"Changed containers<br/>healthy within 10 minutes?"}
+  W -- "yes" --> J["Write deployed-version"]
+  W -- "no" --> X["Version marked as failed"]
   E --> K["Remove the deploy lock"]
   J --> K
+  X --> K
 ```
 
 | Step | Command |
 |------|---------|
 | Checkout | `git checkout --quiet --detach refs/tags/<tag>`. Local changes to tracked files make it fail |
+| Snapshot | `ansible-playbook -i <domain>/lxc.yaml ... -e health_dir=<temporary directory> platform/health.yaml`: every container of every LXC, before anything changes ([Health check](#health-check)) |
 | Initialise | `tofu init -input=false -lockfile=readonly` |
 | Plan | `tofu plan -input=false -out=<state dir>/release.tfplan`, then `tofu show -json` of that file. The plan is removed once applied or refused |
 | Plan guard | Any resource change whose actions include `delete`, a destroy or a replace, stops the deploy before `tofu apply` |
@@ -121,19 +126,36 @@ flowchart TD
 | Collections | `ansible-galaxy collection install -r platform/requirements.yaml` |
 | Host | `ansible-playbook -i platform/host/inventory.yaml platform/host/host.yaml`, first with `--check --diff` |
 | Every LXC | `ansible-playbook -i <domain>/lxc.yaml ... platform/base.yaml`, with every `<domain>/lxc.yaml` of the tag, first with `--check --diff` |
+| Health check | `platform/health.yaml` again, every 10 seconds, until the [changed containers are healthy](#health-check) |
 
 `platform/host/network.yaml` is never run by the agent: it cuts the agent's own network, so the owner applies it by hand ([Apply a bridge change](platform.md#apply-a-bridge-change)). The `--check --diff` runs only inform: a failing one is reported and the real run follows.
 
 | Situation | Output | Exit status |
 |-----------|--------|-------------|
-| Every step succeeds | stdout: `deploying v0.2.0 (deployed: v0.1.0)`, then `v0.2.0 deployed`. `deployed-version` now holds `v0.2.0` | `0` |
+| Every step succeeds | stdout: `deploying v0.2.0 (deployed: v0.1.0)`, then `changed containers healthy: web/web-app-1, ...` or `no container changed`, then `v0.2.0 deployed`. `deployed-version` now holds `v0.2.0` | `0` |
+| The health check fails | stderr: `release v0.2.0 failed its health check: <reason>; marked as failed` ([Health check](#health-check)). `v0.2.0` is added to `failed-versions` and never retried; `deployed-version` is unchanged | `1` |
 | The plan destroys or replaces a resource | stderr: `release v0.2.0 is not applied: the plan destroys or replaces module.lxc["web"]...; marked as failed`, naming every such resource. `v0.2.0` is added to `failed-versions` and never retried | `1` |
 | A step fails, such as `tofu apply` | stderr: `release v0.2.0 is not deployed: tofu apply failed with exit status 1`. No later step runs: a failing `tofu apply` stops before Ansible. The version is not marked as failed, and the next run tries it again | `1` |
-| A tool is not installed | stderr: `release v0.2.0 is not deployed: cannot run tofu init: <reason>` | `1` |
+| A tool is not installed | stderr: `release v0.2.0 is not deployed: cannot run tofu init: <reason>`, or `cannot run ansible-playbook: <reason>` when the snapshot cannot run | `1` |
 | `ansible-playbook --check --diff` fails | stderr: `ansible-playbook --check --diff platform/host/host.yaml exited with status 2; it does not block, running it for real` | as the real run |
 | The deploy lock already exists | stderr: `release v0.2.0 is not deployed: a deploy is already running: /run/deploy-agent/deploy.lock exists`. Nothing runs and the lock is left in place | `1` |
 
 The output of `tofu` and `ansible-playbook` goes to the agent's own stdout and stderr, between these lines.
+
+#### Health check
+
+After the playbooks, the agent watches only the containers the deploy changed, for at most 10 minutes ([ADR-0021](../decisions/0021-agent-polling-and-health-check.md), [ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). It reads them with [`platform/health.yaml`](../../platform/health.yaml), which reaches each LXC through the host like `platform/base.yaml` ([ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md)), runs `docker inspect` of every container, and changes nothing. Its output is not shown.
+
+| Rule | Value |
+|------|-------|
+| Changed container | One whose ID was not in the snapshot taken before `tofu apply`. Docker Compose gives a container a new ID whenever its image or configuration changes. In an LXC that could not be read before, such as one created by this release, every container counts as changed |
+| Healthy | Status `running`, not `restarting`, and health `healthy` if the image defines a `HEALTHCHECK` |
+| Read | Every 10 seconds. A read in which any LXC could not be read decides nothing |
+| OK | As soon as every changed container is healthy, or at once when none changed |
+| Failed at once | A changed container with 3 restarts or more: `web/web-app-1 is in a restart loop (3 restarts)` |
+| Failed at the timeout | After 10 minutes, naming each container that is not healthy and its state: `not healthy after 10 minutes: web/web-app-1 is unhealthy, web/web-worker-1 is gone`, or `the containers could not be read in every LXC within 10 minutes` |
+
+A container that only runs once and exits never counts as `running`, so a release that adds one fails its health check ([ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). The deploy lock is held, and `deployed-version` is not written, until the health check ends.
 
 #### Deploy lock
 

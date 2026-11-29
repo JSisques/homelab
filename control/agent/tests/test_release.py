@@ -12,6 +12,7 @@ def deploy_output(version: str, previous: str) -> str:
     """What the agent prints when it applies a release."""
     return (
         f"deploy-agent: deploying {version} (deployed: {previous})\n"
+        "deploy-agent: no container changed\n"
         f"deploy-agent: {version} deployed\n"
     )
 
