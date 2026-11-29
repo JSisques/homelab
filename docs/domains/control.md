@@ -17,7 +17,7 @@ A change that recreates this container cannot be applied by the agent on itself;
 
 ### Create only the control LXC
 
-The bootstrap creates the control LXC before any other, with the same code and state as the agent ([ADR-0011](../decisions/0011-greenfield-bootstrap.md), [ADR-0026](../decisions/0026-single-opentofu-state.md)). After [Configure the host](platform.md#configure-the-host) and [Initialise](platform.md#initialise), with the `.env` loaded:
+The [bootstrap](#bootstrap) creates the control LXC before any other, with the same code and state as the agent ([ADR-0011](../decisions/0011-greenfield-bootstrap.md), [ADR-0026](../decisions/0026-single-opentofu-state.md)). The same step by hand, after [Configure the host](platform.md#configure-the-host) and [Initialise](platform.md#initialise), with the `.env` loaded:
 
 ```bash
 tofu plan -target='module.lxc["control"]'    # Plan: 1 to add, 0 to change, 0 to destroy; only module.lxc["control"]
@@ -221,7 +221,7 @@ curl -s http://192.168.0.201:12345/api/v0/component/prometheus.exporter.unix.sys
 
 Two runs never overlap: a oneshot unit stays active until its run ends, and a timer that fires meanwhile is merged into that run. The deploy lock still stops a run started by hand during a deploy.
 
-Run it after [Configure every LXC](platform.md#configure-every-lxc), whose host key it reuses, from the repository root, with Docker running. Run it again after changing `control/agent.yaml` or its units: the agent never runs it. The same command works in bash and PowerShell:
+The [bootstrap](#bootstrap) runs it the first time. By hand, run it after [Configure every LXC](platform.md#configure-every-lxc), whose host key it reuses, from the repository root, with Docker running. Run it again after changing `control/agent.yaml` or its units: the agent never runs it. The same command works in bash and PowerShell:
 
 ```bash
 docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core python3-paramiko sshpass; ansible-galaxy collection install -r platform/requirements.yaml; set -a; . ./.env; set +a; ansible-playbook -i platform/host/inventory.yaml -i control/lxc.yaml control/agent.yaml'
@@ -241,7 +241,7 @@ Change the `.env` by editing `/etc/deploy-agent/.env` in the LXC, or by editing 
 
 ### Run the checks locally
 
-The tests stand in for `tofu`, `ansible-galaxy` and `ansible-playbook`, so they change nothing on the server.
+The tests stand in for `tofu`, `ansible-galaxy`, `ansible-playbook` and `docker`, so they change nothing on the server. `tests/test_bootstrap.py` also runs [`scripts/bootstrap.sh`](#bootstrap), and needs `bash`.
 
 ```bash
 cd control/agent
@@ -258,3 +258,35 @@ PYTHONPATH=src python -m deploy_agent --env-file ../../.env --repo-dir /tmp/home
 # deploy-agent: no release published yet, nothing to do
 # once a release exists: deploy-agent: deploying v0.1.0 (deployed: none), the tofu and ansible output, then: deploy-agent: v0.1.0 deployed
 ```
+
+## Bootstrap
+
+[`scripts/bootstrap.sh`](../../scripts/bootstrap.sh) is the only manual step of a rebuild ([ADR-0011](../decisions/0011-greenfield-bootstrap.md)): it creates the control LXC and installs the agent, whose timer then applies the latest release and creates every other LXC. A second run changes nothing.
+
+| Step | What runs |
+|------|-----------|
+| Checks | The `.env` exists at the repository root, `tofu` and `docker` are installed, and `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `TF_ENCRYPTION`, `PROXMOX_VE_API_TOKEN`, `PROXMOX_ROOT_PASSWORD` and `DEPLOY_MAX_MAJOR` are set. Otherwise it stops before any change |
+| Control LXC | `tofu init -input=false -lockfile=readonly`, then `tofu apply -target='module.lxc["control"]'` on the laptop, with the same code and remote state as the agent ([Create only the control LXC](#create-only-the-control-lxc)). It shows the plan and asks for `yes`; with nothing to change it prints `No changes` and asks nothing |
+| Agent | In a `debian:trixie` container with the `homelab-ssh` volume, like the other Ansible commands: `platform/base.yaml` on the control LXC only, then [`control/agent.yaml`](#install-the-agent) |
+
+The first step that fails stops the script with its exit status: a failing `tofu apply` installs nothing.
+
+| Situation | Output | Exit status |
+|-----------|--------|-------------|
+| Every step succeeds | stdout ends with `bootstrap: the deploy agent timer is active; the agent applies the latest release within 5 minutes` | `0` |
+| No `.env` | stderr: `bootstrap: .env not found; restore it from the locked note` | `1` |
+| A setting is empty or missing | stderr: `bootstrap: missing settings in .env: TF_ENCRYPTION DEPLOY_MAX_MAJOR`, naming each one | `1` |
+| `tofu` or `docker` is not on the `PATH` | stderr: `bootstrap: tofu is not installed` | `1` |
+| `tofu` or `ansible-playbook` fails | Their own output | Theirs |
+
+Run it after [Install the host](platform.md#install-the-host), [Configure the host](platform.md#configure-the-host), which downloads the LXC template and records the host key, and [Initialise](platform.md#initialise), with the `.env` restored at the repository root and Docker running. On Windows, run it from Git Bash, in a terminal, since `tofu apply` asks for confirmation:
+
+```bash
+scripts/bootstrap.sh
+```
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" scripts/bootstrap.sh
+```
+
+Then check the [agent's acceptance criteria](#install-the-agent) on the host. A change that recreates the control LXC is applied the same way: the plan shows `must be replaced`, and answering `yes` recreates it, and the rest of the run installs the agent in the new container.
