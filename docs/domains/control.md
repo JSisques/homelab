@@ -31,7 +31,7 @@ The `control_lxc` run of the `OpenTofu` CI check fails if `control/lxc.yaml` sto
 
 ## Deploy agent
 
-A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. Each run loads and checks its configuration, [detects a new release](#release-detection), then [applies it](#release-apply) and [checks the containers it changed](#health-check).
+A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. Each run loads and checks its configuration, [detects a new release](#release-detection), then [applies it](#release-apply) and [checks the containers it changed](#health-check). Every run ends by [publishing its metrics](#metrics).
 
 | Setting | Value |
 |---------|-------|
@@ -39,8 +39,9 @@ A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../deci
 | Entry point | `python -m deploy_agent`, or `deploy-agent` once installed |
 | Configuration | The `.env` given by `--env-file`, `./.env` by default |
 | Repository | The clone given by `--repo-dir`, the current directory by default. Its `origin` is the GitHub repository. The agent checks out each release tag in it, so it is the agent's own clone, never one someone works in |
-| State | The directory given by `--state-dir`, `/var/lib/deploy-agent` by default. It holds `deployed-version`, `failed-versions` once a version failed, `pending-version` while a release is held, and `release.tfplan` during a deploy |
+| State | The directory given by `--state-dir`, `/var/lib/deploy-agent` by default. It holds `deployed-version`, `failed-versions` once a version failed, `pending-version` while a release is held, `last-success` once a run exited `0`, and `release.tfplan` during a deploy |
 | Deploy lock | The file given by `--lock-file`, `/run/deploy-agent/deploy.lock` by default. It exists only while a deploy runs ([ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
+| Metrics | The file `deploy.prom` in the directory given by `--textfile-dir`, `/var/lib/alloy/textfile` by default, rewritten at the end of every run ([Metrics](#metrics)). Only `root` can write there |
 | Tools | `git`, `tofu`, `ansible-galaxy` and `ansible-playbook` on the `PATH` |
 | Tests | pytest, run with ruff by the `Python` CI check ([repository.md](../repository.md#ci-checks)) |
 
@@ -181,6 +182,30 @@ In that last case every later run reports the lock and exits `1`. Check that no 
 ssh root@192.168.0.200 'pct exec 201 -- pgrep -af "deploy_agent|deploy-agent|tofu|ansible"; pct exec 201 -- rm /run/deploy-agent/deploy.lock'
 ```
 
+### Metrics
+
+At the end of every run, whatever its outcome, the agent rewrites `deploy.prom` in the Alloy textfile directory, through a temporary file it renames ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0044](../decisions/0044-deploy-metrics-file.md)). Alloy serves it on the endpoint of the control LXC ([Grafana Alloy](platform.md#grafana-alloy)), where Prometheus alerts on a failed run, a stale agent and version drift.
+
+| Metric | Value |
+|--------|-------|
+| `deploy_deployed_version_info{version="v0.2.0"}` | `1`, labelled with the tag in `deployed-version`. Absent when nothing is deployed yet or the file cannot be read |
+| `deploy_pending_version_info{version="v1.0.0"}` | `1`, labelled with the tag in `pending-version`. Absent when no release is held or the file cannot be read |
+| `deploy_last_exit_code` | The exit status of the run, `0` or `1` |
+| `deploy_last_success_timestamp_seconds` | The Unix time at which the last run that exited `0` ended, kept in `last-success` in the state directory. A failing run keeps the previous value. Absent until the first run that exits `0` |
+
+A run with nothing to deploy also exits `0`, so a running agent refreshes the timestamp every run. A run stopped by a signal writes nothing, and the previous file stays.
+
+| Situation | Output | Exit status |
+|-----------|--------|-------------|
+| `deploy.prom` cannot be written, for example when the directory is missing | stderr: `cannot write the metrics to /var/lib/alloy/textfile: <reason>`, after the run's own output. Alloy keeps serving the previous file | `1` |
+| `last-success` cannot be read or written | stderr: names the file. `deploy.prom` is not written | `1` |
+
+Check the metrics on the endpoint, from any machine on the LAN or the VPN:
+
+```bash
+curl -s http://192.168.0.201:12345/api/v0/component/prometheus.exporter.unix.system/metrics | grep '^deploy_'
+```
+
 ### Run the checks locally
 
 The tests stand in for `tofu`, `ansible-galaxy` and `ansible-playbook`, so they change nothing on the server.
@@ -196,7 +221,7 @@ A real run applies the latest release to the server, and checks its tag out in t
 
 ```bash
 git clone https://github.com/JSisques/homelab.git /tmp/homelab-agent
-PYTHONPATH=src python -m deploy_agent --env-file ../../.env --repo-dir /tmp/homelab-agent --state-dir "$(mktemp -d)" --lock-file "$(mktemp -d)/deploy.lock"
+PYTHONPATH=src python -m deploy_agent --env-file ../../.env --repo-dir /tmp/homelab-agent --state-dir "$(mktemp -d)" --lock-file "$(mktemp -d)/deploy.lock" --textfile-dir "$(mktemp -d)"
 # deploy-agent: no release published yet, nothing to do
 # once a release exists: deploy-agent: deploying v0.1.0 (deployed: none), the tofu and ansible output, then: deploy-agent: v0.1.0 deployed
 ```

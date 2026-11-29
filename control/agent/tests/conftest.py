@@ -148,7 +148,15 @@ def repo(tmp_path):
 
 
 @pytest.fixture
-def run(tmp_path, repo, tools, capsys):
+def textfile_dir(tmp_path):
+    """The Alloy textfile directory, which the platform role creates (ADR-0005)."""
+    directory = tmp_path / "textfile"
+    directory.mkdir()
+    return directory
+
+
+@pytest.fixture
+def run(tmp_path, repo, tools, textfile_dir, capsys):
     """Run the agent with a valid .env, the clone, the fake tools, and optional records."""
     state_dir = tmp_path / "state"
 
@@ -172,6 +180,8 @@ def run(tmp_path, repo, tools, capsys):
                 str(state_dir),
                 "--lock-file",
                 str(tools.lock_file),
+                "--textfile-dir",
+                str(textfile_dir),
             ]
         )
         captured = capsys.readouterr()

@@ -94,7 +94,18 @@ def test_line_without_equals_sign_is_rejected(tmp_path):
 def test_main_exits_non_zero_naming_the_missing_setting(tmp_path, capsys):
     path = write_env(tmp_path, without(VALID_ENV, "DEPLOY_MAX_MAJOR"))
 
-    assert main(["--env-file", str(path)]) == 1
+    status = main(
+        [
+            "--env-file",
+            str(path),
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--textfile-dir",
+            str(tmp_path),
+        ]
+    )
+
+    assert status == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
