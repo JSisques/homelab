@@ -112,6 +112,16 @@ def test_stops_without_a_env_file(repo):
     assert calls(repo) == []
 
 
+def test_stops_when_a_tool_is_missing(repo):
+    (repo.parent / "bin" / "tofu").unlink()
+
+    result = bootstrap(repo, PATH=f"{repo.parent / 'bin'}{os.pathsep}/usr/bin{os.pathsep}/bin")
+
+    assert result.returncode == 1
+    assert result.stderr == "bootstrap: tofu is not installed\n"
+    assert calls(repo) == []
+
+
 def test_a_failing_apply_installs_nothing(repo):
     result = bootstrap(repo, FAKE_FAIL="tofu apply")
 
