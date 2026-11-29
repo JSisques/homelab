@@ -169,7 +169,7 @@ The host installs updates without rebooting, and reboots only on **Saturday at 0
 |------|-------|
 | Reboot required | While `/run/reboot-required` exists. Proxmox writes it after installing a kernel other than the running one, and names the package in `/run/reboot-required.pkgs`. `/run` is emptied at every boot. Other packages never set it |
 | Metric | `host_reboot_required`, `1` or `0`, in `host.prom` in the [textfile directory](#grafana-alloy) of the control LXC, CT `201`. It is served on the control LXC's endpoint, next to the [deploy metrics](control.md#metrics) |
-| Deploy running | The [deploy lock](control.md#deploy-lock) exists, or `deploy-agent.service` is active, in CT `201`. `deploy-agent.timer` is stopped before the check, so no deploy can start before the reboot |
+| Deploy running | The [deploy lock](control.md#deploy-lock) exists, or the `ActiveState` of `deploy-agent.service` is anything but `inactive` or `failed`, in CT `201`. A oneshot run is `activating`, not `active`, while it runs, which is why `systemctl is-active` is not used. `deploy-agent.timer` is stopped before the check, so no deploy can start before the reboot; the timer fires at 04:00 too, so a run started at that instant counts as running |
 
 ```mermaid
 flowchart TD
@@ -178,7 +178,7 @@ flowchart TD
   B -- "yes" --> C{"CT 201 running?"}
   C -- "no" --> R["Reboot"]
   C -- "yes" --> D["Stop deploy-agent.timer"]
-  D --> E{"Deploy lock or<br/>deploy-agent.service active?"}
+  D --> E{"Deploy lock, or<br/>deploy-agent.service running?"}
   E -- "no" --> R
   E -- "yes" --> F["Start the timer again<br/>no reboot until next Saturday"]
 ```

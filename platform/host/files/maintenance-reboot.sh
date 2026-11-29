@@ -38,14 +38,19 @@ publish() {
 }
 
 # Prints free, locked or running. The service counts too: a run that has not
-# created the lock yet may still start a deploy.
+# created the lock yet may still start a deploy. A oneshot run is
+# `activating`, not `active`, while it runs, so only inactive and failed are
+# free; `systemctl is-active` would miss it.
 deploy_state() {
   # shellcheck disable=SC2016 # $1 expands in the container, not here
   pct exec "$control_vmid" -- sh -c '
-    if [ -e "$1" ]; then echo locked
-    elif systemctl is-active --quiet deploy-agent.service; then echo running
-    else echo free
-    fi' sh "$deploy_lock"
+    state=$(systemctl show -P ActiveState deploy-agent.service) || exit 1
+    if [ -e "$1" ]; then echo locked; exit 0; fi
+    case $state in
+      inactive | failed) echo free ;;
+      "") exit 1 ;;
+      *) echo running ;;
+    esac' sh "$deploy_lock"
 }
 
 timer_stopped=no

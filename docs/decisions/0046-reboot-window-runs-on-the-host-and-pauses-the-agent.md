@@ -12,7 +12,7 @@
 | Reboot required | While **`/run/reboot-required`** exists. Proxmox's `proxmox-kernel-helper` writes it, with the package in `/run/reboot-required.pkgs`, after installing a kernel other than the running one. `/run` is emptied at every boot |
 | Metric | `host_reboot_required`, `1` or `0`, in the file **`host.prom`** of the Alloy textfile directory of the **control LXC**, written with `pct exec` through a temporary file it renames. Every 15 minutes (`host-reboot-required.timer`), and at the start of every window |
 | Window | `maintenance-reboot.timer`, `OnCalendar=Sat *-*-* 04:00:00`, host time (`Europe/Madrid`), not `Persistent`: a window missed while the host was off is not caught up |
-| No deploy running | When CT `201` is running: stop `deploy-agent.timer` in it, then check that `/run/deploy-agent/deploy.lock` is absent **and** `deploy-agent.service` is inactive. If both hold, reboot; the timer starts again at the next boot. Otherwise start the timer again and skip until the next Saturday. When CT `201` is stopped, no deploy can run, and the host reboots |
+| No deploy running | When CT `201` is running: stop `deploy-agent.timer` in it, then check that `/run/deploy-agent/deploy.lock` is absent **and** the `ActiveState` of `deploy-agent.service` is `inactive` or `failed`. A oneshot run is `activating` while it runs, so `systemctl is-active`, which accepts only `active`, would miss it. If both hold, reboot; the timer starts again at the next boot. Otherwise start the timer again and skip until the next Saturday. When CT `201` is stopped, no deploy can run, and the host reboots |
 | Any check that fails | No reboot: the run reports it on stderr, starts the timer again if it stopped it, and exits `1` |
 
 ## Context
@@ -28,7 +28,7 @@ ADR-0016 reboots the host only when an update needs it and no deploy runs, and e
 
 | No deploy running | Verdict |
 |-------------------|---------|
-| Pause `deploy-agent.timer`, then read the lock and the service | **Chosen.** With the timer stopped, no run can start between the check and the reboot. The service counts too: a run that started but has not taken the lock yet could still deploy |
+| Pause `deploy-agent.timer`, then read the lock and the service | **Chosen.** With the timer stopped, no run can start between the check and the reboot. The service counts too: the timer fires at 04:00 like the window, and a run that started but has not taken the lock yet could still deploy |
 | Read the lock alone | A run starting in the second between the check and the reboot would be cut off mid-deploy |
 | Wait for the deploy to end, then reboot | A deploy takes minutes, but its health check can take 10 more; a later reboot is still in the window by name only. Skipping keeps 04:00 the only reboot time |
 

@@ -14,7 +14,9 @@ import pytest
 
 HOST = Path(__file__).resolve().parents[3] / "platform" / "host"
 SCRIPT = HOST / "files" / "maintenance-reboot.sh"
+# The fakes need bash; the script runs with dash, the /bin/sh of the host, when available.
 BASH = shutil.which("bash")
+SH = shutil.which("dash") or BASH
 
 FAKE_PCT = """#!/usr/bin/env bash
 printf '%s\\n' "pct ${*//$'\\n'/ }" >>"$FAKE_LOG"
@@ -32,7 +34,9 @@ esac
 FAKE_SYSTEMCTL = """#!/usr/bin/env bash
 printf '%s\\n' "systemctl $*" >>"$FAKE_LOG"
 case $1 in
-  is-active) [ "${FAKE_SERVICE_ACTIVE:-}" = yes ] ;;
+  show) echo "${FAKE_SERVICE_STATE:-inactive}" ;;
+  # As systemd answers it: only active and reloading count.
+  is-active) [[ "${FAKE_SERVICE_STATE:-inactive}" =~ ^(active|reloading)$ ]] ;;
   *) [ "${FAKE_FAIL:-}" != "systemctl $1" ] ;;
 esac
 """
@@ -69,7 +73,7 @@ def window(host: Path, mode: str = "reboot", **env: str) -> subprocess.Completed
         **env,
     }
     return subprocess.run(
-        [BASH, str(SCRIPT), mode],
+        [SH, str(SCRIPT), mode],
         env=environment,
         capture_output=True,
         text=True,
@@ -139,10 +143,12 @@ def test_no_reboot_while_the_deploy_lock_is_held(host):
     assert (host / "run" / "deploy.lock").exists()
 
 
-def test_no_reboot_while_a_run_has_not_taken_the_lock_yet(host):
+# A oneshot run is `activating` while it runs, which `systemctl is-active` does not count.
+@pytest.mark.parametrize("state", ["activating", "deactivating", "active", "reloading"])
+def test_no_reboot_while_a_run_has_not_taken_the_lock_yet(host, state):
     require_reboot(host)
 
-    result = window(host, FAKE_SERVICE_ACTIVE="yes")
+    result = window(host, FAKE_SERVICE_STATE=state)
 
     assert result.returncode == 0, result.stderr
     assert "a deploy is running (running)" in result.stdout
@@ -150,17 +156,18 @@ def test_no_reboot_while_a_run_has_not_taken_the_lock_yet(host):
     assert START_TIMER in calls(host)
 
 
-def test_reboots_when_required_and_no_deploy_runs(host):
+@pytest.mark.parametrize("state", ["inactive", "failed"])
+def test_reboots_when_required_and_no_deploy_runs(host, state):
     require_reboot(host)
 
-    result = window(host)
+    result = window(host, FAKE_SERVICE_STATE=state)
 
     assert result.returncode == 0, result.stderr
     assert result.stdout == "maintenance-reboot: rebooting: proxmox-kernel-7.0.15-1-pve \n"
     log = calls(host)
     # The timer is stopped before the lock is read, so no deploy starts in between, and it
     # is not started again: it starts at the next boot.
-    check = next(i for i, call in enumerate(log) if "is-active" in call)
+    check = next(i for i, call in enumerate(log) if "ActiveState" in call)
     assert log.index(STOP_TIMER) < check < log.index(REBOOT)
     assert START_TIMER not in log
     assert metric(host).splitlines()[-1] == "host_reboot_required 1"
@@ -193,7 +200,7 @@ def test_reboots_when_the_control_lxc_is_stopped(host):
     [
         ({"FAKE_CT_STATUS": ""}, "cannot read the status of CT 201"),
         ({"FAKE_EXEC_FAIL": "systemctl stop"}, "cannot stop deploy-agent.timer in CT 201"),
-        ({"FAKE_EXEC_FAIL": "is-active"}, "cannot check the deploy lock in CT 201"),
+        ({"FAKE_EXEC_FAIL": "ActiveState"}, "cannot check the deploy lock in CT 201"),
     ],
 )
 def test_no_reboot_when_the_deploy_cannot_be_checked(host, env, message):
