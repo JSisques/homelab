@@ -1,0 +1,34 @@
+# One run of the deploy agent (ADR-0020), started every 5 minutes by
+# deploy-agent.timer. Installed by control/agent.yaml (ADR-0045); see
+# docs/domains/control.md.
+[Unit]
+Description=homelab deploy agent: apply the latest release
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/control.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# A oneshot unit stays active until the run ends, so the timer never starts a
+# second run while one is still going.
+Type=oneshot
+# Only root can write the Alloy textfile directory (ADR-0044). Setting it also
+# gives the run HOME=/root, where Ansible keeps its collections and SSH its
+# known hosts.
+User=root
+# The agent runs from its own clone, so each release it checks out also
+# updates the agent for the next run. No bytecode is written, so the clone
+# stays clean for `git checkout`.
+Environment=PYTHONPATH=/opt/homelab/control/agent/src
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/homelab
+ExecStart=/usr/bin/python3 -m deploy_agent --env-file /etc/deploy-agent/.env --repo-dir /opt/homelab
+# /var/lib/deploy-agent, the agent's records.
+StateDirectory=deploy-agent
+StateDirectoryMode=0700
+# /run/deploy-agent, which holds the deploy lock. RuntimeDirectoryPreserve= is
+# left at its default, no: systemd removes the directory, and the lock with
+# it, whenever the unit stops, even after SIGKILL (ADR-0042).
+RuntimeDirectory=deploy-agent
+# A run stuck for an hour gets SIGTERM, and the agent removes the lock as it
+# exits. A deploy, its 10-minute health check included, takes far less.
+TimeoutStartSec=1h

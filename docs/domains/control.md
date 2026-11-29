@@ -31,7 +31,7 @@ The `control_lxc` run of the `OpenTofu` CI check fails if `control/lxc.yaml` sto
 
 ## Deploy agent
 
-A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. Each run loads and checks its configuration, [detects a new release](#release-detection), then [applies it](#release-apply) and [checks the containers it changed](#health-check). Every run ends by [publishing its metrics](#metrics).
+A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. A systemd timer runs it every 5 minutes once it is [installed](#install-the-agent). Each run loads and checks its configuration, [detects a new release](#release-detection), then [applies it](#release-apply) and [checks the containers it changed](#health-check). Every run ends by [publishing its metrics](#metrics).
 
 | Setting | Value |
 |---------|-------|
@@ -173,7 +173,7 @@ The lock never outlives the deploy that created it, except in one case:
 | It succeeds, a step fails, or the plan is refused | Removed by the agent |
 | `SIGTERM`, as `systemctl stop` or a systemd timeout sends | Removed by the agent as it exits |
 | A reboot or a power loss | Gone: `/run` is emptied at every boot |
-| `SIGKILL` (`kill -9`, the out-of-memory killer) while run by systemd | Removed by systemd with the unit's runtime directory: the unit sets `RuntimeDirectory=deploy-agent` without `RuntimeDirectoryPreserve=` ([#30](https://github.com/JSisques/homelab/issues/30), [ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
+| `SIGKILL` (`kill -9`, the out-of-memory killer) while run by systemd | Removed by systemd with the unit's runtime directory: [`deploy-agent.service`](#install-the-agent) sets `RuntimeDirectory=deploy-agent` without `RuntimeDirectoryPreserve=` ([ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
 | `SIGKILL` while run by hand, outside systemd, with no reboot | **Left in place** |
 
 In that last case every later run reports the lock and exits `1`. Check that no deploy is running, then remove it: every later run reports it and exits `1`. Check that no `deploy-agent`, `tofu` or `ansible-playbook` process runs in the LXC, then remove it:
@@ -205,6 +205,39 @@ Check the metrics on the endpoint, from any machine on the LAN or the VPN:
 ```bash
 curl -s http://192.168.0.201:12345/api/v0/component/prometheus.exporter.unix.system/metrics | grep '^deploy_'
 ```
+
+### Install the agent
+
+[`control/agent.yaml`](../../control/agent.yaml) installs the agent in the control LXC and starts its timer ([ADR-0045](../decisions/0045-agent-installed-by-ansible-runs-from-its-clone.md)). It reaches the LXC through the host like `platform/base.yaml` ([ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md)), and a second run reports no changes.
+
+| Installed | Where |
+|-----------|-------|
+| Tools | `git`, `ansible-core`, `python3-paramiko` and `sshpass` from Debian; `tofu` from the OpenTofu apt repository, `https://packages.opentofu.org/opentofu/tofu/any/`, whose keys are checked against pinned SHA-256 checksums; fingerprints `E3E6 E43D 84CB 852E ADB0 051D 0C0A F313 E5FD 9F80` and `F4AF 70F6 6EAC 4337 EEEC C974 07D3 DFCD 4C61 499F`. The base role's package updates upgrade them |
+| Clone | `/opt/homelab`, cloned once from `main`. The agent runs from it and checks out each release tag in it, so each release also updates the agent. Never work in it |
+| `.env` | `/etc/deploy-agent/.env`, mode `0600`: a copy of the `.env` of the machine that runs the playbook. Running it again overwrites the LXC's copy |
+| Host key | The ed25519 key of `192.168.0.200`, read from the host, in `/root/.ssh/known_hosts` |
+| [`deploy-agent.service`](../../control/files/deploy-agent.service) | One run, as `root`: `python3 -m deploy_agent --env-file /etc/deploy-agent/.env --repo-dir /opt/homelab`, with the default state, lock and textfile paths. `Type=oneshot`, `RuntimeDirectory=deploy-agent`, `StateDirectory=deploy-agent`, `TimeoutStartSec=1h`: a run stuck for an hour gets `SIGTERM` |
+| [`deploy-agent.timer`](../../control/files/deploy-agent.timer) | `OnCalendar=*:0/5`: at `:00`, `:05`, `:10`... Enabled at every boot |
+
+Two runs never overlap: a oneshot unit stays active until its run ends, and a timer that fires meanwhile is merged into that run. The deploy lock still stops a run started by hand during a deploy.
+
+Run it after [Configure every LXC](platform.md#configure-every-lxc), whose host key it reuses, from the repository root, with Docker running. Run it again after changing `control/agent.yaml` or its units: the agent never runs it. The same command works in bash and PowerShell:
+
+```bash
+docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core python3-paramiko sshpass; ansible-galaxy collection install -r platform/requirements.yaml; set -a; . ./.env; set +a; ansible-playbook -i platform/host/inventory.yaml -i control/lxc.yaml control/agent.yaml'
+```
+
+The run ends with `PLAY RECAP` lines for `pve` and `control`; a second run shows `changed=0` for both. Then check the acceptance criteria on the host, as `root`:
+
+```bash
+pct exec 201 -- systemctl list-timers deploy-agent.timer      # NEXT at the next multiple of 5 minutes
+pct exec 201 -- systemctl start deploy-agent.service           # one run now
+pct exec 201 -- journalctl -u deploy-agent.service -n 3 -o cat # deploy-agent: no release published yet, nothing to do
+pct exec 201 -- systemctl show deploy-agent.service -p Type,RuntimeDirectory,RuntimeDirectoryPreserve
+# Type=oneshot, RuntimeDirectory=deploy-agent, RuntimeDirectoryPreserve=no
+```
+
+Change the `.env` by editing `/etc/deploy-agent/.env` in the LXC, or by editing your copy and running the playbook again. The next run reads it.
 
 ### Run the checks locally
 

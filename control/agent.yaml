@@ -1,0 +1,132 @@
+# Installs the deploy agent in the control LXC and runs it every 5 minutes
+# (ADR-0021, ADR-0045). Run it after platform/base.yaml, from the repository
+# root, with the .env loaded and both inventories; see docs/domains/control.md:
+#
+#   ansible-playbook -i platform/host/inventory.yaml -i control/lxc.yaml control/agent.yaml
+#
+# Every task is idempotent: a second run reports no changes.
+
+# The agent reaches every LXC through the host (ADR-0038), so the control LXC
+# must know the host's SSH key before its first run. It is read from the host
+# itself, over the connection this run already trusts.
+- name: Read the SSH host key of the Proxmox host
+  hosts: pve
+  gather_facts: false
+  tasks:
+    - name: Read the ed25519 host key
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_ed25519_key.pub
+      register: agent_host_key
+
+- name: Install the deploy agent
+  hosts: control
+  # Python is already there: platform/base.yaml runs first.
+  gather_facts: false
+  vars:
+    ansible_connection: community.proxmox.proxmox_pct_remote
+    ansible_host: 192.168.0.200
+    ansible_user: root
+    ansible_password: "{{ lookup('ansible.builtin.env', 'PROXMOX_ROOT_PASSWORD') }}"
+    ansible_python_interpreter: /usr/bin/python3
+    proxmox_vmid: "{{ vmid }}"
+    # The .env of the machine that runs this playbook, the one the commands in
+    # the docs load. Its copy in the LXC is the only one the agent reads
+    # (ADR-0006).
+    agent_env_file: "{{ playbook_dir }}/../.env"
+  tasks:
+    # Fingerprints E3E6 E43D 84CB 852E ADB0 051D 0C0A F313 E5FD 9F80 and
+    # F4AF 70F6 6EAC 4337 EEEC C974 07D3 DFCD 4C61 499F. If OpenTofu replaces a
+    # key, this task fails until its checksum is updated.
+    - name: Install the OpenTofu repository keys
+      ansible.builtin.get_url:
+        url: "{{ item.url }}"
+        dest: "{{ item.dest }}"
+        checksum: "{{ item.checksum }}"
+        mode: "0644"
+      loop:
+        - url: https://get.opentofu.org/opentofu.gpg
+          dest: /etc/apt/keyrings/opentofu.gpg
+          checksum: sha256:55fcff8ee506ffc46a37a70af5b76b4181f2f5e24b18387013a8629144c02fdf
+        - url: https://packages.opentofu.org/opentofu/tofu/gpgkey
+          dest: /etc/apt/keyrings/opentofu-repo.asc
+          checksum: sha256:b918b1cf7302a9088568140505c0b4f1a2d534df650b4c5ef3ad6a9984ec710a
+      loop_control:
+        label: "{{ item.dest }}"
+
+    - name: Add the OpenTofu repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/opentofu.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: https://packages.opentofu.org/opentofu/tofu/any/
+          Suites: any
+          Components: main
+          Signed-By: /etc/apt/keyrings/opentofu.gpg /etc/apt/keyrings/opentofu-repo.asc
+
+    # The tools the agent runs (control.md). The base role's package updates
+    # upgrade them, like Docker and Alloy. paramiko is the transport of
+    # proxmox_pct_remote; sshpass lets ansible-playbook log in to the host
+    # with a password.
+    - name: Install the tools of the agent
+      ansible.builtin.apt:
+        name:
+          - git
+          - tofu
+          - ansible-core
+          - python3-paramiko
+          - sshpass
+        update_cache: true
+
+    # Cloned once: from then on the agent checks out each release tag in it,
+    # and a later run of this playbook leaves it where the agent put it.
+    - name: Clone the repository for the agent
+      ansible.builtin.git:
+        repo: https://github.com/JSisques/homelab.git
+        dest: /opt/homelab
+        version: main
+        update: false
+
+    - name: Trust the SSH host key of the Proxmox host
+      ansible.builtin.known_hosts:
+        path: /root/.ssh/known_hosts
+        name: 192.168.0.200
+        key: "192.168.0.200 {{ (hostvars['pve'].agent_host_key.content | b64decode).split()[:2] | join(' ') }}"
+
+    - name: Create the directory of the .env
+      ansible.builtin.file:
+        path: /etc/deploy-agent
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    # No diff: it would print the secrets.
+    - name: Copy the .env
+      ansible.builtin.copy:
+        src: "{{ agent_env_file }}"
+        dest: /etc/deploy-agent/.env
+        owner: root
+        group: root
+        mode: "0600"
+      diff: false
+
+    - name: Install the systemd units
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: /etc/systemd/system/{{ item }}
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - deploy-agent.service
+        - deploy-agent.timer
+
+    # Only the timer is started: it starts the service. A unit change applies
+    # from the next run; a run in progress is never restarted.
+    - name: Start the timer, now and at every boot
+      ansible.builtin.systemd_service:
+        name: deploy-agent.timer
+        state: started
+        enabled: true
+        daemon_reload: true
