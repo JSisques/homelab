@@ -96,6 +96,43 @@ sudo rm platform/host/proxmox-ve_9.3-1-auto-from-iso.iso platform/host/answer.to
 Remove-Item platform/host/proxmox-ve_9.3-1-auto-from-iso.iso, platform/host/answer.toml
 ```
 
+## Proxmox host configuration
+
+Ansible configures the installed host instead of the community `post-pve-install` script ([ADR-0015](../decisions/0015-automated-proxmox-host.md)). No step asks a question, and a second run reports no changes.
+
+| File | Contents |
+|------|----------|
+| [`platform/host/host.yaml`](../../platform/host/host.yaml) | The playbook |
+| [`platform/host/inventory.yaml`](../../platform/host/inventory.yaml) | The host, reached as `root` with `PROXMOX_ROOT_PASSWORD` from the `.env` |
+| [`platform/host/files/remove-subscription-notice.sh`](../../platform/host/files/remove-subscription-notice.sh) | Removes the subscription notice from the web and mobile interfaces |
+
+| Change | How |
+|--------|-----|
+| Enterprise repositories disabled | `pve-enterprise.sources` and `ceph.sources` get `Enabled: false`. Without a subscription, `apt update` fails on them with `401 Unauthorized` |
+| No-subscription repository enabled | `proxmox.sources`, with `pve-no-subscription` for Debian `trixie` |
+| Subscription notice removed | The script is installed as `/usr/local/bin/remove-subscription-notice` and runs after every package change, through `/etc/apt/apt.conf.d/no-subscription-notice`, since an upgrade of the interface packages restores the notice. Reload the browser page without its cache to see the change |
+| Package updates | `apt dist-upgrade`, keeping the current configuration files. The host never reboots here, only in the maintenance window ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)) |
+
+### Configure the host
+
+Run after [Install the host](#install-the-host), and again whenever the playbook changes, from the repository root, with Docker running. It runs in a Debian 13 container, since Ansible does not run on Windows. The `homelab-ssh` volume keeps the host key between runs: the first run records it, and a later run fails if it changes.
+
+```bash
+docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core sshpass; set -a; . ./.env; set +a; ansible-playbook -i platform/host/inventory.yaml platform/host/host.yaml'
+```
+
+```powershell
+docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core sshpass; set -a; . ./.env; set +a; ansible-playbook -i platform/host/inventory.yaml platform/host/host.yaml'
+```
+
+The run ends with a `PLAY RECAP` line for `pve`. Running it a second time shows `changed=0`.
+
+If the host is reinstalled, its host key changes and the run fails with `REMOTE HOST IDENTIFICATION HAS CHANGED`. Forget the old key, then run it again:
+
+```bash
+docker volume rm homelab-ssh
+```
+
 ## OpenTofu foundation
 
 One root module and one state for the whole homelab ([ADR-0026](../decisions/0026-single-opentofu-state.md)), at the repository root ([ADR-0036](../decisions/0036-opentofu-root-module-at-repository-root.md)).

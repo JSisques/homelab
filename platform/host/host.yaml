@@ -1,0 +1,71 @@
+# Configuration of the Proxmox host, in place of the community
+# post-pve-install script (ADR-0015). Every task is idempotent: a second run
+# reports no changes.
+- name: Configure the Proxmox host
+  hosts: pve
+  tasks:
+    # Both enterprise repositories need a subscription; without one,
+    # `apt update` fails on them with 401 Unauthorized.
+    - name: Disable the pve-enterprise repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/pve-enterprise.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: https://enterprise.proxmox.com/debian/pve
+          Suites: trixie
+          Components: pve-enterprise
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+          Enabled: false
+
+    - name: Disable the Ceph enterprise repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/ceph.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: https://enterprise.proxmox.com/debian/ceph-squid
+          Suites: trixie
+          Components: enterprise
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+          Enabled: false
+
+    - name: Enable the pve-no-subscription repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/proxmox.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: http://download.proxmox.com/debian/pve
+          Suites: trixie
+          Components: pve-no-subscription
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+
+    - name: Install the subscription notice removal script
+      ansible.builtin.copy:
+        src: files/remove-subscription-notice.sh
+        dest: /usr/local/bin/remove-subscription-notice
+        mode: "0755"
+
+    # Upgrading the web or mobile interface packages restores the notice.
+    - name: Run the script after every package change
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/no-subscription-notice
+        mode: "0644"
+        content: |
+          DPkg::Post-Invoke { "/usr/local/bin/remove-subscription-notice"; };
+
+    # Never reboots: the host reboots only in the maintenance window
+    # (ADR-0016). The apt module answers every package question with its
+    # default, keeping the current configuration files.
+    - name: Install package updates
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+
+    # The hook only runs when a package changes; this covers a host where
+    # nothing was upgraded.
+    - name: Remove the subscription notice
+      ansible.builtin.command: /usr/local/bin/remove-subscription-notice
+      register: notice
+      changed_when: notice.stdout != ""

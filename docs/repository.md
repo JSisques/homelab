@@ -123,6 +123,7 @@ The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) ru
 | `gitleaks` | A secret in any commit |
 | `actionlint` | An invalid workflow, including shellcheck findings in its `run:` scripts |
 | `shellcheck` | A finding of shellcheck `v0.11.0` in any tracked `*.sh` file. Not a required check until its first run on `main` |
+| `ansible-lint` | A finding of ansible-lint `v26.11.1` in any playbook or inventory, with every rule enabled. Not a required check until its first run on `main` |
 | `No pull_request_target` | A workflow triggered by `pull_request_target` ([ADR-0027](decisions/0027-release-please-token.md)) |
 | `Docs links` | A broken relative link or anchor in `README.md` or `docs/`. External links are not checked |
 | `OpenTofu` | `tofu fmt -check` finding unformatted `.tf` files, or `tofu validate` finding invalid configuration. Runs with no backend and no credentials, and fails if `.terraform.lock.hcl` would change |
@@ -134,6 +135,7 @@ tofu fmt -check -recursive -diff
 tofu init -backend=false -input=false -lockfile=readonly && tofu validate
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
 git ls-files -z '*.sh' | xargs -0 -r docker run --rm -v "$PWD:/mnt" --workdir /mnt koalaman/shellcheck:v0.11.0
+docker run --rm -v "$PWD:/repo" -w /repo python:3.14-slim bash -c 'pip install -q ansible-lint==26.11.1 && ansible-lint'
 gitleaks git . --redact
 lychee --offline --no-progress --include-fragments README.md 'docs/**/*.md'
 for f in .github/workflows/*.yml; do
