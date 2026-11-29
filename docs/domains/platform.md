@@ -112,6 +112,19 @@ Ansible configures the installed host instead of the community `post-pve-install
 | No-subscription repository enabled | `proxmox.sources`, with `pve-no-subscription` for Debian `trixie` |
 | Subscription notice removed | The script is installed as `/usr/local/bin/remove-subscription-notice` and runs after every package change, through `/etc/apt/apt.conf.d/no-subscription-notice`, since an upgrade of the interface packages restores the notice. Reload the browser page without its cache to see the change |
 | Package updates | `apt dist-upgrade`, keeping the current configuration files. The host never reboots here, only in the maintenance window ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)) |
+| NAS mounted | The SMB share `homelab` on `192.168.0.111` ([ADR-0022](../decisions/0022-ip-addressing-plan.md)) is added as the Proxmox storage `nas`, with content `backup`. Proxmox mounts it at `/mnt/pve/nas` and mounts it again after every boot. The password is kept in `/etc/pve/priv/storage/nas.pw`, readable only by `root`, and never in the repository |
+
+### `.env` keys
+
+| Key | Value |
+|-----|-------|
+| `NAS_USERNAME`, `NAS_PASSWORD` | SMB user of the `homelab` share. The run stops before any change if either is empty |
+
+The storage is only added when it does not exist yet, so changing `NAS_PASSWORD` later does not reach the host. Apply a new password on the host, as `root`:
+
+```bash
+pvesm set nas --password   # asks for the new password
+```
 
 ### Configure the host
 
@@ -126,6 +139,12 @@ docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/repo" -v homelab-s
 ```
 
 The run ends with a `PLAY RECAP` line for `pve`. Running it a second time shows `changed=0`.
+
+Check that the NAS is mounted, and still mounted after a reboot in the maintenance window:
+
+```bash
+ssh root@192.168.0.200 'pvesm status --storage nas; findmnt /mnt/pve/nas'   # status "active", and a cifs mount of //192.168.0.111/homelab
+```
 
 If the host is reinstalled, its host key changes and the run fails with `REMOTE HOST IDENTIFICATION HAS CHANGED`. Forget the old key, then run it again:
 

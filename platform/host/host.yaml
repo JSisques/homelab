@@ -3,7 +3,20 @@
 # reports no changes.
 - name: Configure the Proxmox host
   hosts: pve
+  vars:
+    nas_username: "{{ lookup('ansible.builtin.env', 'NAS_USERNAME') }}"
+    nas_password: "{{ lookup('ansible.builtin.env', 'NAS_PASSWORD') }}"
   tasks:
+    # Checked before any change, so a missing key never leaves the host half
+    # configured.
+    - name: Check the NAS credentials are in the .env
+      ansible.builtin.assert:
+        that:
+          - nas_username | length > 0
+          - nas_password | length > 0
+        fail_msg: NAS_USERNAME and NAS_PASSWORD must be set in the .env
+        quiet: true
+
     # Both enterprise repositories need a subscription; without one,
     # `apt update` fails on them with 401 Unauthorized.
     - name: Disable the pve-enterprise repository
@@ -69,3 +82,34 @@
       ansible.builtin.command: /usr/local/bin/remove-subscription-notice
       register: notice
       changed_when: notice.stdout != ""
+
+    # The NAS (ADR-0022) as Proxmox storage: Proxmox keeps the password in
+    # /etc/pve/priv/storage/nas.pw, mounts the share at /mnt/pve/nas, and
+    # mounts it again after every boot. A password change is not applied
+    # here; see docs/domains/platform.md.
+    - name: Check whether the NAS storage exists
+      ansible.builtin.command: pvesm status --storage nas
+      register: nas_storage
+      changed_when: false
+      failed_when: false
+
+    - name: Add the NAS storage
+      ansible.builtin.command:
+        argv:
+          - pvesm
+          - add
+          - cifs
+          - nas
+          - --server
+          - 192.168.0.111
+          - --share
+          - homelab
+          - --username
+          - "{{ nas_username }}"
+          - --password
+          - "{{ nas_password }}"
+          - --content
+          - backup
+      when: nas_storage.rc != 0
+      changed_when: true
+      no_log: true
