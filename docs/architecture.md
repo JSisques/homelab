@@ -121,7 +121,7 @@ flowchart TD
   STATE -.-> E
 ```
 
-Details: [ADR-0011](decisions/0011-greenfield-bootstrap.md), [ADR-0015](decisions/0015-automated-proxmox-host.md).
+Details: [ADR-0011](decisions/0011-greenfield-bootstrap.md), [ADR-0015](decisions/0015-automated-proxmox-host.md). The installation is done with the commands in [Install the host](domains/platform.md#install-the-host).
 
 ## Host maintenance
 
