@@ -11,7 +11,7 @@ One root module and one state for the whole homelab ([ADR-0026](../decisions/002
 | [`versions.tf`](../../versions.tf) | OpenTofu and provider versions, the S3 backend, and state encryption |
 | [`providers.tf`](../../providers.tf) | The `bpg/proxmox` provider |
 | [`.terraform.lock.hcl`](../../.terraform.lock.hcl) | Provider hashes for Linux, macOS and Windows |
-| [`platform/state-bucket/iam-policy.json`](../../platform/state-bucket/iam-policy.json) | The only permissions of the state bucket's IAM user |
+| [`platform/state-bucket/iam-policy.json`](../../platform/state-bucket/iam-policy.json) | The only permissions of the state bucket's IAM user. It cannot delete the state object: OpenTofu deletes it only when a workspace is deleted, and the homelab uses only the default workspace |
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
