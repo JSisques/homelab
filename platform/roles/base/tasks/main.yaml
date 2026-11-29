@@ -3,11 +3,16 @@
 # no changes.
 
 # The Debian template may come without Python, which every task after this one
-# needs, so this one runs as a raw command.
+# needs, so this one runs as a raw command. `executable` is required: without
+# it, proxmox_pct_remote hands the command to the host's shell as
+# `pct exec <vmid> -- <command>`, so everything after `||` would run on the
+# host, not in the container.
 - name: Install Python
   ansible.builtin.raw: >-
     command -v python3 >/dev/null ||
     { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3 && echo installed; }
+  args:
+    executable: /bin/sh
   register: base_python
   changed_when: "'installed' in base_python.stdout"
 
