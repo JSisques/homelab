@@ -74,7 +74,7 @@ def commit(repo: Path, message: str) -> None:
 def repo(tmp_path):
     """A clone of a remote whose release tags appear after cloning.
 
-    On `main`: v0.1.0, v0.2.0, v0.4.0, v0.9.0, v0.10.0 and v1.0.0.
+    On `main`: v0.1.0, v0.2.0, v0.3.1, v0.4.0, v0.9.0, v0.10.0 and v1.0.0.
     On a loose branch: v0.3.0 and v2.0.0.
     """
     origin = tmp_path / "origin"
@@ -86,7 +86,7 @@ def repo(tmp_path):
     clone = tmp_path / "clone"
     git(tmp_path, "clone", "--quiet", str(origin), str(clone))
 
-    for tag in ("v0.2.0", "v0.4.0", "v0.9.0", "v0.10.0", "v1.0.0"):
+    for tag in ("v0.2.0", "v0.3.1", "v0.4.0", "v0.9.0", "v0.10.0", "v1.0.0"):
         commit(origin, f"feat: {tag}")
         git(origin, "tag", "-a", tag, "-m", tag)
     git(origin, "switch", "--quiet", "-c", "loose")
@@ -102,13 +102,16 @@ def run(tmp_path, repo, capsys):
     """Run the agent with a valid .env, the clone, and an optional deployed version."""
     state_dir = tmp_path / "state"
 
-    def run_agent(deployed: str | None = None, max_major: int | str = 0):
+    def run_agent(deployed: str | None = None, max_major: int | str = 0, failed: str | None = None):
         env_file = write_env(
             tmp_path, VALID_ENV.replace("DEPLOY_MAX_MAJOR=0", f"DEPLOY_MAX_MAJOR={max_major}")
         )
         if deployed is not None:
             state_dir.mkdir(exist_ok=True)
             (state_dir / "deployed-version").write_text(deployed, encoding="utf-8")
+        if failed is not None:
+            state_dir.mkdir(exist_ok=True)
+            (state_dir / "failed-versions").write_text(failed, encoding="utf-8")
         status = main(
             [
                 "--env-file",
@@ -316,6 +319,84 @@ def test_unreadable_deployed_version_is_reported(github, run, tmp_path):
     assert err == (
         f"deploy-agent: {tmp_path / 'state' / 'deployed-version'} does not hold a "
         "vMAJOR.MINOR.PATCH version: 'garbage'\n"
+    )
+
+
+def test_failed_version_is_not_retried_on_any_later_run(github, run):
+    github.latest("v0.3.0")
+
+    for _ in range(2):
+        status, out, err = run(deployed="v0.2.0\n", failed="v0.3.0\n")
+
+        # v0.3.0 is not on origin/main: reaching that check would exit 1.
+        assert status == 0
+        assert out == ""
+        assert err == "deploy-agent: v0.3.0 failed before and is not retried, nothing to do\n"
+
+
+def test_failed_latest_release_clears_a_pending_record(github, run, tmp_path):
+    pending = tmp_path / "state" / "pending-version"
+    pending.parent.mkdir()
+    pending.write_text("v1.0.0\n", encoding="utf-8")
+    github.latest("v0.3.0")
+
+    status, _, err = run(deployed="v0.2.0\n", failed="v0.3.0\n")
+
+    assert status == 0
+    assert err == "deploy-agent: v0.3.0 failed before and is not retried, nothing to do\n"
+    assert not pending.exists()
+
+
+def test_release_after_a_failed_version_is_selected_normally(github, run):
+    github.latest("v0.3.1")
+
+    status, out, err = run(deployed="v0.2.0\n", failed="v0.3.0\n")
+
+    assert status == 0
+    assert out == "deploy-agent: v0.3.1 selected for deployment (deployed: v0.2.0)\n"
+    assert err == ""
+
+
+def test_marked_failed_versions_are_remembered(github, run, tmp_path):
+    state_dir = tmp_path / "state"
+    # The state directory does not exist yet; marking creates it.
+    release.mark_failed(state_dir, release.Version(0, 3, 0))
+    release.mark_failed(state_dir, release.Version(0, 9, 0))
+    release.mark_failed(state_dir, release.Version(0, 3, 0))
+
+    assert (state_dir / "failed-versions").read_text(encoding="utf-8") == "v0.3.0\nv0.9.0\n"
+    assert release.failed_versions(state_dir) == {
+        release.Version(0, 3, 0),
+        release.Version(0, 9, 0),
+    }
+
+    for tag in ("v0.3.0", "v0.9.0"):
+        github.latest(tag)
+        status, _, err = run(deployed="v0.2.0\n")
+        assert status == 0
+        assert err == f"deploy-agent: {tag} failed before and is not retried, nothing to do\n"
+
+
+def test_marking_keeps_a_hand_edited_file_without_final_newline(tmp_path):
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    (state_dir / "failed-versions").write_text("v0.3.0", encoding="utf-8")
+
+    release.mark_failed(state_dir, release.Version(0, 9, 0))
+
+    assert (state_dir / "failed-versions").read_text(encoding="utf-8") == "v0.3.0\nv0.9.0\n"
+
+
+def test_unreadable_failed_versions_are_reported(github, run, tmp_path):
+    github.latest("v0.3.1")
+
+    status, out, err = run(deployed="v0.2.0\n", failed="v0.3.0\n\ngarbage\n")
+
+    assert status == 1
+    assert out == ""
+    assert err == (
+        f"deploy-agent: {tmp_path / 'state' / 'failed-versions'}, line 3: "
+        "not a vMAJOR.MINOR.PATCH version: 'garbage'\n"
     )
 
 

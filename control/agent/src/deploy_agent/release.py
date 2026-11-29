@@ -25,6 +25,10 @@ DEPLOYED_VERSION_FILE = "deployed-version"
 # removed once it is not.
 PENDING_VERSION_FILE = "pending-version"
 
+# One tag per line, appended when a deploy fails its health check (ADR-0009).
+# Absent until the first failure.
+FAILED_VERSIONS_FILE = "failed-versions"
+
 
 class ReleaseError(Exception):
     """The latest release, the deployed version, or the repository cannot be read."""
@@ -110,6 +114,47 @@ def record_pending(state_dir: Path, version: Version | None) -> None:
             path.write_text(f"{version}\n", encoding="utf-8")
     except OSError as error:
         raise ReleaseError(f"cannot record {path}: {error.strerror}") from error
+
+
+def failed_versions(state_dir: Path) -> set[Version]:
+    """Return every version marked as failed; blank lines are ignored."""
+    path = state_dir / FAILED_VERSIONS_FILE
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return set()
+    except OSError as error:
+        raise ReleaseError(f"cannot read {path}: {error.strerror}") from error
+
+    versions = set()
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        version = Version.parse(line)
+        if version is None:
+            raise ReleaseError(f"{path}, line {number}: not a vMAJOR.MINOR.PATCH version: {line!r}")
+        versions.add(version)
+    return versions
+
+
+def mark_failed(state_dir: Path, version: Version) -> None:
+    """Record a version as failed, so no later run deploys it again (ADR-0009)."""
+    if version in failed_versions(state_dir):
+        return
+    path = state_dir / FAILED_VERSIONS_FILE
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        with path.open("a+", encoding="utf-8") as file:
+            # A file edited by hand may lack its final newline.
+            file.seek(0)
+            text = file.read()
+            separator = "\n" if text and not text.endswith("\n") else ""
+            file.write(f"{separator}{version}\n")
+    except OSError as error:
+        raise ReleaseError(
+            f"cannot record {version} as failed in {path}: {error.strerror}"
+        ) from error
 
 
 def is_on_main(repo_dir: Path, version: Version) -> bool:

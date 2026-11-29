@@ -8,6 +8,7 @@ from deploy_agent.config import ConfigError, load_config
 from deploy_agent.release import (
     ReleaseError,
     deployed_version,
+    failed_versions,
     is_on_main,
     latest_release,
     record_pending,
@@ -69,6 +70,13 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"deploy-agent: the latest release {latest} is older than "
                 f"the deployed {deployed}, nothing to do",
+                file=sys.stderr,
+            )
+            return 0
+        if latest in failed_versions(args.state_dir):
+            record_pending(args.state_dir, None)
+            print(
+                f"deploy-agent: {latest} failed before and is not retried, nothing to do",
                 file=sys.stderr,
             )
             return 0
