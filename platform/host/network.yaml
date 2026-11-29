@@ -56,7 +56,9 @@
           interface. Revert them in System > Network, or delete the file
         quiet: true
 
-    # The previous file is kept as /etc/network/interfaces.<pid>.<date>@<time>~,
+    # ifquery rejects a file it cannot parse. `ifup --syntax-check` is not
+    # used: Proxmox's ifupdown2 rejects `bridge-fd 0`, which its own installer
+    # writes. The previous file is kept as /etc/network/interfaces.<pid>.<date>@<time>~,
     # to restore it from the console if the new one cuts the network.
     - name: Write the network configuration
       ansible.builtin.template:
@@ -64,7 +66,7 @@
         dest: /etc/network/interfaces
         mode: "0644"
         backup: true
-        validate: ifup --all --syntax-check --interfaces %s
+        validate: ifquery --all --interfaces %s
       vars:
         bridge_port: "{{ bridge_ports | first }}"
       notify: Apply the network configuration

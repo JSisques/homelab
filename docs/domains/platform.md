@@ -180,7 +180,7 @@ Run it after [Configure the host](#configure-the-host) the first time, and again
    docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core sshpass; set -a; . ./.env; set +a; ansible-playbook -i platform/host/inventory.yaml platform/host/network.yaml --check --diff'
    ```
 
-3. Apply it: the same command without `--check --diff`. The file is checked with `ifup --syntax-check` before it replaces the old one, the old one is kept as `/etc/network/interfaces.<pid>.<date>@<time>~`, and `ifreload --all` applies the new one.
+3. Apply it: the same command without `--check --diff`. The file is parsed with `ifquery` before it replaces the old one, which catches a broken file but not a wrong value such as an invalid address; the diff in step 2 is the check for those. The old file is kept as `/etc/network/interfaces.<pid>.<date>@<time>~`, and `ifreload --all` applies the new one.
 
 4. Check the host from the laptop, and from the console if the laptop cannot reach it:
 
