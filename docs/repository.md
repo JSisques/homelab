@@ -135,6 +135,30 @@ for f in .github/workflows/*.yml; do
 done  # any output is a failure
 ```
 
+## Renovate
+
+Renovate proposes every version bump as a pull request ([ADR-0014](decisions/0014-dependency-updates-with-renovate.md)). It runs as the hosted **Mend Renovate GitHub App**, installed by the owner on this repository, not as a workflow: no token is stored for it, and its pull requests run CI like any other ([ADR-0029](decisions/0029-renovate-app-and-commit-types.md)).
+
+Its configuration is [`renovate.json`](../renovate.json). It extends `config:recommended`, so Renovate also keeps a **Dependency Dashboard** issue listing every pending and rate-limited update.
+
+The commit type, and therefore the pull request title, decides whether a merge creates a release and a deploy:
+
+| Update | Renovate managers | Title |
+|--------|-------------------|-------|
+| Runs on the server, minor or patch | `docker-compose`, `dockerfile`, `ansible`, `terraform` (`bpg/proxmox`), `ansible-galaxy` | `fix(deps): update ...` |
+| Runs on the server, major | Same managers | `feat(deps)!: update ...` |
+| Anything else: GitHub Actions, linters | Every other manager | `chore(deps): update ...` |
+
+A manager not in the list falls back to `chore(deps)`, so a new kind of dependency never deploys until it is added to the server rules.
+
+Every title passes the `PR title` check. A major update adds a note to its pull request body: before merging, either write the manual steps in a `BREAKING CHANGE:` footer at the end of the body, which becomes the squash commit message, or retitle the pull request to `fix(deps):` when no manual step is needed.
+
+Validate the configuration locally after changing it:
+
+```bash
+npx --yes --package renovate -- renovate-config-validator --strict
+```
+
 ## Secrets
 
 | Secret | Used by | Details |

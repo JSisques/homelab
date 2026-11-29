@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Commit types follow ADR-0029: they decide whether an update creates a release and a deploy.",
+  "extends": ["config:recommended"],
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "semanticCommitScope": "deps",
+  "packageRules": [
+    {
+      "description": "Runs on the server, minor or patch: patch release, deployed automatically.",
+      "matchManagers": ["docker-compose", "dockerfile", "ansible", "terraform", "ansible-galaxy"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "Runs on the server, major: major release, held by the agent's major-version gate.",
+      "matchManagers": ["docker-compose", "dockerfile", "ansible", "terraform", "ansible-galaxy"],
+      "matchUpdateTypes": ["major"],
+      "commitMessagePrefix": "feat(deps)!:",
+      "commitMessageAction": "update",
+      "prBodyNotes": [
+        "**Major update.** Before merging, either add the manual steps in a `BREAKING CHANGE:` footer at the end of this description, or retitle this pull request to `fix(deps): ...` if no manual step is needed ([ADR-0029](https://github.com/JSisques/homelab/blob/main/docs/decisions/0029-renovate-app-and-commit-types.md))."
+      ]
+    }
+  ]
+}
