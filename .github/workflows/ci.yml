@@ -1,0 +1,88 @@
+# Repository checks (ADR-0023). Every job runs on every pull request, with no
+# path filters: a required check that does not run blocks the merge.
+name: CI
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    name: PR title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      # Squash merges use the PR title as the commit message, and
+      # release-please computes the version from it (ADR-0008).
+      - uses: amannn/action-semantic-pull-request@v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Commenting needs write access; the failed check is enough.
+          GITLEAKS_ENABLE_COMMENTS: false
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # The image bundles shellcheck, so `run:` scripts are linted too.
+      - name: Run actionlint
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+
+  no-pull-request-target:
+    name: No pull_request_target
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # A fork pull request must never run with repository secrets (ADR-0027).
+      # Only the trigger keys under `on` are inspected, so this file can name
+      # the event without failing its own check.
+      - name: Check workflow triggers
+        run: |
+          status=0
+          for file in .github/workflows/*.yml .github/workflows/*.yaml; do
+            [ -e "$file" ] || continue
+            found=$(yq '.on | .. | select(. == "pull_request_target" or key == "pull_request_target") | path | join(".")' "$file")
+            if [ -n "$found" ]; then
+              echo "::error file=$file::uses the pull_request_target trigger, which ADR-0027 forbids"
+              status=1
+            fi
+          done
+          exit "$status"
+
+  docs-links:
+    name: Docs links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # --offline checks only relative links, so external sites going down
+      # never block a merge.
+      - uses: lycheeverse/lychee-action@v2.9.0
+        with:
+          args: --offline --no-progress --include-fragments README.md 'docs/**/*.md'
+          fail: true

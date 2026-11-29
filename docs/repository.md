@@ -67,6 +67,29 @@ gh api repos/JSisques/homelab/milestones -f title=platform -f "description=..."
 gh api repos/JSisques/homelab/milestones -f title=control -f "description=..."
 ```
 
+## CI checks
+
+The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on every pull request, with no path filters, and on every push to `main` ([ADR-0023](decisions/0023-ci-checks.md)). Each check is added in the same pull request as the first code it checks.
+
+| Check name | What it fails on |
+|------------|------------------|
+| `PR title` | A pull request title that is not a Conventional Commit: `fix stuff` fails, `docs: fix stuff` passes. Runs on pull requests only |
+| `gitleaks` | A secret in any commit |
+| `actionlint` | An invalid workflow, including shellcheck findings in its `run:` scripts |
+| `No pull_request_target` | A workflow triggered by `pull_request_target` ([ADR-0027](decisions/0027-release-please-token.md)) |
+| `Docs links` | A broken relative link or anchor in `README.md` or `docs/`. External links are not checked |
+
+Run the same checks locally before pushing:
+
+```bash
+docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+gitleaks git . --redact
+lychee --offline --no-progress --include-fragments README.md 'docs/**/*.md'
+for f in .github/workflows/*.yml; do
+  yq '.on | .. | select(. == "pull_request_target" or key == "pull_request_target") | path | join(".")' "$f"
+done  # any output is a failure
+```
+
 ## Pending: branch protection
 
 Blocked until two things exist:
@@ -94,5 +117,6 @@ Require them with `strict: true`, a pull request before merging (0 approvals), *
 Everything pushed here is public and stays in history, even after deletion.
 
 - Secrets never enter the repository. Only `.env.example` with empty values ([ADR-0006](decisions/0006-secrets-management.md)).
+- `.gitignore` excludes `.env`, `.env.*` (except `.env.example`) and OpenTofu state files.
 - gitleaks runs in CI as a safety net.
 - Self-hosted GitHub runners are not used: on a public repository, a pull request from a fork can run code on them ([ADR-0004](decisions/0004-pull-based-deployment.md)).
