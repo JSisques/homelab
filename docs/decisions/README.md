@@ -49,8 +49,9 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0043](0043-health-check-of-changed-containers.md) | The agent finds the changed containers by comparing snapshots read through the host | Accepted |
 | [0044](0044-deploy-metrics-file.md) | The agent publishes its state in one textfile at the end of every run | Accepted |
 | [0045](0045-agent-installed-by-ansible-runs-from-its-clone.md) | Ansible installs the agent, which runs from its own clone on a 5-minute timer | Proposed |
-| [0046](0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md) | The reboot window runs on the host, pauses the agent, and publishes its metric through the control LXC | Accepted |
+| [0046](0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md) | The reboot window runs on the host, pauses the agent, and publishes its metric through the control LXC | Accepted (metric superseded by ADR-0048) |
 | [0047](0047-monitoring-stack.md) | The monitoring stack runs in one LXC, with Grafana Alloy as the only collector | Accepted |
+| [0048](0048-alloy-on-the-host-serves-host-reboot-required.md) | The Proxmox host runs Alloy, which serves the host's metrics and `host_reboot_required` | Accepted |
 
 ## Statuses
 

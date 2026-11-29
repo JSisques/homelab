@@ -18,7 +18,7 @@ From [ADR-0002](decisions/0002-lxc-grouping-rule.md):
 
 | Domain | LXC containers | Why it is split |
 |--------|----------------|-----------------|
-| `platform` | Proxmox host (`answer.toml`, host configuration), LXC base, and inside every LXC: common base, Docker, Grafana Alloy | — |
+| `platform` | Proxmox host (`answer.toml`, host configuration, Grafana Alloy), LXC base, and inside every LXC: common base, Docker, Grafana Alloy | — |
 | `control` | deploy agent | — |
 | `monitoring` | prometheus, alertmanager, grafana, loki, blackbox-exporter ([ADR-0047](decisions/0047-monitoring-stack.md)) | — |
 | `network` | adguard-home-1 \| adguard-home-2 + adguard-home-sync \| traefik + homepage \| wireguard \| tailscale \| egress-proxy + approval bot | DNS replicas (redundancy); WireGuard accepts internet connections; Tailscale is the fallback when WireGuard fails, so they must not fail together ([ADR-0037](decisions/0037-tailscale-second-access-path.md)); the egress proxy is the boundary for an untrusted client ([ADR-0032](decisions/0032-hermes-network-egress.md)) |
