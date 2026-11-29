@@ -1,0 +1,5 @@
+# Handlers of the platform base role.
+- name: Restart Alloy
+  ansible.builtin.service:
+    name: alloy
+    state: restarted
