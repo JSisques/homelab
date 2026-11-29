@@ -27,6 +27,11 @@ run "inventory_reads_every_domain" {
     condition     = output.hosts["db"].cores == 1 && output.hosts["db"].memory == 512
     error_message = "CPU and memory must come from the definition."
   }
+
+  assert {
+    condition     = output.hosts["web"].domain == "web" && output.hosts["db"].domain == "data"
+    error_message = "The domain of an LXC must be the folder of its lxc.yaml."
+  }
 }
 
 # The repository's own inventories, not a fixture: the bootstrap targets the

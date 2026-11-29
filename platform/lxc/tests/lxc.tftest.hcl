@@ -19,6 +19,7 @@ run "container" {
 
   variables {
     name   = "web"
+    domain = "web"
     vmid   = 205
     ip     = "192.168.0.205"
     cores  = 2
@@ -48,5 +49,10 @@ run "container" {
   assert {
     condition     = proxmox_virtual_environment_container.this.features[0].nesting == true
     error_message = "The container must allow nesting, which Docker needs."
+  }
+
+  assert {
+    condition     = proxmox_virtual_environment_container.this.tags == tolist(["lxc", "web"])
+    error_message = "The container must be tagged with its type and its domain."
   }
 }

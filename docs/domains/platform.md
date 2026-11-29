@@ -385,6 +385,7 @@ OpenTofu reads only these four keys, which are all required; any other host vari
 | Features | `nesting`, which Docker needs in an unprivileged container. The only feature flag a token other than `root@pam` may set, and only through `VM.Allocate` | |
 | Start | Started when created, and at every host boot | |
 | CPU, memory | `cores` and `memory` from `lxc.yaml`, changed in place | |
+| Tags | `lxc` and the domain, the folder of its `lxc.yaml`; nothing to set by hand. The Proxmox UI shows them next to the container and can sort and filter by them. Changed in place. A VM, when one exists, gets `vm` and its domain | Owner, 2026-11-29 |
 
 The template is not tracked by Renovate. A newer one means changing its file name in `platform/lxc/main.tf` and in `platform/host/host.yaml`, then running [Configure the host](#configure-the-host) before `tofu apply`. Only new containers use it: OpenTofu ignores a template change on an existing container, which would otherwise recreate it, and apt upgrades it in place.
 
