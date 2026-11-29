@@ -44,11 +44,11 @@ git config branch.main.merge refs/heads/main
 
 ### Branch protection
 
-Applied to `main` on 2026-11-29, after the first CI run on `main` (`a2fefd8`), and verified through the GitHub API.
+Applied to `main` on 2026-11-29, after the first CI run on `main` (`a2fefd8`), and verified through the GitHub API. Extended the same day with `OpenTofu`, after its first run on `main` (`eeefa40`).
 
 | Setting | Value |
 |---------|-------|
-| Required checks | `PR title`, `gitleaks`, `actionlint`, `No pull_request_target`, `Docs links`, all from the GitHub Actions app (`app_id` 15368) |
+| Required checks | `PR title`, `gitleaks`, `actionlint`, `No pull_request_target`, `Docs links`, `OpenTofu`, all from the GitHub Actions app (`app_id` 15368) |
 | Branch up to date before merging (`strict`) | `true` |
 | Pull request before merging | Required, 0 approvals |
 | Admin enforcement (`enforce_admins`) | `true`, no bypass |
@@ -76,7 +76,8 @@ cat > protection.json <<'EOF'
       { "context": "gitleaks", "app_id": 15368 },
       { "context": "actionlint", "app_id": 15368 },
       { "context": "No pull_request_target", "app_id": 15368 },
-      { "context": "Docs links", "app_id": 15368 }
+      { "context": "Docs links", "app_id": 15368 },
+      { "context": "OpenTofu", "app_id": 15368 }
     ]
   },
   "enforce_admins": true,
@@ -124,8 +125,6 @@ The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) ru
 | `No pull_request_target` | A workflow triggered by `pull_request_target` ([ADR-0027](decisions/0027-release-please-token.md)) |
 | `Docs links` | A broken relative link or anchor in `README.md` or `docs/`. External links are not checked |
 | `OpenTofu` | `tofu fmt -check` finding unformatted `.tf` files, or `tofu validate` finding invalid configuration. Runs with no backend and no credentials, and fails if `.terraform.lock.hcl` would change |
-
-`OpenTofu` is not yet a required check: it is added to branch protection after its first run on `main`.
 
 Run the same checks locally before pushing:
 
