@@ -54,6 +54,16 @@ jobs:
       - name: Run actionlint
         run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
 
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # Every tracked shell script; workflow `run:` scripts are covered by
+      # actionlint.
+      - name: Run shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 -r docker run --rm -v "$PWD:/mnt" --workdir /mnt koalaman/shellcheck:v0.11.0 --color=always
+
   no-pull-request-target:
     name: No pull_request_target
     runs-on: ubuntu-latest

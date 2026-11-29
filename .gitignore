@@ -7,3 +7,8 @@
 *.tfstate
 *.tfstate.*
 .terraform/
+
+# Proxmox auto-install: the rendered answer file holds the root password hash,
+# and ISOs are build artefacts (ADR-0015)
+platform/host/answer.toml
+*.iso

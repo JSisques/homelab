@@ -2,6 +2,100 @@
 
 The ground every domain stands on ([ADR-0017](../decisions/0017-platform-includes-the-host.md)). This document covers what is built so far.
 
+## Proxmox host installation
+
+The host is installed unattended from a USB stick: the Proxmox VE ISO with an `answer.toml` embedded by `proxmox-auto-install-assistant prepare-iso` ([ADR-0015](../decisions/0015-automated-proxmox-host.md)).
+
+| File | Contents |
+|------|----------|
+| [`platform/host/answer.toml.tpl`](../../platform/host/answer.toml.tpl) | The answer file, with `@...@` placeholders for the values in the `.env` |
+| [`platform/host/build-iso.sh`](../../platform/host/build-iso.sh) | Renders `platform/host/answer.toml`, validates it with `validate-answer` and builds the ISO. The rendered file is gitignored |
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Proxmox VE | `9.3-1`, the latest ISO on 2026-11-29. Not tracked by Renovate: a newer ISO means changing the version and checksum in this document | |
+| FQDN | `pve.home.arpa`. `home.arpa` is reserved for home networks (RFC 8375); the internal domain for services is still open ([open questions](../open-questions.md)) | Owner, 2026-11-29 |
+| Locale | Keyboard `es`, country `es`, time zone `Europe/Madrid` | Owner, 2026-11-29 |
+| Network | `192.168.0.200/24`, gateway and DNS `192.168.0.1`, on the network card whose MAC address is `PROXMOX_NIC_MAC` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
+| Disk | `ext4` on LVM-thin, on the disk whose serial (`ID_SERIAL_SHORT`) is `PROXMOX_DISK_SERIAL`. No other disk can match, so no other disk is wiped | Owner, 2026-11-29 |
+| Root password | Only its SHA-512 crypt hash (`root-password-hashed`) reaches the answer file and the ISO | [ADR-0006](../decisions/0006-secrets-management.md) |
+| After installing | The server powers off (`reboot-mode = "power-off"`), so it cannot boot the USB stick again and start a second installation | |
+
+### `.env` keys
+
+| Key | Value |
+|-----|-------|
+| `PROXMOX_ROOT_PASSWORD` | Password of `root` on the host |
+| `PROXMOX_ROOT_EMAIL` | Email address of `root`, for Proxmox notifications |
+| `PROXMOX_DISK_SERIAL` | Serial of the disk to install on, as read below |
+| `PROXMOX_NIC_MAC` | MAC address of the wired network card, as `aa:bb:cc:dd:ee:ff` |
+
+The script reads the `.env` as shell code, so a password with spaces, `$`, `&` or quotes goes in single quotes: `PROXMOX_ROOT_PASSWORD='...'`.
+
+The serial and the MAC address identify the hardware rather than being secrets; they are kept in the `.env` so the public repository does not publish them.
+
+### Install the host
+
+From an empty disk to an installed host. Every command on the laptop is given for bash, then for PowerShell, from the repository root, with Docker running.
+
+1. Read the disk serial and MAC address once, from any Linux running on the server (the Proxmox ISO's debug shell, or a Debian live USB), and copy them to the `.env`:
+
+   ```bash
+   lsblk -dno NAME,SIZE,MODEL                                         # find the disk, for example nvme0n1
+   udevadm info --query=property --name=/dev/nvme0n1 | grep ID_SERIAL_SHORT
+   ip -br link                                                        # MAC address of the wired card
+   ```
+
+2. Download the ISO into `platform/host/`, where `*.iso` is gitignored, and check its checksum:
+
+   ```bash
+   curl -fLo platform/host/proxmox-ve_9.3-1.iso https://enterprise.proxmox.com/iso/proxmox-ve_9.3-1.iso
+   echo "cc4fc97b9ac3a5712ad5b665195753571923a18e11f5c2ebb113fdc29a50bd36  platform/host/proxmox-ve_9.3-1.iso" | sha256sum -c
+   ```
+
+   ```powershell
+   curl.exe -fLo platform/host/proxmox-ve_9.3-1.iso https://enterprise.proxmox.com/iso/proxmox-ve_9.3-1.iso
+   (Get-FileHash platform/host/proxmox-ve_9.3-1.iso -Algorithm SHA256).Hash -eq "CC4FC97B9AC3A5712AD5B665195753571923A18E11F5C2EBB113FDC29A50BD36"  # True
+   ```
+
+3. Build the ISO in a Debian 13 container with the Proxmox repository, the only place `proxmox-auto-install-assistant` is packaged. It prints `The answer file was parsed successfully, no errors found!` and writes `platform/host/proxmox-ve_9.3-1-auto-from-iso.iso`:
+
+   ```bash
+   docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo" -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq curl ca-certificates; curl -fsSLo /usr/share/keyrings/proxmox-archive-keyring.gpg https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg; echo deb [signed-by=/usr/share/keyrings/proxmox-archive-keyring.gpg] http://download.proxmox.com/debian/pve trixie pve-no-subscription > /etc/apt/sources.list.d/pve.list; apt-get update -qq; apt-get install -y -qq proxmox-auto-install-assistant xorriso openssl; platform/host/build-iso.sh platform/host/proxmox-ve_9.3-1.iso'
+   ```
+
+   ```powershell
+   docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/repo" -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq curl ca-certificates; curl -fsSLo /usr/share/keyrings/proxmox-archive-keyring.gpg https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg; echo deb [signed-by=/usr/share/keyrings/proxmox-archive-keyring.gpg] http://download.proxmox.com/debian/pve trixie pve-no-subscription > /etc/apt/sources.list.d/pve.list; apt-get update -qq; apt-get install -y -qq proxmox-auto-install-assistant xorriso openssl; platform/host/build-iso.sh platform/host/proxmox-ve_9.3-1.iso'
+   ```
+
+4. Write the ISO to a USB stick. This erases the stick; check the device name with `lsblk` first.
+
+   ```bash
+   sudo dd if=platform/host/proxmox-ve_9.3-1-auto-from-iso.iso of=/dev/sdX bs=4M conv=fsync status=progress
+   ```
+
+   Windows has no built-in command for raw images. With [Rufus](https://rufus.ie/): select the stick and the `-auto-from-iso.iso` file, press **Start**, and answer **Write in DD Image mode** when asked.
+
+5. Boot the server from the stick. The **Automated Installation** entry starts by itself after 10 seconds, and the server powers off when the installation ends.
+
+6. Remove the stick, power the server on, and check the host from the laptop:
+
+   ```bash
+   ssh root@192.168.0.200 pveversion   # pve-manager/9.3...
+   ```
+
+   The web interface is at `https://192.168.0.200:8006/`, with a self-signed certificate.
+
+The ISO holds the root password hash: delete it, and `platform/host/answer.toml`, once the host is installed. On a Linux laptop both are owned by `root`, since the container runs as `root`:
+
+```bash
+sudo rm platform/host/proxmox-ve_9.3-1-auto-from-iso.iso platform/host/answer.toml
+```
+
+```powershell
+Remove-Item platform/host/proxmox-ve_9.3-1-auto-from-iso.iso, platform/host/answer.toml
+```
+
 ## OpenTofu foundation
 
 One root module and one state for the whole homelab ([ADR-0026](../decisions/0026-single-opentofu-state.md)), at the repository root ([ADR-0036](../decisions/0036-opentofu-root-module-at-repository-root.md)).

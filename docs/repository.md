@@ -122,6 +122,7 @@ The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) ru
 | `PR title` | A pull request title that is not a Conventional Commit: `fix stuff` fails, `docs: fix stuff` passes. Runs on pull requests only |
 | `gitleaks` | A secret in any commit |
 | `actionlint` | An invalid workflow, including shellcheck findings in its `run:` scripts |
+| `shellcheck` | A finding of shellcheck `v0.11.0` in any tracked `*.sh` file. Not a required check until its first run on `main` |
 | `No pull_request_target` | A workflow triggered by `pull_request_target` ([ADR-0027](decisions/0027-release-please-token.md)) |
 | `Docs links` | A broken relative link or anchor in `README.md` or `docs/`. External links are not checked |
 | `OpenTofu` | `tofu fmt -check` finding unformatted `.tf` files, or `tofu validate` finding invalid configuration. Runs with no backend and no credentials, and fails if `.terraform.lock.hcl` would change |
@@ -132,6 +133,7 @@ Run the same checks locally before pushing:
 tofu fmt -check -recursive -diff
 tofu init -backend=false -input=false -lockfile=readonly && tofu validate
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
+git ls-files -z '*.sh' | xargs -0 -r docker run --rm -v "$PWD:/mnt" --workdir /mnt koalaman/shellcheck:v0.11.0
 gitleaks git . --redact
 lychee --offline --no-progress --include-fragments README.md 'docs/**/*.md'
 for f in .github/workflows/*.yml; do
@@ -174,6 +176,6 @@ npx --yes --package renovate -- renovate-config-validator --strict
 Everything pushed here is public and stays in history, even after deletion.
 
 - Secrets never enter the repository. Only `.env.example` with empty values ([ADR-0006](decisions/0006-secrets-management.md)).
-- `.gitignore` excludes `.env`, `.env.*` (except `.env.example`) and OpenTofu state files.
+- `.gitignore` excludes `.env`, `.env.*` (except `.env.example`), OpenTofu state files, the rendered `platform/host/answer.toml` and `*.iso`.
 - gitleaks runs in CI as a safety net.
 - Self-hosted GitHub runners are not used: on a public repository, a pull request from a fork can run code on them ([ADR-0004](decisions/0004-pull-based-deployment.md)).
