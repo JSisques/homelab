@@ -149,6 +149,21 @@ for f in .github/workflows/*.yml; do
 done  # any output is a failure
 ```
 
+## Releases
+
+The `release-please` workflow ([`.github/workflows/release-please.yml`](../.github/workflows/release-please.yml)) runs on every push to `main` ([ADR-0008](decisions/0008-release-versioning.md)). It reads the Conventional Commits merged since the last release and keeps one release pull request open, titled `chore(main): release X.Y.Z`, with the computed version and its `CHANGELOG.md` entry. Merging that pull request tags `vX.Y.Z`, the tag the deploy agent polls for, and creates its GitHub release.
+
+| File | Contents |
+|------|----------|
+| [`release-please-config.json`](../release-please-config.json) | One `simple` package at the repository root, `initial-version` `0.1.0` and `bump-minor-pre-major` `false` ([ADR-0013](decisions/0013-first-version-and-pre-1-0-behaviour.md)) |
+| [`.release-please-manifest.json`](../.release-please-manifest.json) | The last released version. Empty until the first release, then updated by every release pull request |
+
+- **The first release pull request proposes `v0.1.0`.** With no previous release, release-please uses `initial-version`; without it, the `simple` type would propose `v1.0.0`.
+- **The first breaking change after that bumps to `v1.0.0`,** so the major-version gate works from the first release.
+- **Release pull requests run CI** and merge under branch protection like any other: the workflow opens them with `RELEASE_PLEASE_TOKEN`, since pull requests opened with `GITHUB_TOKEN` start no workflows ([ADR-0027](decisions/0027-release-please-token.md)).
+- Do not edit `CHANGELOG.md` or the manifest by hand; release-please owns them.
+- release-please creates and applies the `autorelease: pending` and `autorelease: tagged` labels to its pull requests, and uses them to find the release to tag. Do not remove them.
+
 ## Renovate
 
 Renovate proposes every version bump as a pull request ([ADR-0014](decisions/0014-dependency-updates-with-renovate.md)). It runs as the hosted **Mend Renovate GitHub App**, installed by the owner on this repository, not as a workflow: no token is stored for it, and its pull requests run CI like any other ([ADR-0029](decisions/0029-renovate-app-and-commit-types.md)).
