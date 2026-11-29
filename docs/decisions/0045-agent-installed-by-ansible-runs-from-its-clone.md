@@ -42,6 +42,7 @@ ADR-0020 runs the agent on a systemd timer and ADR-0011 has the bootstrap instal
 ## Consequences
 
 - A change to the agent's code reaches the server with the release that contains it. A change to `control/agent.yaml` or to its units does not: the owner runs the playbook again, as [control.md](../domains/control.md#install-the-agent) shows.
+- The agent must stay at `control/agent/src` in every release. The agent never checks out a release older than the deployed one ([ADR-0039](0039-deployed-version-record.md)), so the clone never goes back to a commit without it.
 - Changing the `.env` means editing `/etc/deploy-agent/.env` in the LXC, or editing the local copy and running the playbook again, which overwrites the LXC's copy.
 - A reinstalled host has a new key. The agent's runs then fail to reach the LXC until the playbook is run again.
 - `tofu` and `ansible-core` follow their repositories. The root module still requires OpenTofu `1.10.0` or later, and the `OpenTofu` CI check uses one fixed version.

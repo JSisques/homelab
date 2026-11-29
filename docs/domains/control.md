@@ -176,7 +176,7 @@ The lock never outlives the deploy that created it, except in one case:
 | `SIGKILL` (`kill -9`, the out-of-memory killer) while run by systemd | Removed by systemd with the unit's runtime directory: [`deploy-agent.service`](#install-the-agent) sets `RuntimeDirectory=deploy-agent` without `RuntimeDirectoryPreserve=` ([ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
 | `SIGKILL` while run by hand, outside systemd, with no reboot | **Left in place** |
 
-In that last case every later run reports the lock and exits `1`. Check that no deploy is running, then remove it: every later run reports it and exits `1`. Check that no `deploy-agent`, `tofu` or `ansible-playbook` process runs in the LXC, then remove it:
+In that last case every later run reports the lock and exits `1`. Check that no `deploy-agent`, `tofu` or `ansible-playbook` process runs in the LXC, then remove it:
 
 ```bash
 ssh root@192.168.0.200 'pct exec 201 -- pgrep -af "deploy_agent|deploy-agent|tofu|ansible"; pct exec 201 -- rm /run/deploy-agent/deploy.lock'

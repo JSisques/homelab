@@ -57,6 +57,27 @@ def test_the_agent_runs_as_root_to_write_the_textfile_directory():
     assert directives("deploy-agent.service")["User"] == ["root"]
 
 
+def test_a_stuck_run_is_stopped_after_an_hour():
+    # SIGTERM, after which the agent removes the deploy lock as it exits.
+    assert directives("deploy-agent.service")["TimeoutStartSec"] == ["1h"]
+
+
+def test_the_agent_runs_from_its_clone_with_its_state_directory():
+    service = directives("deploy-agent.service")
+
+    assert "PYTHONPATH=/opt/homelab/control/agent/src" in service["Environment"]
+    assert service["StateDirectory"] == ["deploy-agent"]
+    assert "--repo-dir /opt/homelab" in service["ExecStart"][0]
+
+
+def test_the_playbook_never_prints_the_env():
+    playbook = (UNITS.parent / "agent.yaml").read_text(encoding="utf-8")
+    task = playbook.split("- name: Copy the .env", 1)[1].split("- name:", 1)[0]
+
+    assert "diff: false" in task
+    assert 'mode: "0600"' in task
+
+
 def test_the_timer_starts_the_agent_every_5_minutes():
     timer = directives("deploy-agent.timer")
 
