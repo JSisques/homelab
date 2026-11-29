@@ -139,12 +139,14 @@ IP addresses belong to LXC containers, never to services: services are reached b
 
 ## Access
 
-Everything is reached through VPN. Nothing is published to the internet today ([ADR-0010](decisions/0010-vpn-only-access.md)).
+Everything is reached through VPN. Nothing is published to the internet today ([ADR-0010](decisions/0010-vpn-only-access.md)). Tailscale is a second path that keeps the homelab reachable when WireGuard fails ([ADR-0037](decisions/0037-tailscale-second-access-path.md)).
 
 ```mermaid
 flowchart LR
   OWNER["Owner"] -- "admin VPN" --> WG["wireguard<br/>network domain"]
   WG --> ALL["Every domain"]
+  OWNER -- "fallback" --> TS["tailscale<br/>network domain<br/>placement proposed"]
+  TS --> ALL
   FRIENDS["Friends"] -- "friends VPN<br/>proposed" --> WGF["wireguard-friends<br/>games domain"]
   WGF -- "server-side firewall" --> GAMES["games LXCs only"]
 ```

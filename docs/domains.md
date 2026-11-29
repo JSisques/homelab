@@ -21,7 +21,7 @@ From [ADR-0002](decisions/0002-lxc-grouping-rule.md):
 | `platform` | Proxmox host (`answer.toml`, host configuration), LXC base, and inside every LXC: common base, Docker, Grafana Alloy | — |
 | `control` | deploy agent | — |
 | `monitoring` | prometheus, grafana, loki, alertmanager, tempo, otel-collector, uptime-kuma | — |
-| `network` | adguard-home-1 \| adguard-home-2 + adguard-home-sync \| traefik + homepage \| wireguard \| egress-proxy + approval bot | DNS replicas (redundancy); WireGuard accepts internet connections; the egress proxy is the boundary for an untrusted client ([ADR-0032](decisions/0032-hermes-network-egress.md)) |
+| `network` | adguard-home-1 \| adguard-home-2 + adguard-home-sync \| traefik + homepage \| wireguard \| tailscale \| egress-proxy + approval bot | DNS replicas (redundancy); WireGuard accepts internet connections; Tailscale is the fallback when WireGuard fails, so they must not fail together ([ADR-0037](decisions/0037-tailscale-second-access-path.md)); the egress proxy is the boundary for an untrusted client ([ADR-0032](decisions/0032-hermes-network-egress.md)) |
 | `media` | jellyfin \| downloads (qbittorrent, prowlarr, sonarr, radarr, pyload, metube) | qBittorrent accepts peer connections from the internet |
 | `tools` | it-tools, stirling-pdf | — |
 | `automation` | n8n | — |
