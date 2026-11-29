@@ -117,6 +117,29 @@ jobs:
       - name: Test
         run: tofu test -test-directory=platform/lxc/tests
 
+  python:
+    name: Python
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: control/agent
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # Debian 13, the template of the control LXC, ships Python 3.13
+      # (ADR-0028).
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install tools
+        run: pip install -r requirements-dev.txt
+      # The deploy agent (ADR-0020): lint, formatting and tests.
+      - name: Lint
+        run: ruff check
+      - name: Check formatting
+        run: ruff format --check --diff
+      - name: Test
+        run: pytest
+
   docs-links:
     name: Docs links
     runs-on: ubuntu-latest
