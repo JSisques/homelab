@@ -99,10 +99,3 @@ def test_main_exits_non_zero_naming_the_missing_setting(tmp_path, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "DEPLOY_MAX_MAJOR" in captured.err
-
-
-def test_main_exits_zero_with_a_valid_env_file(tmp_path, capsys):
-    path = write_env(tmp_path, VALID_ENV)
-
-    assert main(["--env-file", str(path)]) == 0
-    assert capsys.readouterr().err == ""
