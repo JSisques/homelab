@@ -1,0 +1,10 @@
+# The host reboot window (ADR-0016, ADR-0046): reboots only if a reboot is
+# required and no deploy runs. Started by maintenance-reboot.timer; installed
+# by platform/host/host.yaml.
+[Unit]
+Description=Reboot the Proxmox host if an update requires it and no deploy runs
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/platform.md#host-reboot-window
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/maintenance-reboot reboot

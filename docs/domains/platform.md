@@ -105,13 +105,15 @@ Ansible configures the installed host instead of the community `post-pve-install
 | [`platform/host/host.yaml`](../../platform/host/host.yaml) | The playbook |
 | [`platform/host/inventory.yaml`](../../platform/host/inventory.yaml) | The host, reached as `root` with `PROXMOX_ROOT_PASSWORD` from the `.env` |
 | [`platform/host/files/remove-subscription-notice.sh`](../../platform/host/files/remove-subscription-notice.sh) | Removes the subscription notice from the web and mobile interfaces |
+| [`platform/host/files/maintenance-reboot.sh`](../../platform/host/files/maintenance-reboot.sh) and its units | The [host reboot window](#host-reboot-window) |
 
 | Change | How |
 |--------|-----|
 | Enterprise repositories disabled | `pve-enterprise.sources` and `ceph.sources` get `Enabled: false`. Without a subscription, `apt update` fails on them with `401 Unauthorized` |
 | No-subscription repository enabled | `proxmox.sources`, with `pve-no-subscription` for Debian `trixie` |
 | Subscription notice removed | The script is installed as `/usr/local/bin/remove-subscription-notice` and runs after every package change, through `/etc/apt/apt.conf.d/no-subscription-notice`, since an upgrade of the interface packages restores the notice. Reload the browser page without its cache to see the change |
-| Package updates | `apt dist-upgrade`, keeping the current configuration files. The host never reboots here, only in the maintenance window ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)) |
+| Package updates | `apt dist-upgrade`, keeping the current configuration files. The host never reboots here, only in the [maintenance window](#host-reboot-window) ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)) |
+| Reboot window | The script and timers of the [host reboot window](#host-reboot-window). Only the timers are started |
 | NAS mounted | The SMB share `homelab` on `192.168.0.111` ([ADR-0022](../decisions/0022-ip-addressing-plan.md)) is added as the Proxmox storage `nas`, with content `backup`. Proxmox mounts it at `/mnt/pve/nas` and mounts it again after every boot. The password is kept in `/etc/pve/priv/storage/nas.pw`, readable only by `root`, and never in the repository |
 | LXC template downloaded | `debian-13-standard_13.6-1_amd64.tar.zst` ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)) is downloaded to the `local` storage with `pveam`, which checks it against the signed Proxmox index. It runs only while the template is missing. See [LXC base module](#lxc-base-module) |
 
@@ -152,6 +154,73 @@ If the host is reinstalled, its host key changes and the run fails with `REMOTE 
 ```bash
 docker volume rm homelab-ssh
 ```
+
+## Host reboot window
+
+The host installs updates without rebooting, and reboots only on **Saturday at 04:00**, only if an update requires it, and never while a deploy runs ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md), [ADR-0046](../decisions/0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md)). [Configure the host](#configure-the-host) installs it, and the deploy agent keeps it up to date with every release that changes it.
+
+| File on the host | From | Contents |
+|------------------|------|----------|
+| `/usr/local/sbin/maintenance-reboot` | [`maintenance-reboot.sh`](../../platform/host/files/maintenance-reboot.sh) | `maintenance-reboot metric` publishes the metric; `maintenance-reboot reboot` publishes it, then runs the window |
+| `maintenance-reboot.timer`, `.service` | [`platform/host/files/`](../../platform/host/files/) | `OnCalendar=Sat *-*-* 04:00:00`, host time, `Europe/Madrid`. A window missed while the host was off is not caught up |
+| `host-reboot-required.timer`, `.service` | [`platform/host/files/`](../../platform/host/files/) | `OnCalendar=*:0/15`: the metric every 15 minutes |
+
+| Rule | Value |
+|------|-------|
+| Reboot required | While `/run/reboot-required` exists. Proxmox writes it after installing a kernel other than the running one, and names the package in `/run/reboot-required.pkgs`. `/run` is emptied at every boot. Other packages never set it |
+| Metric | `host_reboot_required`, `1` or `0`, in `host.prom` in the [textfile directory](#grafana-alloy) of the control LXC, CT `201`. It is served on the control LXC's endpoint, next to the [deploy metrics](control.md#metrics), until the host has an Alloy of its own ([#68](https://github.com/JSisques/homelab/issues/68)) |
+| Deploy running | The [deploy lock](control.md#deploy-lock) exists, or the `ActiveState` of `deploy-agent.service` is anything but `inactive` or `failed`, in CT `201`. A oneshot run is `activating`, not `active`, while it runs, which is why `systemctl is-active` is not used. `deploy-agent.timer` is stopped before the check, so no deploy can start before the reboot; the timer fires at 04:00 too, so a run started at that instant counts as running |
+
+```mermaid
+flowchart TD
+  A["Saturday 04:00"] --> B{"/run/reboot-required?"}
+  B -- "no" --> N["No reboot"]
+  B -- "yes" --> C{"CT 201 running?"}
+  C -- "no" --> R["Reboot"]
+  C -- "yes" --> D["Stop deploy-agent.timer"]
+  D --> E{"Deploy lock, or<br/>deploy-agent.service running?"}
+  E -- "no" --> R
+  E -- "yes" --> F["Start the timer again<br/>no reboot until next Saturday"]
+```
+
+| Situation | Journal of `maintenance-reboot.service` | Exit status |
+|-----------|----------------------------------------|-------------|
+| No reboot required | `maintenance-reboot: no reboot required` | `0` |
+| A deploy runs | `maintenance-reboot: reboot required but skipped: a deploy is running (locked); next window next Saturday`, or `(running)` before the run takes the lock | `0` |
+| Required, no deploy | `maintenance-reboot: rebooting: proxmox-kernel-7.0.15-1-pve`, then the host reboots. `deploy-agent.timer` starts again with CT `201` | `0` |
+| CT `201` cannot be read, or the timer cannot be stopped, or the lock cannot be checked | `maintenance-reboot: reboot required but not done: <reason>`. No reboot, and the timer is started again | `1` |
+| `host.prom` cannot be written, for example while CT `201` is stopped | `maintenance-reboot: cannot write host.prom in CT 201`. In the window, the reboot decision goes on | `1` for `metric` |
+
+### Check the acceptance criteria
+
+On the host, as `root`. The timers, and the metric:
+
+```bash
+systemctl list-timers maintenance-reboot.timer host-reboot-required.timer   # NEXT: Sat ... 04:00:00, and the next quarter hour
+systemctl start host-reboot-required.service
+pct exec 201 -- cat /var/lib/alloy/textfile/host.prom   # host_reboot_required 0, or 1 after a kernel update
+```
+
+No reboot when none is required. Run the window now, only if `/run/reboot-required` is absent; it prints `no reboot required`:
+
+```bash
+test -e /run/reboot-required && echo "a reboot is required: not running the window" || {
+  systemctl start maintenance-reboot.service; journalctl -u maintenance-reboot.service -n 1 -o cat; }
+```
+
+No reboot while the deploy lock is held, without rebooting even if the logic is wrong: run the script with a flag and a lock of its own, and a `systemctl` that only prints. It prints `skipped: a deploy is running (locked)`, never `fake reboot`:
+
+```bash
+dir=$(mktemp -d); touch "$dir/reboot-required"
+printf '#!/bin/sh\necho "fake $*"\n' > "$dir/systemctl"; chmod +x "$dir/systemctl"
+pct exec 201 -- sh -c 'echo test > /tmp/deploy.lock'
+PATH="$dir:$PATH" REBOOT_REQUIRED_FILE="$dir/reboot-required" DEPLOY_LOCK=/tmp/deploy.lock /usr/local/sbin/maintenance-reboot reboot
+pct exec 201 -- rm /tmp/deploy.lock; rm -r "$dir"
+pct exec 201 -- systemctl is-active deploy-agent.timer   # active: started again
+systemctl start host-reboot-required.service             # the metric back to the real flag
+```
+
+The tests run the script with `pct` and `systemctl` replaced by fakes, in [`control/agent/tests/test_maintenance_reboot.py`](../../control/agent/tests/test_maintenance_reboot.py), as part of the `Python` CI check.
 
 ## Proxmox host network bridge
 
