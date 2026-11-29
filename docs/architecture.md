@@ -59,7 +59,7 @@ flowchart TD
   G --> D
   E -- "no" --> H{"Version marked<br/>as failed?"}
   H -- "yes" --> I["Skip it"]
-  H -- "no" --> J["OpenTofu + Ansible"]
+  H -- "no" --> J["OpenTofu + Ansible<br/>behind the plan guard and the deploy lock"]
   J --> K{"Changed containers healthy<br/>within 10 minutes?"}
   K -- "yes" --> L["Publish the deployed<br/>version as a metric"]
   K -- "no" --> M["Mark the version as failed<br/>do not retry, alert"]
@@ -71,6 +71,7 @@ flowchart TD
 |------|----------|
 | Deployment model | Pull ([ADR-0004](decisions/0004-pull-based-deployment.md)), by a Python agent on a systemd timer ([ADR-0020](decisions/0020-deploy-agent-in-python.md)) |
 | Versioning and the major gate | [ADR-0008](decisions/0008-release-versioning.md), [ADR-0013](decisions/0013-first-version-and-pre-1-0-behaviour.md) |
+| Applying a release | Plan guard ([ADR-0024](decisions/0024-plan-guard-before-apply.md)), deploy lock and steps ([ADR-0042](decisions/0042-deploy-lock-and-apply-steps.md)) |
 | Undoing a change | Roll forward ([ADR-0009](decisions/0009-roll-forward.md)) |
 | Proposing updates | Renovate ([ADR-0014](decisions/0014-dependency-updates-with-renovate.md)) |
 

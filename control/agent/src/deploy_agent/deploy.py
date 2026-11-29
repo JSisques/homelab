@@ -1,0 +1,176 @@
+"""Apply a release: check out its tag, then run OpenTofu and Ansible behind the plan guard.
+
+The order and the guard follow ADR-0024; the lock and the playbooks follow ADR-0042.
+"""
+
+import json
+import os
+import signal
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from deploy_agent.release import Version
+
+# Commands as argument lists, so the tests can stand in for them.
+TOFU = ["tofu"]
+ANSIBLE_GALAXY = ["ansible-galaxy"]
+ANSIBLE_PLAYBOOK = ["ansible-playbook"]
+
+# Paths inside the clone, at the release tag.
+COLLECTIONS = "platform/requirements.yaml"
+HOST_INVENTORY = "platform/host/inventory.yaml"
+HOST_PLAYBOOK = "platform/host/host.yaml"
+BASE_PLAYBOOK = "platform/base.yaml"
+# Every domain inventory; platform/lxc/tests holds fixtures one level deeper.
+LXC_INVENTORIES = "*/lxc.yaml"
+
+# Saved in the state directory, and removed once applied or refused.
+PLAN_FILE = "release.tfplan"
+
+
+class DeployError(Exception):
+    """A deploy step failed; no later step ran."""
+
+
+class PlanRefused(DeployError):
+    """The plan destroys or replaces resources, so it is not applied (ADR-0024)."""
+
+    def __init__(self, addresses: list[str]):
+        super().__init__(f"the plan destroys or replaces {', '.join(addresses)}")
+        self.addresses = addresses
+
+
+@contextmanager
+def deploy_lock(path: Path, version: Version) -> Iterator[None]:
+    """Hold the deploy lock: a file that exists only while a deploy runs (ADR-0016)."""
+    cannot_create = f"cannot create the deploy lock {path}"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise DeployError(f"{cannot_create}: {error.strerror}") from error
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError as error:
+        raise DeployError(f"a deploy is already running: {path} exists") from error
+    except OSError as error:
+        raise DeployError(f"{cannot_create}: {error.strerror}") from error
+    try:
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+                file.write(f"{version}\n")
+        except OSError as error:
+            raise DeployError(f"{cannot_create}: {error.strerror}") from error
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def exit_on_sigterm() -> None:
+    """Turn SIGTERM, which systemd sends to stop the agent, into a normal exit.
+
+    Python's default handler ends the process without running `finally` blocks, which
+    would leave the deploy lock behind; SystemExit runs them.
+    """
+    signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
+
+
+def destructive_changes(plan_json: str) -> list[str]:
+    """Return the address of every resource the plan deletes, alone or to replace it."""
+    try:
+        changes = json.loads(plan_json).get("resource_changes") or []
+        # A set: a deposed object and a replace of the same resource share one address.
+        return sorted(
+            {change["address"] for change in changes if "delete" in change["change"]["actions"]}
+        )
+    except (ValueError, TypeError, KeyError, AttributeError) as error:
+        raise DeployError("tofu show -json did not return a readable plan") from error
+
+
+def _execute(command: list[str], repo_dir: Path, env: dict[str, str], name: str, **options):
+    # The tools write to the same stdout as the agent; keep the lines in order.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        return subprocess.run(command, cwd=repo_dir, env=env, check=False, **options)
+    except OSError as error:
+        raise DeployError(f"cannot run {name}: {error.strerror or error}") from error
+
+
+def _run(command: list[str], repo_dir: Path, env: dict[str, str], name: str) -> None:
+    result = _execute(command, repo_dir, env, name)
+    if result.returncode != 0:
+        raise DeployError(f"{name} failed with exit status {result.returncode}")
+
+
+def _apply_infrastructure(repo_dir: Path, state_dir: Path, env: dict[str, str]) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    plan = (state_dir / PLAN_FILE).resolve()
+    try:
+        _run([*TOFU, "init", "-input=false", "-lockfile=readonly"], repo_dir, env, "tofu init")
+        _run([*TOFU, "plan", "-input=false", f"-out={plan}"], repo_dir, env, "tofu plan")
+        shown = _execute(
+            [*TOFU, "show", "-json", str(plan)],
+            repo_dir,
+            env,
+            "tofu show",
+            capture_output=True,
+            text=True,
+        )
+        if shown.returncode != 0:
+            raise DeployError(f"tofu show failed with exit status {shown.returncode}")
+        destroyed = destructive_changes(shown.stdout)
+        if destroyed:
+            raise PlanRefused(destroyed)
+        # Only the saved plan: nothing that appeared after it was checked is applied.
+        _run([*TOFU, "apply", "-input=false", str(plan)], repo_dir, env, "tofu apply")
+    finally:
+        plan.unlink(missing_ok=True)
+
+
+def _configure(repo_dir: Path, env: dict[str, str]) -> None:
+    _run(
+        [*ANSIBLE_GALAXY, "collection", "install", "-r", COLLECTIONS],
+        repo_dir,
+        env,
+        "ansible-galaxy",
+    )
+    lxc_inventories = sorted(
+        path.relative_to(repo_dir).as_posix() for path in repo_dir.glob(LXC_INVENTORIES)
+    )
+    # network.yaml is left out: it cuts the network of the agent itself (ADR-0042).
+    for playbook, inventories in (
+        (HOST_PLAYBOOK, [HOST_INVENTORY]),
+        (BASE_PLAYBOOK, lxc_inventories),
+    ):
+        command = [
+            *ANSIBLE_PLAYBOOK,
+            *(arg for path in inventories for arg in ("-i", path)),
+            playbook,
+        ]
+        # Informational only: a check run can report false differences (ADR-0024).
+        checked = _execute([*command, "--check", "--diff"], repo_dir, env, "ansible-playbook")
+        if checked.returncode != 0:
+            print(
+                f"deploy-agent: ansible-playbook --check --diff {playbook} exited with status "
+                f"{checked.returncode}; it does not block, running it for real",
+                file=sys.stderr,
+            )
+        _run(command, repo_dir, env, f"ansible-playbook {playbook}")
+
+
+def apply_release(
+    repo_dir: Path, state_dir: Path, version: Version, settings: dict[str, str]
+) -> None:
+    """Check out the release tag, apply its OpenTofu plan, then run its playbooks."""
+    env = {**os.environ, **settings}
+    _run(
+        ["git", "checkout", "--quiet", "--detach", f"refs/tags/{version}"],
+        repo_dir,
+        env,
+        "git checkout",
+    )
+    _apply_infrastructure(repo_dir, state_dir, env)
+    _configure(repo_dir, env)

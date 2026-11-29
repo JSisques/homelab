@@ -1,0 +1,48 @@
+"""Stands in for tofu, ansible-galaxy and ansible-playbook: `fake_tool.py <tool> <args>`.
+
+It logs every call to calls.jsonl in FAKE_TOOLS_DIR and behaves as behaviour.json there says:
+`exit` maps a step to its exit status, `changes` is the plan's resource_changes, and `show`
+replaces the whole output of `tofu show -json`.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def step_of(tool: str, args: list[str]) -> str:
+    if tool == "tofu":
+        return f"tofu {args[0]}"
+    if tool == "ansible-playbook" and "--check" in args:
+        return "ansible-playbook --check"
+    return tool
+
+
+def main() -> int:
+    tool, *args = sys.argv[1:]
+    directory = Path(os.environ["FAKE_TOOLS_DIR"])
+    behaviour = json.loads((directory / "behaviour.json").read_text(encoding="utf-8"))
+    step = step_of(tool, args)
+
+    call = {
+        "step": step,
+        "args": args,
+        "cwd": str(Path.cwd()),
+        "locked": Path(os.environ["FAKE_LOCK_FILE"]).exists(),
+        "tf_encryption": os.environ.get("TF_ENCRYPTION", ""),
+    }
+    with (directory / "calls.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps(call) + "\n")
+
+    if step == "tofu plan":
+        plan = next(arg for arg in args if arg.startswith("-out="))
+        Path(plan.removeprefix("-out=")).write_text("saved plan", encoding="utf-8")
+    if step == "tofu show":
+        default = json.dumps({"format_version": "1.2", "resource_changes": behaviour["changes"]})
+        print(behaviour.get("show", default))
+    return behaviour["exit"].get(step, 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

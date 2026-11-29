@@ -25,7 +25,8 @@ DEPLOYED_VERSION_FILE = "deployed-version"
 # removed once it is not.
 PENDING_VERSION_FILE = "pending-version"
 
-# One tag per line, appended when a deploy fails its health check (ADR-0009).
+# One tag per line, appended when a deploy fails its health check (ADR-0009)
+# or its plan destroys or replaces a resource (ADR-0024).
 # Absent until the first failure.
 FAILED_VERSIONS_FILE = "failed-versions"
 
@@ -101,6 +102,18 @@ def deployed_version(state_dir: Path) -> Version | None:
     if version is None:
         raise ReleaseError(f"{path} does not hold a vMAJOR.MINOR.PATCH version: {text!r}")
     return version
+
+
+def record_deployed(state_dir: Path, version: Version) -> None:
+    """Record the version just applied; a crash leaves the old record whole (ADR-0039)."""
+    path = state_dir / DEPLOYED_VERSION_FILE
+    temporary = path.with_name(f".{DEPLOYED_VERSION_FILE}.tmp")
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(f"{version}\n", encoding="utf-8")
+        temporary.replace(path)
+    except OSError as error:
+        raise ReleaseError(f"cannot record {path}: {error.strerror}") from error
 
 
 def record_pending(state_dir: Path, version: Version | None) -> None:
