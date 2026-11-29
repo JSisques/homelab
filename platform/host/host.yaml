@@ -6,6 +6,9 @@
   vars:
     nas_username: "{{ lookup('ansible.builtin.env', 'NAS_USERNAME') }}"
     nas_password: "{{ lookup('ansible.builtin.env', 'NAS_PASSWORD') }}"
+    # Debian 13, the template of every LXC (ADR-0028). platform/lxc/main.tf
+    # names the same file.
+    lxc_template: debian-13-standard_13.6-1_amd64.tar.zst
   tasks:
     # Checked before any change, so a missing key never leaves the host half
     # configured.
@@ -113,3 +116,16 @@
       when: nas_storage.rc != 0
       changed_when: true
       no_log: true
+
+    # pveam checks the template's checksum against the signed Proxmox index,
+    # so the index is refreshed first. Both steps run only while the template
+    # is missing.
+    - name: Update the container template index
+      ansible.builtin.command: pveam update
+      args:
+        creates: /var/lib/vz/template/cache/{{ lxc_template }}
+
+    - name: Download the LXC template
+      ansible.builtin.command: pveam download local {{ lxc_template }}
+      args:
+        creates: /var/lib/vz/template/cache/{{ lxc_template }}

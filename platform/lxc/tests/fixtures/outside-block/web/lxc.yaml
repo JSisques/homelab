@@ -1,0 +1,7 @@
+all:
+  hosts:
+    web:
+      vmid: 199
+      ip: 192.168.0.199
+      cores: 2
+      memory: 1024

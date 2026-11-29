@@ -1,0 +1,114 @@
+# Tests of the inventory rules (ADR-0022, ADR-0025) over fixture inventories,
+# run from the repository root with
+# `tofu test -test-directory=platform/lxc/tests`. They need no provider.
+
+run "inventory_reads_every_domain" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/valid"
+  }
+
+  assert {
+    condition     = keys(output.hosts) == ["db", "web"]
+    error_message = "Every LXC of every lxc.yaml must be read."
+  }
+
+  assert {
+    condition     = output.hosts["web"].vmid == 205 && output.hosts["web"].ip == "192.168.0.205"
+    error_message = "An LXC at .205 must keep VMID 205."
+  }
+
+  assert {
+    condition     = output.hosts["db"].cores == 1 && output.hosts["db"].memory == 512
+    error_message = "CPU and memory must come from the definition."
+  }
+}
+
+run "duplicate_ip" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/duplicate-ip"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "duplicate_vmid" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/duplicate-vmid"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "duplicate_name" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/duplicate-name"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "address_outside_the_homelab_block" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/outside-block"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "vmid_not_the_last_octet" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/vmid-mismatch"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "missing_key" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/incomplete"
+  }
+
+  expect_failures = [output.hosts]
+}

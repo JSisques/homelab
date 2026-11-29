@@ -1,0 +1,10 @@
+all:
+  hosts:
+    db:
+      vmid: 250
+      ip: 192.168.0.250
+      cores: 1
+      memory: 512
+      # An Ansible-only host variable, ignored by OpenTofu.
+      secrets:
+        - DB_PASSWORD

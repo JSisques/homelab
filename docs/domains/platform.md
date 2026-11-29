@@ -113,6 +113,7 @@ Ansible configures the installed host instead of the community `post-pve-install
 | Subscription notice removed | The script is installed as `/usr/local/bin/remove-subscription-notice` and runs after every package change, through `/etc/apt/apt.conf.d/no-subscription-notice`, since an upgrade of the interface packages restores the notice. Reload the browser page without its cache to see the change |
 | Package updates | `apt dist-upgrade`, keeping the current configuration files. The host never reboots here, only in the maintenance window ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)) |
 | NAS mounted | The SMB share `homelab` on `192.168.0.111` ([ADR-0022](../decisions/0022-ip-addressing-plan.md)) is added as the Proxmox storage `nas`, with content `backup`. Proxmox mounts it at `/mnt/pve/nas` and mounts it again after every boot. The password is kept in `/etc/pve/priv/storage/nas.pw`, readable only by `root`, and never in the repository |
+| LXC template downloaded | `debian-13-standard_13.6-1_amd64.tar.zst` ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)) is downloaded to the `local` storage with `pveam`, which checks it against the signed Proxmox index. It runs only while the template is missing. See [LXC base module](#lxc-base-module) |
 
 ### `.env` keys
 
@@ -342,3 +343,69 @@ aws s3api get-bucket-versioning --bucket jsisques-homelab-tofu-state  # "Status"
 ```
 
 A plan without `TF_ENCRYPTION` fails with `There is no key_provider "pbkdf2" "state" block declared`, so an unencrypted state is never written.
+
+## LXC base module
+
+Every LXC is defined in its domain's `<domain>/lxc.yaml` and created, empty, by OpenTofu ([ADR-0025](../decisions/0025-lxc-definitions-in-domain-inventories.md)). What runs inside it is configured by Ansible.
+
+| File | Contents |
+|------|----------|
+| [`lxc.tf`](../../lxc.tf) | Reads every inventory and creates one container per LXC, as `module.lxc["<name>"]` |
+| [`platform/lxc-inventory/main.tf`](../../platform/lxc-inventory/main.tf) | Collects every `*/lxc.yaml` with `fileset` and `yamldecode`, and stops the plan if an inventory breaks the rules below |
+| [`platform/lxc/main.tf`](../../platform/lxc/main.tf) | The base module: one container |
+| [`platform/lxc/tests/`](../../platform/lxc/tests/) | `tofu test` files and the fixture inventories they read. The fixtures are one folder deeper than a domain, so the root module never reads them |
+
+### Define an LXC
+
+```yaml
+# <domain>/lxc.yaml
+all:
+  hosts:
+    monitoring:
+      vmid: 205
+      ip: 192.168.0.205
+      cores: 2
+      memory: 4096   # MiB
+```
+
+OpenTofu reads only these four keys, which are all required; any other host variable is for Ansible. Every plan, and the `OpenTofu` CI check, fails when:
+
+- a name, IP address or VMID is used twice, in one file or across files;
+- an address is outside `192.168.0.201` – `192.168.0.250` ([ADR-0022](../decisions/0022-ip-addressing-plan.md));
+- the VMID is not the last octet of the address.
+
+### Container settings
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Template | `local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst`, the latest Debian 13 template on 2026-11-29, downloaded by [Configure the host](#configure-the-host) | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md) |
+| Network | `eth0` on `vmbr0`, the address from `lxc.yaml` with `/24`, gateway `192.168.0.1` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
+| Disk | 8 GB on `local-lvm` | |
+| Privileges | Unprivileged | |
+| Start | Started when created, and at every host boot | |
+| CPU, memory | `cores` and `memory` from `lxc.yaml`, changed in place | |
+
+The template is not tracked by Renovate. A newer one means changing its file name in `platform/lxc/main.tf` and in `platform/host/host.yaml`, then running [Configure the host](#configure-the-host) before `tofu apply`. Only new containers use it: OpenTofu ignores a template change on an existing container, which would otherwise recreate it, and apt upgrades it in place.
+
+A change that recreates a container is shown by the plan as `must be replaced`: changing its VMID, its disk storage or `unprivileged`.
+
+### Check the acceptance criteria
+
+Run with a container defined in some `<domain>/lxc.yaml`, after [Configure the host](#configure-the-host) and [Initialise](#initialise), with the `.env` loaded. `<name>` is its key in `lxc.yaml` and `2NN` its VMID.
+
+```bash
+tofu apply
+ssh root@192.168.0.200 'pct list; pct config 2NN'   # CT 2NN, hostname <name>, net0 with ip=192.168.0.2NN/24
+
+# Change its memory in lxc.yaml, then:
+tofu plan    # module.lxc["<name>"] ... will be updated in-place; no "must be replaced"
+tofu apply
+ssh root@192.168.0.200 'pct config 2NN | grep memory'   # the new value, same container
+```
+
+The CI test runs the same rules locally:
+
+```bash
+tofu init -backend=false -input=false -lockfile=readonly -test-directory=platform/lxc/tests
+tofu test -test-directory=platform/lxc/tests
+```
