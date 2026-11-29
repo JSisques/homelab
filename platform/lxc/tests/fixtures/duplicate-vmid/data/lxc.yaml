@@ -1,0 +1,7 @@
+all:
+  hosts:
+    db:
+      vmid: 205
+      ip: 192.168.0.206
+      cores: 1
+      memory: 512

@@ -1,0 +1,92 @@
+# The LXC base module: one empty Debian 13 container (ADR-0028), from its
+# definition in <domain>/lxc.yaml (ADR-0025). What runs inside it is
+# configured by Ansible, not here.
+
+terraform {
+  required_providers {
+    proxmox = {
+      source = "bpg/proxmox"
+    }
+  }
+}
+
+variable "name" {
+  description = "Host name of the LXC: its key in lxc.yaml."
+  type        = string
+}
+
+variable "vmid" {
+  description = "Proxmox VMID, equal to the last octet of the address (ADR-0022)."
+  type        = number
+}
+
+variable "ip" {
+  description = "IPv4 address, inside 192.168.0.201 - 192.168.0.250 (ADR-0022)."
+  type        = string
+}
+
+variable "cores" {
+  description = "CPU cores."
+  type        = number
+}
+
+variable "memory" {
+  description = "Memory, in MiB."
+  type        = number
+}
+
+locals {
+  # Downloaded to the host's `local` storage by platform/host/host.yaml, which
+  # names the same file.
+  template_file_id = "local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst"
+}
+
+resource "proxmox_virtual_environment_container" "this" {
+  node_name     = "pve"
+  vm_id         = var.vmid
+  description   = "Managed by OpenTofu from the homelab repository."
+  unprivileged  = true
+  started       = true
+  start_on_boot = true
+
+  initialization {
+    hostname = var.name
+
+    ip_config {
+      ipv4 {
+        address = "${var.ip}/24"
+        gateway = "192.168.0.1"
+      }
+    }
+  }
+
+  # CPU and memory are changed in place, without recreating the container.
+  cpu {
+    cores = var.cores
+  }
+
+  memory {
+    dedicated = var.memory
+  }
+
+  disk {
+    datastore_id = "local-lvm"
+    size         = 8
+  }
+
+  network_interface {
+    name   = "eth0"
+    bridge = "vmbr0"
+  }
+
+  operating_system {
+    template_file_id = local.template_file_id
+    type             = "debian"
+  }
+
+  lifecycle {
+    # A new template would recreate every container. Only new containers use
+    # it; existing ones are upgraded in place by apt.
+    ignore_changes = [operating_system[0].template_file_id]
+  }
+}

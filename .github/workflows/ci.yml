@@ -105,12 +105,17 @@ jobs:
           tofu_wrapper: false
       - name: Check formatting
         run: tofu fmt -check -recursive -diff
-      # No backend and no credentials: validate needs neither the state nor
-      # TF_ENCRYPTION, and the committed lock file pins the provider hashes.
+      # No backend and no credentials: validate and test need neither the
+      # state nor TF_ENCRYPTION, and the committed lock file pins the provider
+      # hashes. -test-directory also installs the modules the tests call.
       - name: Validate
         run: |
-          tofu init -backend=false -input=false -lockfile=readonly
+          tofu init -backend=false -input=false -lockfile=readonly -test-directory=platform/lxc/tests
           tofu validate
+      # The inventory rules over every */lxc.yaml (ADR-0025), and the LXC base
+      # module, with a mocked provider: no test reaches Proxmox.
+      - name: Test
+        run: tofu test -test-directory=platform/lxc/tests
 
   docs-links:
     name: Docs links
