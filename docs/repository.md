@@ -123,10 +123,15 @@ The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) ru
 | `actionlint` | An invalid workflow, including shellcheck findings in its `run:` scripts |
 | `No pull_request_target` | A workflow triggered by `pull_request_target` ([ADR-0027](decisions/0027-release-please-token.md)) |
 | `Docs links` | A broken relative link or anchor in `README.md` or `docs/`. External links are not checked |
+| `OpenTofu` | `tofu fmt -check` finding unformatted `.tf` files, or `tofu validate` finding invalid configuration. Runs with no backend and no credentials, and fails if `.terraform.lock.hcl` would change |
+
+`OpenTofu` is not yet a required check: it is added to branch protection after its first run on `main`.
 
 Run the same checks locally before pushing:
 
 ```bash
+tofu fmt -check -recursive -diff
+tofu init -backend=false -input=false -lockfile=readonly && tofu validate
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
 gitleaks git . --redact
 lychee --offline --no-progress --include-fragments README.md 'docs/**/*.md'

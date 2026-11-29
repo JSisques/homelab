@@ -75,6 +75,24 @@ jobs:
           done
           exit "$status"
 
+  opentofu:
+    name: OpenTofu
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: opentofu/setup-opentofu@v2.0.2
+        with:
+          tofu_version: 1.13.10
+          tofu_wrapper: false
+      - name: Check formatting
+        run: tofu fmt -check -recursive -diff
+      # No backend and no credentials: validate needs neither the state nor
+      # TF_ENCRYPTION, and the committed lock file pins the provider hashes.
+      - name: Validate
+        run: |
+          tofu init -backend=false -input=false -lockfile=readonly
+          tofu validate
+
   docs-links:
     name: Docs links
     runs-on: ubuntu-latest

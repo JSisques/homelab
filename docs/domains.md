@@ -31,7 +31,7 @@ From [ADR-0002](decisions/0002-lxc-grouping-rule.md):
 
 ### What goes in `platform`
 
-**The ground every domain stands on**: the Proxmox host, what creates an empty LXC, and what is installed inside every LXC. Anything that runs in one place and is reached over the network belongs to a domain, even if every other service uses it. Traefik and Prometheus are used by everything, and they live in `network` and `monitoring`.
+**The ground every domain stands on**: the Proxmox host, what creates an empty LXC, and what is installed inside every LXC. What is built so far is in [domains/platform.md](domains/platform.md). Anything that runs in one place and is reached over the network belongs to a domain, even if every other service uses it. Traefik and Prometheus are used by everything, and they live in `network` and `monitoring`.
 
 ## Removed from the old repository
 
