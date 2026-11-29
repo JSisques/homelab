@@ -1,4 +1,4 @@
-# ADR-0037: Ansible reaches every LXC through the Proxmox host, with `pct exec`
+# ADR-0038: Ansible reaches every LXC through the Proxmox host, with `pct exec`
 
 - **Status:** Accepted
 - **Date:** 2026-11-29

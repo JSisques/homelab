@@ -1,7 +1,7 @@
 # The base of every LXC, from the platform base role. Run it with every
 # <domain>/lxc.yaml as inventory (ADR-0025); see docs/domains/platform.md.
 #
-# Ansible reaches each LXC through the Proxmox host (ADR-0037): it logs in to
+# Ansible reaches each LXC through the Proxmox host (ADR-0038): it logs in to
 # the host as root, the same way platform/host/inventory.yaml does, and runs
 # every task inside the container with `pct exec`. No LXC needs SSH or a key.
 - name: Configure the base of every LXC
