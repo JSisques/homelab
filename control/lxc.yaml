@@ -1,0 +1,11 @@
+# The control LXC, where the deploy agent runs (ADR-0004). Its address and
+# VMID are fixed by ADR-0022. The bootstrap creates it alone with
+# `tofu apply -target='module.lxc["control"]'` (ADR-0011); see
+# docs/domains/control.md.
+all:
+  hosts:
+    control:
+      vmid: 201
+      ip: 192.168.0.201
+      cores: 2
+      memory: 2048
