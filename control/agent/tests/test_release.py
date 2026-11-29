@@ -74,7 +74,8 @@ def commit(repo: Path, message: str) -> None:
 def repo(tmp_path):
     """A clone of a remote whose release tags appear after cloning.
 
-    On `main`: v0.1.0, v0.2.0, v0.9.0 and v0.10.0. On a loose branch: v0.3.0.
+    On `main`: v0.1.0, v0.2.0, v0.4.0, v0.9.0, v0.10.0 and v1.0.0.
+    On a loose branch: v0.3.0 and v2.0.0.
     """
     origin = tmp_path / "origin"
     origin.mkdir()
@@ -85,12 +86,13 @@ def repo(tmp_path):
     clone = tmp_path / "clone"
     git(tmp_path, "clone", "--quiet", str(origin), str(clone))
 
-    for tag in ("v0.2.0", "v0.9.0", "v0.10.0"):
+    for tag in ("v0.2.0", "v0.4.0", "v0.9.0", "v0.10.0", "v1.0.0"):
         commit(origin, f"feat: {tag}")
         git(origin, "tag", "-a", tag, "-m", tag)
     git(origin, "switch", "--quiet", "-c", "loose")
     commit(origin, "feat: not merged")
     git(origin, "tag", "v0.3.0")
+    git(origin, "tag", "v2.0.0")
     git(origin, "switch", "--quiet", "main")
     return clone
 
@@ -98,10 +100,12 @@ def repo(tmp_path):
 @pytest.fixture
 def run(tmp_path, repo, capsys):
     """Run the agent with a valid .env, the clone, and an optional deployed version."""
-    env_file = write_env(tmp_path, VALID_ENV)
     state_dir = tmp_path / "state"
 
-    def run_agent(deployed: str | None = None):
+    def run_agent(deployed: str | None = None, max_major: int | str = 0):
+        env_file = write_env(
+            tmp_path, VALID_ENV.replace("DEPLOY_MAX_MAJOR=0", f"DEPLOY_MAX_MAJOR={max_major}")
+        )
         if deployed is not None:
             state_dir.mkdir(exist_ok=True)
             (state_dir / "deployed-version").write_text(deployed, encoding="utf-8")
@@ -293,13 +297,13 @@ def test_tag_moved_off_main_on_the_remote_is_not_deployed(github, run, repo):
 
 
 def test_release_tag_missing_from_the_repository_is_reported(github, run):
-    github.latest("v0.4.0")
+    github.latest("v0.5.0")
 
     status, out, err = run(deployed="v0.2.0\n")
 
     assert status == 1
     assert out == ""
-    assert err.startswith("deploy-agent: cannot check that v0.4.0 is on origin/main: ")
+    assert err.startswith("deploy-agent: cannot check that v0.5.0 is on origin/main: ")
 
 
 def test_unreadable_deployed_version_is_reported(github, run, tmp_path):
@@ -315,12 +319,88 @@ def test_unreadable_deployed_version_is_reported(github, run, tmp_path):
     )
 
 
-def test_invalid_configuration_stops_before_github_is_contacted(github, run, tmp_path):
+def test_invalid_configuration_stops_before_github_is_contacted(github, run):
     github.latest("v0.2.0")
-    write_env(tmp_path, VALID_ENV.replace("DEPLOY_MAX_MAJOR=0", "DEPLOY_MAX_MAJOR="))
 
-    status, out, err = run(deployed="v0.1.0\n")
+    status, out, err = run(deployed="v0.1.0\n", max_major="")
 
     assert status == 1
     assert github.requests == 0
     assert "DEPLOY_MAX_MAJOR" in err
+
+
+HELD_V1 = (
+    "deploy-agent: release v1.0.0 is held: its major version is above DEPLOY_MAX_MAJOR=0, "
+    "recorded as pending\n"
+)
+
+
+def test_release_within_max_major_is_selected(github, run, tmp_path):
+    github.latest("v0.4.0")
+
+    status, out, err = run(deployed="v0.2.0\n", max_major=0)
+
+    assert status == 0
+    assert out == "deploy-agent: v0.4.0 selected for deployment (deployed: v0.2.0)\n"
+    assert err == ""
+    assert not (tmp_path / "state" / "pending-version").exists()
+
+
+def test_release_above_max_major_is_held_as_pending(github, run, tmp_path):
+    github.latest("v1.0.0")
+
+    status, out, err = run(deployed="v0.4.0\n", max_major=0)
+
+    assert status == 0
+    assert out == ""
+    assert err == HELD_V1
+    assert (tmp_path / "state" / "pending-version").read_text(encoding="utf-8") == "v1.0.0\n"
+    assert (tmp_path / "state" / "deployed-version").read_text(encoding="utf-8") == "v0.4.0\n"
+
+
+def test_held_release_is_recorded_when_nothing_is_deployed(github, run, tmp_path):
+    github.latest("v1.0.0")
+
+    status, _, err = run(max_major=0)
+
+    assert status == 0
+    assert err == HELD_V1
+    assert (tmp_path / "state" / "pending-version").read_text(encoding="utf-8") == "v1.0.0\n"
+
+
+def test_raising_max_major_applies_the_held_release(github, run, tmp_path):
+    github.latest("v1.0.0")
+    run(deployed="v0.4.0\n", max_major=0)
+
+    status, out, err = run(max_major=1)
+
+    assert status == 0
+    assert out == "deploy-agent: v1.0.0 selected for deployment (deployed: v0.4.0)\n"
+    assert err == ""
+    assert not (tmp_path / "state" / "pending-version").exists()
+
+
+def test_release_above_max_major_not_on_main_is_not_recorded(github, run, tmp_path):
+    github.latest("v2.0.0")
+
+    status, out, err = run(deployed="v0.4.0\n", max_major=0)
+
+    assert status == 1
+    assert out == ""
+    assert err == (
+        "deploy-agent: release v2.0.0 is not deployed: its commit is not on origin/main\n"
+    )
+    assert not (tmp_path / "state" / "pending-version").exists()
+
+
+def test_pending_version_that_cannot_be_written_is_reported(github, run, tmp_path):
+    github.latest("v1.0.0")
+    # A directory where the pending-version file should be.
+    (tmp_path / "state" / "pending-version").mkdir(parents=True)
+
+    status, out, err = run(max_major=0)
+
+    assert status == 1
+    assert out == ""
+    pending = tmp_path / "state" / "pending-version"
+    assert err.startswith(f"deploy-agent: cannot record {pending}: ")
