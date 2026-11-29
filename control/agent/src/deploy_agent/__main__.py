@@ -5,7 +5,13 @@ import sys
 from pathlib import Path
 
 from deploy_agent.config import ConfigError, load_config
-from deploy_agent.release import ReleaseError, deployed_version, is_on_main, latest_release
+from deploy_agent.release import (
+    ReleaseError,
+    deployed_version,
+    is_on_main,
+    latest_release,
+    record_pending,
+)
 
 
 def report(message: str) -> None:
@@ -43,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        load_config(args.env_file)
+        config = load_config(args.env_file)
     except ConfigError as error:
         return fail(str(error))
 
@@ -55,9 +61,11 @@ def main(argv: list[str] | None = None) -> int:
 
         deployed = deployed_version(args.state_dir)
         if deployed == latest:
+            record_pending(args.state_dir, None)
             report(f"{latest} is already deployed, nothing to do")
             return 0
         if deployed is not None and latest < deployed:
+            record_pending(args.state_dir, None)
             print(
                 f"deploy-agent: the latest release {latest} is older than "
                 f"the deployed {deployed}, nothing to do",
@@ -67,6 +75,17 @@ def main(argv: list[str] | None = None) -> int:
 
         if not is_on_main(args.repo_dir, latest):
             return fail(f"release {latest} is not deployed: its commit is not on origin/main")
+
+        # A higher major needs manual steps first; the owner then raises the limit (ADR-0008).
+        if latest.major > config.max_major:
+            record_pending(args.state_dir, latest)
+            print(
+                f"deploy-agent: release {latest} is held: its major version is above "
+                f"DEPLOY_MAX_MAJOR={config.max_major}, recorded as pending",
+                file=sys.stderr,
+            )
+            return 0
+        record_pending(args.state_dir, None)
     except ReleaseError as error:
         return fail(str(error))
 

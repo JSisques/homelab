@@ -21,6 +21,10 @@ TAG_PATTERN = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 # Written by the agent after a deploy; absent until the first one.
 DEPLOYED_VERSION_FILE = "deployed-version"
 
+# Written while the latest release is held above DEPLOY_MAX_MAJOR (ADR-0008);
+# removed once it is not.
+PENDING_VERSION_FILE = "pending-version"
+
 
 class ReleaseError(Exception):
     """The latest release, the deployed version, or the repository cannot be read."""
@@ -93,6 +97,19 @@ def deployed_version(state_dir: Path) -> Version | None:
     if version is None:
         raise ReleaseError(f"{path} does not hold a vMAJOR.MINOR.PATCH version: {text!r}")
     return version
+
+
+def record_pending(state_dir: Path, version: Version | None) -> None:
+    """Record the held release, or remove the record when version is None."""
+    path = state_dir / PENDING_VERSION_FILE
+    try:
+        if version is None:
+            path.unlink(missing_ok=True)
+        else:
+            state_dir.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"{version}\n", encoding="utf-8")
+    except OSError as error:
+        raise ReleaseError(f"cannot record {path}: {error.strerror}") from error
 
 
 def is_on_main(repo_dir: Path, version: Version) -> bool:
