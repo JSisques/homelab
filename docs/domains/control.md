@@ -143,7 +143,17 @@ The lock holds the tag being deployed. It is created before the checkout and rem
 ssh root@192.168.0.200 'pct exec 201 -- test -e /run/deploy-agent/deploy.lock' && echo "a deploy is running"
 ```
 
-`/run` is emptied at every boot, so a deploy cut off by a reboot or a power loss leaves no lock. A deploy stopped with `SIGTERM`, as `systemctl stop` does, removes it as it exits. A deploy killed with `SIGKILL` (`kill -9`, the out-of-memory killer) without a reboot leaves it: every later run reports it and exits `1`. Check that no `deploy-agent`, `tofu` or `ansible-playbook` process runs in the LXC, then remove it:
+The lock never outlives the deploy that created it, except in one case:
+
+| How the deploy ends | The lock |
+|---------------------|----------|
+| It succeeds, a step fails, or the plan is refused | Removed by the agent |
+| `SIGTERM`, as `systemctl stop` or a systemd timeout sends | Removed by the agent as it exits |
+| A reboot or a power loss | Gone: `/run` is emptied at every boot |
+| `SIGKILL` (`kill -9`, the out-of-memory killer) while run by systemd | Removed by systemd with the unit's runtime directory: the unit sets `RuntimeDirectory=deploy-agent` without `RuntimeDirectoryPreserve=` ([#30](https://github.com/JSisques/homelab/issues/30), [ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
+| `SIGKILL` while run by hand, outside systemd, with no reboot | **Left in place** |
+
+In that last case every later run reports the lock and exits `1`. Check that no deploy is running, then remove it: every later run reports it and exits `1`. Check that no `deploy-agent`, `tofu` or `ansible-playbook` process runs in the LXC, then remove it:
 
 ```bash
 ssh root@192.168.0.200 'pct exec 201 -- pgrep -af "deploy_agent|deploy-agent|tofu|ansible"; pct exec 201 -- rm /run/deploy-agent/deploy.lock'

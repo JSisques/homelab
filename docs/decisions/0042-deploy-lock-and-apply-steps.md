@@ -1,6 +1,6 @@
 # ADR-0042: The agent applies a release behind a lock file, with fixed steps and playbooks
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-29
 - **Extends:** [ADR-0016](0016-host-reboot-maintenance-window.md), which needs to know whether a deploy is running, and [ADR-0024](0024-plan-guard-before-apply.md), which orders the plan guard without naming the commands or playbooks
 
@@ -9,6 +9,7 @@
 | Topic | Decision |
 |-------|----------|
 | Deploy lock | The file **`/run/deploy-agent/deploy.lock`** in the `control` LXC, holding the tag being deployed. The agent creates it exclusively before the checkout and removes it when the deploy ends, whether it succeeded or failed. Set by `--lock-file` |
+| Lock directory under systemd | The unit that runs the agent ([#30](https://github.com/JSisques/homelab/issues/30)) sets `RuntimeDirectory=deploy-agent` and leaves `RuntimeDirectoryPreserve=` at its default, `no`. systemd then removes `/run/deploy-agent`, and the lock with it, whenever the unit stops, even after `SIGKILL` |
 | Lock already present | The agent does not deploy, reports it on stderr, exits `1`, and leaves the file in place |
 | Steps, in the clone | `git checkout --detach refs/tags/<tag>`, `tofu init -input=false -lockfile=readonly`, `tofu plan -input=false -out=<state dir>/release.tfplan`, `tofu show -json` of that plan, `tofu apply -input=false` of that plan, `ansible-galaxy collection install -r platform/requirements.yaml`, then each playbook. The saved plan is removed once applied or refused |
 | Destroy or replace | Any resource change whose actions include `delete`. The plan is not applied, and the tag is appended to `failed-versions` ([ADR-0041](0041-failed-versions-record.md)) |
@@ -36,7 +37,8 @@ The host reboot window must not reboot during a deploy ([ADR-0016](0016-host-reb
 
 ## Consequences
 
-- A deploy stopped with `SIGTERM`, as `systemctl stop` or a systemd timeout does, removes the lock as it exits. One killed with `SIGKILL`, `kill -9` or the out-of-memory killer, without a reboot, leaves the lock in place. Every later run reports it and exits `1` until the owner checks the clone and removes the file: `rm /run/deploy-agent/deploy.lock`.
-- The agent must be allowed to write in `/run/deploy-agent`; the systemd unit that runs it ([#30](https://github.com/JSisques/homelab/issues/30)) provides it with `RuntimeDirectory=deploy-agent`.
+- A deploy stopped with `SIGTERM`, as `systemctl stop` or a systemd timeout does, removes the lock as it exits.
+- Under systemd, a deploy killed with `SIGKILL`, by `kill -9` or the out-of-memory killer, leaves no lock either: the unit stops, and systemd removes its runtime directory ([`systemd.exec`](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html), `RuntimeDirectory=`). A `RuntimeDirectoryPreserve=yes` or `restart` would keep the lock and break this.
+- Only a run started by hand, outside systemd, and killed with `SIGKILL` without a reboot leaves the lock in place. Every later run reports it and exits `1` until the owner checks that nothing runs and removes the file: `rm /run/deploy-agent/deploy.lock`.
 - A release whose apply fails deterministically is tried on every run until a fix is released, and each run fails visibly.
 - An intended destroy or replace is applied by the owner by hand, as ADR-0024 already says; the agent then sees a plan without destruction.
