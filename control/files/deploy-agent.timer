@@ -1,0 +1,14 @@
+# Starts the deploy agent every 5 minutes (ADR-0021). Installed by
+# control/agent.yaml (ADR-0045); see docs/domains/control.md.
+[Unit]
+Description=Run the homelab deploy agent every 5 minutes
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/control.md
+
+[Timer]
+# At :00, :05, :10... A start while the previous run is still active is
+# merged into that run, so a long deploy only skips the runs it overlaps.
+OnCalendar=*:0/5
+Unit=deploy-agent.service
+
+[Install]
+WantedBy=timers.target
