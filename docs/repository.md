@@ -44,11 +44,11 @@ git config branch.main.merge refs/heads/main
 
 ### Branch protection
 
-Applied to `main` on 2026-11-29, after the first CI run on `main` (`a2fefd8`), and verified through the GitHub API. Extended the same day with `OpenTofu`, after its first run on `main` (`eeefa40`), and with `shellcheck` and `ansible-lint`, after the first run of both on `main` (`1d7ccc1`).
+Applied to `main` on 2026-11-29, after the first CI run on `main` (`a2fefd8`), and verified through the GitHub API. Extended the same day with `OpenTofu`, after its first run on `main` (`eeefa40`), and with `shellcheck` and `ansible-lint`, after the first run of both on `main` (`1d7ccc1`), and with `Python`, after its first run on `main` (`9bcf5a5`).
 
 | Setting | Value |
 |---------|-------|
-| Required checks | `PR title`, `gitleaks`, `actionlint`, `No pull_request_target`, `Docs links`, `OpenTofu`, `shellcheck`, `ansible-lint`, all from the GitHub Actions app (`app_id` 15368) |
+| Required checks | `PR title`, `gitleaks`, `actionlint`, `No pull_request_target`, `Docs links`, `OpenTofu`, `shellcheck`, `ansible-lint`, `Python`, all from the GitHub Actions app (`app_id` 15368) |
 | Branch up to date before merging (`strict`) | `true` |
 | Pull request before merging | Required, 0 approvals |
 | Admin enforcement (`enforce_admins`) | `true`, no bypass |
@@ -79,7 +79,8 @@ cat > protection.json <<'EOF'
       { "context": "Docs links", "app_id": 15368 },
       { "context": "OpenTofu", "app_id": 15368 },
       { "context": "shellcheck", "app_id": 15368 },
-      { "context": "ansible-lint", "app_id": 15368 }
+      { "context": "ansible-lint", "app_id": 15368 },
+      { "context": "Python", "app_id": 15368 }
     ]
   },
   "enforce_admins": true,
