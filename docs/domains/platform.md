@@ -425,6 +425,8 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 |------|----------|
 | [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml` |
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
+| [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Alloy when its configuration or flags change |
+| [`platform/roles/base/files/config.alloy`](../../platform/roles/base/files/config.alloy) | The Alloy configuration, the same on every LXC |
 | [`platform/requirements.yaml`](../../platform/requirements.yaml) | The `community.proxmox` collection, pinned; Renovate proposes its updates |
 
 Ansible reaches each container through the host ([ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md)): it logs in to `192.168.0.200` as `root` with `PROXMOX_ROOT_PASSWORD`, and runs every task inside the container with `pct exec`, using the container's `vmid` from `lxc.yaml`. No LXC needs SSH or a key.
@@ -435,10 +437,31 @@ Ansible reaches each container through the host ([ADR-0038](../decisions/0038-an
 | Debian 13 only | The run stops before any change on any other distribution or release |
 | Time zone | `Europe/Madrid`, the same as the host |
 | Docker repository | `https://download.docker.com/linux/debian`, `trixie`, `stable`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`. If Docker replaces the key, the run fails until the checksum in the role is updated |
-| Package updates | `apt dist-upgrade`, keeping the current configuration files, Docker included. The container never reboots here |
+| Grafana repository | `https://apt.grafana.com`, `stable`, `main`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `B53A E77B ADB6 30A6 8304 6005 963F A277 1045 8545`, expiring 2027-08-22. If Grafana replaces the key, the run fails until the checksum in the role is updated |
+| Package updates | `apt dist-upgrade`, keeping the current configuration files, Docker and Alloy included. The container never reboots here |
 | Docker | `docker-ce`, `docker-ce-cli`, `containerd.io` and `docker-compose-plugin`, started now and at every boot |
+| Grafana Alloy | The `alloy` package, started now and at every boot. See [Grafana Alloy](#grafana-alloy). The run fails unless the endpoint serves system metrics |
 
 Docker Compose files set CPU and memory limits per container ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) under `deploy.resources.limits`; Docker applies them inside the LXC, as the check below shows.
+
+### Grafana Alloy
+
+Every LXC exposes its system metrics, and the metrics other components write, through Alloy ([ADR-0005](../decisions/0005-deploy-observability.md)). Prometheus arrives with the `monitoring` release and scrapes them; until then they are exposed but not collected.
+
+| Setting | Value |
+|---------|-------|
+| Endpoint | `http://192.168.0.2NN:12345/api/v0/component/prometheus.exporter.unix.system/metrics`, on every address of the LXC, so Prometheus can reach it from the `monitoring` LXC. Port `12345` also serves, with no authentication, the Alloy debugging interface at `/`, which shows the configuration of every component, and Go profiling at `/debug/pprof`. It is reachable only from the LAN and the VPN ([ADR-0010](../decisions/0010-vpn-only-access.md)), and no secret goes in this configuration |
+| System metrics | `prometheus.exporter.unix`, with its default collectors: CPU, memory, disks, filesystems, network. Inside an unprivileged LXC they describe the container. At every start the log shows one `Failed to open directory, disabling udev device properties` error, since a container has no `/run/udev`; disk metrics are still served |
+| Textfile directory | `/var/lib/alloy/textfile`. Every `*.prom` file in it, in the [Prometheus text format](https://prometheus.io/docs/instrumenting/exposition_formats/), is served on the endpoint at each scrape. Only `root` can write there, since `/var/lib/alloy` is closed to every user but `alloy` |
+| Turned off | The support bundle at `/-/support`, which would hand out the logs (`403`), and the anonymous usage report Alloy sends to Grafana |
+| Flags | `CUSTOM_ARGS` in `/etc/default/alloy`. The rest of that file stays as the package ships it |
+
+A component writes its metrics to a temporary file in the directory and renames it to `<name>.prom`, so Alloy never reads half a file:
+
+```bash
+printf 'deploy_last_success_timestamp_seconds %s\n' "$(date +%s)" > /var/lib/alloy/textfile/.deploy.prom.tmp
+mv /var/lib/alloy/textfile/.deploy.prom.tmp /var/lib/alloy/textfile/deploy.prom
+```
 
 ### Configure every LXC
 
@@ -477,4 +500,15 @@ docker compose run --rm limits   # 50000 100000, then 67108864: half a CPU and 6
 docker compose down
 cd / && rm -r /tmp/limits
 exit
+```
+
+Check that Alloy serves system metrics, and a file dropped in the textfile directory. On the host, as `root`:
+
+```bash
+url=http://192.168.0.2NN:12345/api/v0/component/prometheus.exporter.unix.system/metrics
+curl -fs "$url" | grep '^node_load1'   # node_load1 and a value
+
+pct exec 2NN -- sh -c 'echo "homelab_check 1" > /var/lib/alloy/textfile/check.prom'
+curl -fs "$url" | grep '^homelab_check'   # homelab_check 1
+pct exec 2NN -- rm /var/lib/alloy/textfile/check.prom
 ```
