@@ -152,6 +152,58 @@ If the host is reinstalled, its host key changes and the run fails with `REMOTE 
 docker volume rm homelab-ssh
 ```
 
+## Proxmox host network bridge
+
+The bridge `vmbr0` is defined in [`platform/host/templates/interfaces.j2`](../../platform/host/templates/interfaces.j2) and written to `/etc/network/interfaces` by [`platform/host/network.yaml`](../../platform/host/network.yaml).
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Bridge | `vmbr0`, `192.168.0.200/24`, gateway `192.168.0.1`, STP off, forward delay `0`, the same values the installer writes | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
+| Bridge port | The network card whose MAC address is `PROXMOX_NIC_MAC`, the key the ISO already uses. The run stops before any change unless exactly one physical card has it | |
+| Who applies it | The owner, by hand, with console access. Changing the bridge cuts the network of the host and of every LXC, the deploy agent included, so `network.yaml` is not part of `host.yaml` | [ADR-0015](../decisions/0015-automated-proxmox-host.md) |
+
+The file is owned by the repository: a bridge change made in the web interface (**System > Network**) is overwritten by the next run. The web interface keeps unapplied changes in `/etc/network/interfaces.new` and applies them at the next boot, so the run stops before any change while that file exists. A change to `interfaces.j2` is a breaking change, `feat!:` ([ADR-0008](../decisions/0008-release-versioning.md)).
+
+### Apply a bridge change
+
+Run it after [Configure the host](#configure-the-host) the first time, and again after every change to `interfaces.j2`. The first run only rewrites the installer's file with the same settings.
+
+1. Stand at the server with a screen and keyboard, logged in as `root` on its console, before touching the network.
+
+2. On the laptop, show the change without applying it. The diff must contain only the intended change:
+
+   ```bash
+   docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core sshpass; set -a; . ./.env; set +a; ansible-playbook -i platform/host/inventory.yaml platform/host/network.yaml --check --diff'
+   ```
+
+   ```powershell
+   docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core sshpass; set -a; . ./.env; set +a; ansible-playbook -i platform/host/inventory.yaml platform/host/network.yaml --check --diff'
+   ```
+
+3. Apply it: the same command without `--check --diff`. The file is parsed with `ifquery` before it replaces the old one, which catches a broken file but not a wrong value such as an invalid address; the diff in step 2 is the check for those. The old file is kept as `/etc/network/interfaces.<pid>.<date>@<time>~`, and `ifreload --all` applies the new one.
+
+4. Check the host from the laptop, and from the console if the laptop cannot reach it:
+
+   ```bash
+   ssh root@192.168.0.200 'ip -br addr show vmbr0; ip route show default'   # vmbr0 UP with 192.168.0.200/24; default via 192.168.0.1 dev vmbr0
+   ```
+
+   ```bash
+   ping -c 3 192.168.0.1   # on the console
+   ```
+
+5. Run step 3 again: it shows `changed=0`.
+
+If the host is not reachable after step 3, restore the previous file from the console and apply it:
+
+```bash
+ls -t /etc/network/interfaces.*~ | head -n 1                                 # the newest backup
+cp "$(ls -t /etc/network/interfaces.*~ | head -n 1)" /etc/network/interfaces
+ifreload --all
+```
+
+Then revert the change in the repository, so the next run does not write it again.
+
 ## OpenTofu foundation
 
 One root module and one state for the whole homelab ([ADR-0026](../decisions/0026-single-opentofu-state.md)), at the repository root ([ADR-0036](../decisions/0036-opentofu-root-module-at-repository-root.md)).

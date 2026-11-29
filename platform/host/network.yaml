@@ -1,0 +1,77 @@
+# The host network bridge vmbr0 (ADR-0015). Changing it cuts the network of
+# everything on the host, the deploy agent included, so this playbook is not
+# part of host.yaml: the owner runs it by hand, with console access, as
+# docs/domains/platform.md describes. A second run reports no changes.
+- name: Configure the Proxmox host network bridge
+  hosts: pve
+  gather_facts: false
+  vars:
+    nic_mac: "{{ lookup('ansible.builtin.env', 'PROXMOX_NIC_MAC') | lower }}"
+  tasks:
+    - name: Check the network card MAC address is in the .env
+      ansible.builtin.assert:
+        that:
+          - nic_mac is match('^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
+        fail_msg: PROXMOX_NIC_MAC must be set in the .env, as aa:bb:cc:dd:ee:ff
+        quiet: true
+
+    # Read-only, so it also runs with --check.
+    - name: Read the network links
+      ansible.builtin.command: ip -json -details link show
+      register: links
+      changed_when: false
+      check_mode: false
+
+    # The physical card has the MAC address and no link kind; vmbr0 can share
+    # the MAC address, but its kind is "bridge".
+    - name: Find the network card by its MAC address
+      ansible.builtin.set_fact:
+        bridge_ports: >-
+          {{ links.stdout | from_json
+             | selectattr('address', 'defined')
+             | selectattr('address', 'eq', nic_mac)
+             | rejectattr('linkinfo.info_kind', 'defined')
+             | map(attribute='ifname') | list }}
+
+    - name: Check exactly one network card has the MAC address
+      ansible.builtin.assert:
+        that:
+          - bridge_ports | length == 1
+        fail_msg: "No single network card has the MAC address {{ nic_mac }}: {{ bridge_ports }}"
+        quiet: true
+
+    # The web interface keeps unapplied changes in interfaces.new and moves it
+    # over interfaces at the next boot, which would undo this run.
+    - name: Check for pending changes from the web interface
+      ansible.builtin.stat:
+        path: /etc/network/interfaces.new
+      register: pending
+
+    - name: Check there are no pending changes from the web interface
+      ansible.builtin.assert:
+        that:
+          - not pending.stat.exists
+        fail_msg: >-
+          /etc/network/interfaces.new holds unapplied changes from the web
+          interface. Revert them in System > Network, or delete the file
+        quiet: true
+
+    # ifquery rejects a file it cannot parse. `ifup --syntax-check` is not
+    # used: Proxmox's ifupdown2 rejects `bridge-fd 0`, which its own installer
+    # writes. The previous file is kept as /etc/network/interfaces.<pid>.<date>@<time>~,
+    # to restore it from the console if the new one cuts the network.
+    - name: Write the network configuration
+      ansible.builtin.template:
+        src: templates/interfaces.j2
+        dest: /etc/network/interfaces
+        mode: "0644"
+        backup: true
+        validate: ifquery --all --interfaces %s
+      vars:
+        bridge_port: "{{ bridge_ports | first }}"
+      notify: Apply the network configuration
+
+  handlers:
+    - name: Apply the network configuration
+      ansible.builtin.command: ifreload --all
+      changed_when: true

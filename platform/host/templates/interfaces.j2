@@ -1,0 +1,17 @@
+# Written by platform/host/network.yaml in the homelab repository. A change
+# made here or in the Proxmox web interface is overwritten by the next run.
+auto lo
+iface lo inet loopback
+
+iface {{ bridge_port }} inet manual
+
+# The host address (ADR-0022). LXC containers attach to this bridge.
+auto vmbr0
+iface vmbr0 inet static
+	address 192.168.0.200/24
+	gateway 192.168.0.1
+	bridge-ports {{ bridge_port }}
+	bridge-stp off
+	bridge-fd 0
+
+source /etc/network/interfaces.d/*
