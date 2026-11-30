@@ -1,6 +1,7 @@
 """Apply a release: check out its tag, then run OpenTofu and Ansible behind the plan guard.
 
-The order and the guard follow ADR-0024; the lock and the playbooks follow ADR-0042.
+The order and the guard follow ADR-0024; the lock and the playbooks follow ADR-0042 and
+ADR-0048.
 """
 
 import json
@@ -25,6 +26,8 @@ COLLECTIONS = "platform/requirements.yaml"
 HOST_INVENTORY = "platform/host/inventory.yaml"
 HOST_PLAYBOOK = "platform/host/host.yaml"
 BASE_PLAYBOOK = "platform/base.yaml"
+# The Compose project of every LXC that has one (ADR-0048).
+SERVICES_PLAYBOOK = "platform/services.yaml"
 # Every domain inventory; platform/lxc/tests holds fixtures one level deeper.
 LXC_INVENTORIES = "*/lxc.yaml"
 
@@ -146,6 +149,7 @@ def _configure(repo_dir: Path, env: dict[str, str], lxc_inventories: list[str]) 
     for playbook, inventories in (
         (HOST_PLAYBOOK, [HOST_INVENTORY]),
         (BASE_PLAYBOOK, lxc_inventories),
+        (SERVICES_PLAYBOOK, lxc_inventories),
     ):
         command = [
             *ANSIBLE_PLAYBOOK,

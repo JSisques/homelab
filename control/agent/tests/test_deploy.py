@@ -17,6 +17,8 @@ PLAYBOOK_STEPS = [
     "ansible-playbook",
     "ansible-playbook --check",
     "ansible-playbook",
+    "ansible-playbook --check",
+    "ansible-playbook services",
 ]
 TOFU_STEPS = ["tofu init", "tofu plan", "tofu show", "tofu apply"]
 # platform/health.yaml: the snapshot before the deploy, then one round per poll.
@@ -65,6 +67,11 @@ def test_release_is_applied_in_order_with_its_saved_plan(github, run, tools, rep
         ["-i", "platform/host/inventory.yaml", "platform/host/host.yaml"],
         ["-i", "control/lxc.yaml", "-i", "web/lxc.yaml", "platform/base.yaml", "--check", "--diff"],
         ["-i", "control/lxc.yaml", "-i", "web/lxc.yaml", "platform/base.yaml"],
+        [
+            *("-i", "control/lxc.yaml", "-i", "web/lxc.yaml"),
+            *("platform/services.yaml", "--check", "--diff"),
+        ],
+        ["-i", "control/lxc.yaml", "-i", "web/lxc.yaml", "platform/services.yaml"],
     ]
     # Every tool runs in the clone, with the settings of the .env.
     for call in tools.calls():
@@ -117,6 +124,11 @@ def test_failing_tofu_apply_stops_before_ansible_and_reports(github, run, tools,
             "ansible-playbook platform/host/host.yaml failed with exit status 3",
             TOFU_STEPS + PLAYBOOK_STEPS[:3],
         ),
+        (
+            "ansible-playbook services",
+            "ansible-playbook platform/services.yaml failed with exit status 3",
+            TOFU_STEPS + PLAYBOOK_STEPS,
+        ),
     ],
 )
 def test_lock_is_released_after_a_failure(github, run, tools, tmp_path, failing, message, ran):
@@ -131,6 +143,8 @@ def test_lock_is_released_after_a_failure(github, run, tools, tmp_path, failing,
     assert all(call["locked"] for call in tools.calls())
     assert not tools.lock_file.exists()
     assert (tmp_path / "state" / "deployed-version").read_text(encoding="utf-8") == "v0.1.0\n"
+    # Retried on the next run (ADR-0042).
+    assert failed_versions(tmp_path) == ""
 
 
 def test_missing_tool_is_reported_and_releases_the_lock(github, run, tools, monkeypatch, tmp_path):
@@ -296,7 +310,7 @@ def test_failed_ansible_check_does_not_block_the_real_run(github, run, tools):
     assert err == "".join(
         f"deploy-agent: ansible-playbook --check --diff {playbook} exited with status 2; "
         "it does not block, running it for real\n"
-        for playbook in ("platform/host/host.yaml", "platform/base.yaml")
+        for playbook in ("platform/host/host.yaml", "platform/base.yaml", "platform/services.yaml")
     )
     assert tools.steps() == DEPLOY_STEPS
 
