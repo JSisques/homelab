@@ -1,6 +1,6 @@
 # ADR-0031: Hermes shares Engram memory only for the projects it works on
 
-- **Status:** Accepted. Amended by [ADR-0057](0057-engram-cloud-lxc-tls-and-backup.md): where Engram Cloud runs and how it serves TLS
+- **Status:** Accepted. Amended by [ADR-0057](0057-engram-cloud-lxc-tls-and-backup.md): where Engram Cloud runs and how it serves TLS. Amended by [ADR-0058](0058-smith-agent-daemon-and-work-container.md): the agent and its `topic_key` prefix are renamed `smith`
 - **Date:** 2026-11-28
 
 ## Decision

@@ -33,12 +33,12 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0027](0027-release-please-token.md) | release-please uses a fine-grained token, and only `main` can be deployed | Accepted |
 | [0028](0028-bpg-provider-and-debian-13.md) | `bpg/proxmox` provider pinned to an exact version, and Debian 13 in every LXC | Accepted |
 | [0029](0029-renovate-app-and-commit-types.md) | Renovate runs as the hosted app, and its commit type follows what reaches the server | Accepted |
-| [0030](0030-hermes-issue-to-pull-request-agent.md) | Hermes turns labelled issues into pull requests, and only the owner merges | Accepted |
-| [0031](0031-hermes-engram-memory-scope.md) | Hermes shares Engram memory only for the projects it works on | Amended by ADR-0057 |
-| [0032](0032-hermes-network-egress.md) | Hermes cannot reach the LAN, and reaches the internet only through an allowlist proxy | Accepted |
-| [0033](0033-hermes-models-and-budget.md) | Hermes runs on fixed-cost subscriptions, with Opus only for orchestration and verification | Accepted |
+| [0030](0030-hermes-issue-to-pull-request-agent.md) | Hermes turns labelled issues into pull requests, and only the owner merges | Amended by ADR-0058 |
+| [0031](0031-hermes-engram-memory-scope.md) | Hermes shares Engram memory only for the projects it works on | Amended by ADR-0057 and ADR-0058 |
+| [0032](0032-hermes-network-egress.md) | Hermes cannot reach the LAN, and reaches the internet only through an allowlist proxy | Amended by ADR-0058 |
+| [0033](0033-hermes-models-and-budget.md) | Hermes runs on fixed-cost subscriptions, with Opus only for orchestration and verification | Amended by ADR-0058 |
 | [0034](0034-per-lxc-secrets.md) | Each LXC receives only the secrets it declares | Accepted |
-| [0035](0035-hermes-credentials.md) | Hermes credentials are generated once from the owner's PC and stored in the `.env` | Accepted |
+| [0035](0035-hermes-credentials.md) | Hermes credentials are generated once from the owner's PC and stored in the `.env` | Amended by ADR-0058 |
 | [0036](0036-opentofu-root-module-at-repository-root.md) | The OpenTofu root module lives at the repository root | Accepted |
 | [0037](0037-tailscale-second-access-path.md) | Tailscale is a second access path alongside WireGuard | Accepted (placement proposed) |
 | [0038](0038-ansible-reaches-lxc-through-the-host.md) | Ansible reaches every LXC through the Proxmox host, with `pct exec` | Accepted |
@@ -62,6 +62,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0055](0055-agent-applies-a-release-with-its-own-code.md) | The agent applies a release with the code of that release | Accepted |
 | [0056](0056-internal-domain-and-tls.md) | Services are named under `homelab.jsisques.net`, resolved only by AdGuard, with Let's Encrypt certificates from the DNS-01 challenge | Accepted |
 | [0057](0057-engram-cloud-lxc-tls-and-backup.md) | Engram Cloud runs alone in its LXC behind a Traefik of its own, and its database is dumped daily to S3 | Accepted |
+| [0058](0058-smith-agent-daemon-and-work-container.md) | The issue-to-pull-request agent is smith, written in this repository, with a daemon and a disposable work container | Accepted |
 
 ## Statuses
 

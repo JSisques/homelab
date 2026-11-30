@@ -1,6 +1,6 @@
 # ADR-0032: Hermes cannot reach the LAN, and reaches the internet only through an allowlist proxy
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0058](0058-smith-agent-daemon-and-work-container.md): the agent, its GitHub Apps, its bot and its LXC are renamed `smith`
 - **Date:** 2026-11-28
 
 ## Decision
