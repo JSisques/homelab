@@ -316,9 +316,15 @@ Every command on the laptop is given for bash, then for PowerShell.
 
 Sign in to the AWS CLI first, with an identity that can create buckets and IAM users, never with the `homelab-opentofu` access key. `aws login` opens the browser and uses the AWS console sign-in; `aws sts get-caller-identity` shows who you are signed in as.
 
+`eu-south-2` is an opt-in Region, disabled on a new AWS account. While it is disabled, `create-bucket` fails with `InvalidToken: The provided token is malformed or otherwise invalid`. Check its status first, and enable it only when it reports `DISABLED`; enabling takes a few minutes.
+
 ```bash
 BUCKET=jsisques-homelab-tofu-state
 REGION=eu-south-2
+
+aws account get-region-opt-status --region-name "$REGION"
+aws account enable-region --region-name "$REGION"          # only if it was DISABLED
+aws account get-region-opt-status --region-name "$REGION"  # repeat until "ENABLED"
 
 aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \
   --create-bucket-configuration LocationConstraint="$REGION"
@@ -337,6 +343,10 @@ aws iam create-access-key --user-name homelab-opentofu  # copy both values to th
 ```powershell
 $BUCKET = "jsisques-homelab-tofu-state"
 $REGION = "eu-south-2"
+
+aws account get-region-opt-status --region-name $REGION
+aws account enable-region --region-name $REGION          # only if it was DISABLED
+aws account get-region-opt-status --region-name $REGION  # repeat until "ENABLED"
 
 aws s3api create-bucket --bucket $BUCKET --region $REGION `
   --create-bucket-configuration LocationConstraint=$REGION
