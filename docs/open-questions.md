@@ -2,7 +2,7 @@
 
 Undecided topics, ordered by the release that needs them. When one is resolved, remove it from here and link the ADR that answers it.
 
-**Needed by** refers to the rollout order in [ADR-0012](decisions/0012-rollout-order.md): release 1 is `control` + `platform`, release 2 is `monitoring`.
+**Needed by** refers to the rollout order in [ADR-0012](decisions/0012-rollout-order.md): release 1 is `control` + `platform`, release 2 is `monitoring`, release 3 is `ai` with the pieces of `network` it needs ([ADR-0059](decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)).
 
 ## Pending confirmation of a recommendation
 
@@ -22,4 +22,4 @@ None left. The six questions found while planning release 1 were answered by [AD
 |-------|---------------------|-----------|
 | Service data backups | Code, secrets, state, and the Engram database ([ADR-0057](decisions/0057-engram-cloud-lxc-tls-and-backup.md)) are covered, but not the data other services generate from now on (n8n workflows, Jellyfin metadata). What is backed up, where, and the role of PBS | First domain with persistent data |
 | DNS during host reboots | Both AdGuard replicas live on the same host, so the LAN has no DNS while it reboots ([ADR-0016](decisions/0016-host-reboot-maintenance-window.md)) | `network` |
-| Order of the remaining domains | After `control`, `platform`, and `monitoring` ([ADR-0012](decisions/0012-rollout-order.md)) | Release 3 |
+| Order of the remaining domains | After release 3, which ships `ai` with AdGuard and the egress proxy of `network` ([ADR-0059](decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). Still open: when the rest of `network` (Traefik, homepage, WireGuard, Tailscale) and the other domains go in | Release 4 |
