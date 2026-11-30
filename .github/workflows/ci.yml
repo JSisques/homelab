@@ -380,6 +380,34 @@ jobs:
             status=1
           fi
           exit "$status"
+      # The replica answers alone while the primary is stopped, and a rewrite
+      # added in the primary's web interface is gone after it restarts, since
+      # its configuration comes from Git on every start (ADR-0060).
+      - name: Check failover and that Git wins on restart
+        run: |
+          status=0
+          name=engram.homelab.jsisques.net
+          primary() {
+            docker compose --project-directory "$RUNNER_TEMP/adguard-home-1" -p adguard-home-1 \
+              -f "$RUNNER_TEMP/adguard-home-1/compose.yaml" -f "$RUNNER_TEMP/adguard-home-1/compose.ci.yaml" "$@"
+          }
+          primary stop adguard-home
+          answer=$(dig @127.0.0.1 -p 5302 +short "$name")
+          if [ "$answer" != "$ENGRAM_IP" ]; then
+            echo "::error file=network/adguard-home-2/compose.yaml.j2::adguard-home-2 resolves $name to '$answer' while adguard-home-1 is stopped"
+            status=1
+          fi
+          primary up -d --wait --wait-timeout 120 adguard-home
+          curl -fsS -o /dev/null -u "admin:$ADGUARD_PASSWORD" -H 'Content-Type: application/json' \
+            -d '{"domain":"check.homelab.jsisques.net","answer":"192.168.0.250","enabled":true}' http://127.0.0.1:8081/control/rewrite/add
+          primary restart adguard-home
+          primary up -d --wait --wait-timeout 120 adguard-home
+          answer=$(dig @127.0.0.1 -p 5301 +short check.homelab.jsisques.net)
+          if [ "$answer" = 192.168.0.250 ]; then
+            echo "::error file=network/adguard-home-1/compose.yaml::a rewrite added in the web interface survived a restart of adguard-home-1"
+            status=1
+          fi
+          exit "$status"
 
   compose-restart:
     name: Compose restart policy
