@@ -1,0 +1,136 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/deploy.yaml, run by the
+# Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+#
+# time() starts at 0 in every test, so a timestamp of 0 means "the last
+# success ended when the test began".
+rule_files:
+  - ../monitoring/prometheus/rules/deploy.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # DeployFailed: a run that exits 1 fires at once, and resolves with the
+  # next run that exits 0.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_last_exit_code{job="alloy", instance="control"}'
+        values: "0x4 1x4 0x4"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: DeployFailed
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: DeployFailed
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+            exp_annotations:
+              summary: The last run of the deploy agent on control exited 1
+      - eval_time: 10m
+        alertname: DeployFailed
+        exp_alerts: []
+
+  # DeployAgentStale: a last success that keeps aging fires once it is 70
+  # minutes old and has been for 5 more. A healthy agent refreshes it every
+  # 5 minutes and never fires.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_last_success_timestamp_seconds{job="alloy", instance="control"}'
+        values: "0x80"
+      - series: 'deploy_last_success_timestamp_seconds{job="alloy", instance="healthy"}'
+        values: "0+60x80"
+    alert_rule_test:
+      - eval_time: 74m
+        alertname: DeployAgentStale
+        exp_alerts: []
+      - eval_time: 76m
+        alertname: DeployAgentStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+            exp_annotations:
+              summary: The deploy agent on control has not finished a successful run for over 70 minutes, or its metric is missing
+
+  # DeployAgentStale: a deploy that takes most of the hour TimeoutStartSec
+  # allows, then succeeds, does not fire.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_last_success_timestamp_seconds{job="alloy", instance="control"}'
+        values: "0x64 3900x20"
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: DeployAgentStale
+        exp_alerts: []
+
+  # DeployAgentStale: the metric is missing, as before the first success or
+  # while the control LXC is not scraped, for 5 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_last_exit_code{job="alloy", instance="control"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: DeployAgentStale
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: DeployAgentStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+            exp_annotations:
+              summary: The deploy agent on control has not finished a successful run for over 70 minutes, or its metric is missing
+
+  # DeployAgentStale: the metric disappears partway, for example when the
+  # agent's Alloy stops: the 5 minutes count from then.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_last_success_timestamp_seconds{job="alloy", instance="control"}'
+        values: "0 60 120 stale"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: DeployAgentStale
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: DeployAgentStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+            exp_annotations:
+              summary: The deploy agent on control has not finished a successful run for over 70 minutes, or its metric is missing
+
+  # DeployVersionHeld: a held release fires after 70 minutes, longer than a
+  # deploy takes, even across one missed scrape.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_pending_version_info{job="alloy", instance="control", version="v1.0.0"}'
+        values: "1x30 stale 1x50"
+    alert_rule_test:
+      - eval_time: 69m
+        alertname: DeployVersionHeld
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: DeployVersionHeld
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+              version: v1.0.0
+            exp_annotations:
+              summary: Release v1.0.0 has been held on control for over 70 minutes; raise DEPLOY_MAX_MAJOR to deploy it
+
+  # DeployVersionHeld: a release held for less than 70 minutes, the time
+  # between raising DEPLOY_MAX_MAJOR and the end of the run that deploys it,
+  # does not fire.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_pending_version_info{job="alloy", instance="control", version="v1.0.0"}'
+        values: "1x60 _x20"
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: DeployVersionHeld
+        exp_alerts: []
