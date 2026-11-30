@@ -616,26 +616,28 @@ pct exec 2NN -- rm /var/lib/alloy/textfile/check.prom
 
 ## Domain services
 
-Every domain deploys its Docker Compose services the same way, with one playbook, [`platform/services.yaml`](../../platform/services.yaml) ([ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md)). The deploy agent runs it after `platform/base.yaml`, with every `<domain>/lxc.yaml` as inventory ([release apply](control.md#release-apply)). It reaches each LXC as the base role does, through the host with `pct exec`. Adding a service is adding files; no Ansible is written.
+Every domain deploys its Docker Compose services the same way, with one playbook, [`platform/services.yaml`](../../platform/services.yaml) ([ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md), [ADR-0050](../decisions/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). The deploy agent runs it after `platform/base.yaml`, with every `<domain>/lxc.yaml` as inventory ([release apply](control.md#release-apply)). It reaches each LXC as the base role does, through the host with `pct exec`. Adding a service is adding files; no Ansible is written.
 
 ```text
 monitoring/
 ├── lxc.yaml                # defines the LXC "monitoring"
 └── monitoring/             # its services: named after the LXC's host in lxc.yaml
     ├── compose.yaml
-    └── prometheus/
+    └── prometheus/         # the files of the service "prometheus" in compose.yaml
         └── prometheus.yaml.j2
 ```
 
 | Rule | Value |
 |------|-------|
 | Folder | `<domain>/<lxc>/`, next to the `lxc.yaml` that defines the LXC, with a `compose.yaml` at its root. An LXC without it runs no services and is skipped |
+| Files of a service | In `<domain>/<lxc>/<service>/`, the folder named after the service in `compose.yaml`. Every folder at the root must match a service: one that matches none fails the run with `no such service: <folder>`, on every run until it is renamed or removed. Files at the root, `compose.yaml` included, belong to no service. The run also fails if the folder has a file named `.deployed` or `.recreate` at its root, which are the playbook's own, or a file and a template that render to the same path, such as `a.txt` and `a.txt.j2` |
 | In the LXC | The folder is copied to `/opt/services/`, keeping its tree. The Compose project is named `services`, so its containers are `services-<service>-1` and its named volumes `services_<volume>` |
 | Templates | A file ending in `.j2` is rendered with the inventory and loses the extension. Every `<domain>/lxc.yaml` is loaded, so a template can list every LXC with `groups['all']` and read their variables with `hostvars`, as below. Every other file is copied as it is |
 | File modes | Kept from the agent's clone: `0644`, or `0755` for a file committed as executable. Directories get `0755`. Everything is owned by `root` |
-| When Compose runs | `docker compose up -d --remove-orphans`, once, only when a file or directory was added or changed. Compose recreates only the containers whose image or `compose.yaml` settings changed; the others keep running. Not in a `--check` run |
+| When Compose runs | `docker compose up -d --remove-orphans` on every run, so a failed one is retried by the next. Compose recreates only the containers whose image or `compose.yaml` settings changed, and starts any that is missing or stopped; the others keep running. The task reports a change only when Compose created, recreated, started or removed something. Not in a `--check` run |
+| A changed service folder | When a file in `<service>/` is added, changed or deleted, `docker compose up -d --force-recreate --no-deps <service>` runs after the project's `up`, so the service reads the new files. Only that service restarts. A service whose folder lost its last file is still recreated while `compose.yaml` defines it; one removed with its folder is not. The services to recreate are kept in `/opt/services/.recreate` until it succeeds, so a failed recreate is retried by the next run |
 | Removed service | Removed from `compose.yaml`, it loses its container through `--remove-orphans`. Its named volumes are kept, and so is its data |
-| Removed file | Stays in `/opt/services/`: the playbook never deletes there, since a service may keep data in its folder. Remove it by hand when it matters |
+| Removed file | Deleted from `/opt/services/`, and so is a directory it leaves empty. Only files the playbook copied are deleted: it lists them in `/opt/services/.deployed`. A file a service writes in its folder is never in that list, and is kept. Only files are deleted, never a directory with its contents: a path in the list that is empty, absolute, or has an empty, `.` or `..` component is skipped, and one that names a directory fails the run with `Is a directory` until it is removed from the list |
 | Secrets | Read by the Compose project with `env_file`, from the secrets file of its LXC ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). Never in `<domain>/<lxc>/` |
 
 A template that lists every LXC, for example the targets Prometheus scrapes:
@@ -646,9 +648,7 @@ A template that lists every LXC, for example the targets Prometheus scrapes:
 {% endfor %}
 ```
 
-A changed file that a container only mounts, such as a configuration file, does not recreate it: Compose compares the `compose.yaml` settings, not the contents of mounted files. The service has to reload its configuration on its own, or the change goes with a change to `compose.yaml`.
-
-If `docker compose up` fails, the release fails its health check, and the next run copies nothing new, so Compose does not run again until a file of that LXC changes. Run it by hand in the LXC once the cause is fixed: `pct exec 2NN -- docker compose --project-directory /opt/services up -d --remove-orphans`.
+Why a service folder is recreated: Compose compares the `compose.yaml` settings, not the contents of the files a container mounts. A file mounted on its own is worse: the playbook replaces a file by writing a new one and renaming it over the old, and the mount keeps the old file, so the container reads the old contents even if the service reloads. Recreating the container mounts the new file ([ADR-0050](../decisions/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). On the first deploy of a service, its container is created, then recreated once, since all its files are new.
 
 ### Deploy the services by hand
 
@@ -662,7 +662,7 @@ The run ends with a `PLAY RECAP` line for every LXC that has services. Running i
 
 ### Check the acceptance criteria
 
-With a test folder `<domain>/<lxc>/` for an existing LXC, `2NN` being its VMID, and not committed. Its `compose.yaml` has two services, `first` and `second`, each with a named volume, and `first` mounts a template that lists every LXC:
+With a test folder `<domain>/<lxc>/` for an existing LXC, `2NN` being its VMID, and not committed. Its `compose.yaml` has two services: `first`, with a named volume, mounts on its own a template that lists every LXC, and `second` mounts its whole folder:
 
 ```yaml
 services:
@@ -671,46 +671,55 @@ services:
     command: sleep infinity
     volumes:
       - first-data:/data
-      - ./conf/lxc.txt:/lxc.txt:ro
+      - ./first/conf.txt:/conf.txt:ro
   second:
     image: busybox:1.37
     command: sleep infinity
     volumes:
-      - second-data:/data
+      - ./second:/second
 volumes:
   first-data:
-  second-data:
 ```
 
 ```jinja
-{# conf/lxc.txt.j2 #}
-{% for lxc in groups['all'] %}
-{{ lxc }} {{ hostvars[lxc].ip }}
-{% endfor %}
+{# first/conf.txt.j2 #}
+v1 {% for lxc in groups['all'] %}{{ lxc }}={{ hostvars[lxc].ip }} {% endfor %}
 ```
 
-1. [Deploy the services by hand](#deploy-the-services-by-hand). On the host, as `root`:
+Plus `second/old.txt`, `second/sub/x.txt` and `notes.txt`, with any contents.
+
+1. [Deploy the services by hand](#deploy-the-services-by-hand), once with `--check` added: it changes nothing. Then without it. On the host, as `root`:
 
    ```bash
    pct exec 2NN -- docker ps --format '{{.ID}} {{.Names}} {{.Status}}'   # services-first-1 and services-second-1, Up
-   pct exec 2NN -- cat /opt/services/conf/lxc.txt                        # one line per LXC of every inventory, with its address
+   pct exec 2NN -- docker exec services-first-1 cat /conf.txt          # v1, and every LXC of every inventory with its address
+   pct exec 2NN -- cat /opt/services/.deployed                         # the five files, without the .j2 extension
    ```
 
 2. Deploy again: `changed=0`, and the same container IDs.
 
-3. Change the `command` of `first` to `sleep 999999` and deploy: only `services-first-1` gets a new ID.
+3. Change `v1` to `v2` in `first/conf.txt.j2` and deploy: only `services-first-1` gets a new ID, and it reads `v2`.
 
-4. Remove `second` and deploy: `services-second-1` is gone, and both volumes are still listed:
+4. Write a file as the service would, then delete `second/old.txt`, `second/sub/` and `notes.txt`, and deploy:
 
    ```bash
-   pct exec 2NN -- docker ps -a --format '{{.Names}}'   # services-first-1 only
-   pct exec 2NN -- docker volume ls -q                  # services_first-data and services_second-data
+   pct exec 2NN -- docker exec services-second-1 sh -c 'echo data > /second/data.txt'   # before deploying
+   pct exec 2NN -- find /opt/services                                                  # after: no old.txt, sub or notes.txt; data.txt kept
    ```
+
+   Only `services-second-1` gets a new ID. Deploying again shows `changed=0`.
+
+5. Remove a container by hand, `pct exec 2NN -- docker rm -f services-first-1`, and deploy with no file changed: the run reports a change and `services-first-1` is up again.
+
+6. Change `v2` to `v3` in `first/conf.txt.j2` and set the image of `first` to a tag that does not exist, such as `busybox:0.0.0`, and deploy: the run fails, and `pct exec 2NN -- cat /opt/services/.recreate` shows `first`. Deploy again with no change: it fails again. Restore the tag and deploy: `services-first-1` gets a new ID and reads `v3`, `/opt/services/.recreate` is gone, and the next deploy shows `changed=0`.
+
+7. Add `ghost/a.txt` and deploy: the run fails with `no such service: ghost`. Deploy again with no change: it fails again. Remove `ghost/` and deploy: it passes, and `/opt/services/ghost` is gone.
+
+8. Remove `second` from `compose.yaml`, and its folder, and deploy: `services-second-1` is gone, `services_first-data` is still listed by `docker volume ls`, and `/opt/services/second/data.txt` is kept.
 
 Remove the test project from the LXC, then the folder from the repository:
 
 ```bash
-pct exec 2NN -- docker compose --project-directory /opt/services down --remove-orphans
-pct exec 2NN -- docker volume rm services_first-data services_second-data
+pct exec 2NN -- docker compose --project-directory /opt/services down --remove-orphans --volumes
 pct exec 2NN -- rm -r /opt/services
 ```

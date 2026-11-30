@@ -1,13 +1,15 @@
-# The Compose project of every LXC that has one (ADR-0048). Run it with every
-# <domain>/lxc.yaml as inventory, after platform/base.yaml; see
+# The Compose project of every LXC that has one (ADR-0048, ADR-0050). Run it
+# with every <domain>/lxc.yaml as inventory, after platform/base.yaml; see
 # docs/domains/platform.md.
 #
 # The services of an LXC live in <domain>/<lxc>/, next to the inventory that
-# defines the LXC and named after its host. The folder is copied to
-# /opt/services/ in the LXC: a file ending in .j2 is rendered with the
-# inventory and loses the extension, every other file is copied as it is.
-# When anything changed, `docker compose up -d --remove-orphans` runs there.
-# An LXC without the folder is skipped. A second run reports no changes.
+# defines the LXC and named after its host, and the files a service reads in
+# <domain>/<lxc>/<service>/. The folder is copied to /opt/services/ in the
+# LXC: a file ending in .j2 is rendered with the inventory and loses the
+# extension, every other file is copied as it is. A file this playbook copied
+# and the repository no longer has is deleted. Then Compose brings the project
+# up, and recreates every service whose folder changed. An LXC without the
+# folder is skipped. A second run reports no changes.
 
 # The repository is read on the machine that runs Ansible. A separate play,
 # so the connection settings below do not apply to localhost.
@@ -42,15 +44,41 @@
     proxmox_vmid: "{{ vmid }}"
     services_src: "{{ inventory_dir }}/{{ inventory_hostname }}"
     services_dest: /opt/services
+    # The files this playbook copied, one path per line, relative to
+    # services_dest. Files a service writes are never in it.
+    services_manifest: "{{ services_dest }}/.deployed"
+    # The services still to recreate, one per line, kept until their
+    # recreate succeeds, so a failed one is retried by the next run.
+    services_pending: "{{ services_dest }}/.recreate"
     # Every file and directory of <domain>/<lxc>/, from the play above.
     services_entries: >-
       {{ (hostvars['localhost'].services_found.results
           | selectattr('item', 'equalto', inventory_hostname)
           | first).files | default([]) }}
+    services_templates: "{{ services_entries | rejectattr('isdir') | selectattr('path', 'match', '.*\\.j2$') }}"
+    services_files: "{{ services_entries | rejectattr('isdir') | rejectattr('path', 'match', '.*\\.j2$') }}"
+    # What the LXC must end up with, relative to services_dest.
+    services_wanted: >-
+      {{ (services_entries | rejectattr('isdir') | map(attribute='path')
+          | map('ansible.builtin.relpath', services_src)
+          | map('regex_replace', '\.j2$', '') | sort | unique) }}
   tasks:
     - name: Skip an LXC without services
       ansible.builtin.meta: end_host
       when: services_entries | length == 0
+
+    # The playbook keeps its own state in .deployed and .recreate, and a
+    # template and a plain file must not write the same path.
+    - name: Check the folder does not clash with the playbook's files
+      ansible.builtin.assert:
+        that:
+          - "'.deployed' not in services_wanted"
+          - "'.recreate' not in services_wanted"
+          - services_entries | rejectattr('isdir') | length == services_wanted | length
+        fail_msg: >-
+          {{ services_src }} has a file named .deployed or .recreate at its root, or a file
+          and a template that render to the same path (ADR-0050)
+        quiet: true
 
     - name: Create /opt/services
       ansible.builtin.file:
@@ -58,7 +86,21 @@
         state: directory
         mode: "0755"
 
-    # Parents before children: find lists a directory before its contents.
+    - name: Read the files deployed by the previous run
+      ansible.builtin.slurp:
+        src: "{{ services_manifest }}"
+      register: services_previous
+      # Missing on the first run: nothing to delete.
+      failed_when: false
+
+    - name: Read the services a previous run failed to recreate
+      ansible.builtin.slurp:
+        src: "{{ services_pending }}"
+      register: services_pending_previous
+      # Missing unless a recreate failed.
+      failed_when: false
+
+    # Parents before children: sorted by path.
     - name: Create the directories
       ansible.builtin.file:
         path: "{{ services_dest }}/{{ item.path | ansible.builtin.relpath(services_src) }}"
@@ -67,7 +109,6 @@
       loop: "{{ services_entries | selectattr('isdir') | sort(attribute='path') }}"
       loop_control:
         label: "{{ item.path | ansible.builtin.relpath(services_src) }}"
-      notify: Start the Compose project
 
     # Templates see every LXC of every inventory: groups['all'] and hostvars.
     - name: Render the templates
@@ -75,29 +116,130 @@
         src: "{{ item.path }}"
         dest: "{{ services_dest }}/{{ item.path | ansible.builtin.relpath(services_src) | regex_replace('\\.j2$', '') }}"
         mode: preserve
-      loop: "{{ services_entries | rejectattr('isdir') | selectattr('path', 'match', '.*\\.j2$') }}"
+      loop: "{{ services_templates }}"
       loop_control:
         label: "{{ item.path | ansible.builtin.relpath(services_src) }}"
-      notify: Start the Compose project
+      register: services_rendered
 
     - name: Copy the other files
       ansible.builtin.copy:
         src: "{{ item.path }}"
         dest: "{{ services_dest }}/{{ item.path | ansible.builtin.relpath(services_src) }}"
         mode: preserve
-      loop: "{{ services_entries | rejectattr('isdir') | rejectattr('path', 'match', '.*\\.j2$') }}"
+      loop: "{{ services_files }}"
       loop_control:
         label: "{{ item.path | ansible.builtin.relpath(services_src) }}"
-      notify: Start the Compose project
+      register: services_copied
 
-  handlers:
-    # Runs once, when any task above changed something. Compose recreates
-    # only the containers whose image or configuration changed, and removes
-    # those of services no longer in compose.yaml, keeping their named
-    # volumes. Skipped in check mode, where nothing was copied.
-    - name: Start the Compose project
+    # Only paths of the previous list: never a file a service wrote. A path
+    # that is empty, absolute, has a `.` or `..` component, or an empty one
+    # is skipped, so a hand-edited list cannot leave /opt/services/ or name
+    # it whole. rm without -r never deletes a directory: a directory in the
+    # list fails the run instead of deleting what a service wrote in it.
+    - name: Delete the files removed from the repository
+      ansible.builtin.command:
+        argv: [rm, -f, -v, --, "{{ item }}"]
+        chdir: "{{ services_dest }}"
+      loop: "{{ services_removed }}"
+      vars:
+        services_removed: >-
+          {{ (services_previous.content | default('') | b64decode).splitlines()
+             | reject('match', '^(/|$)|(.*/)?\.\.?(/|$)|.*//|.*/$')
+             | difference(services_wanted) }}
+      register: services_deleted
+      changed_when: services_deleted.stdout | length > 0
+      when: not ansible_check_mode
+
+    # Each parent of a deleted file, up to /opt/services/, while it is empty.
+    # rmdir never removes a directory that still holds anything.
+    - name: Delete the directories left empty
+      ansible.builtin.command:
+        argv:
+          - sh
+          - -c
+          - >-
+            for d in "$@"; do
+            while [ "$d" != . ] && rmdir "$d" 2>/dev/null; do echo "$d"; d=$(dirname "$d"); done;
+            done
+          - sh
+          - "{{ item }}"
+        chdir: "{{ services_dest }}"
+      loop: >-
+        {{ services_deleted.results | selectattr('changed') | map(attribute='item')
+           | map('dirname') | reject('equalto', '') | unique }}
+      register: services_rmdir
+      changed_when: services_rmdir.stdout | length > 0
+      when: not ansible_check_mode
+
+    - name: Record the files deployed
+      ansible.builtin.copy:
+        content: "{{ services_wanted | join('\n') }}\n"
+        dest: "{{ services_manifest }}"
+        mode: "0644"
+
+    # Read-only. A service whose folder lost its last file is still recreated
+    # while compose.yaml defines it.
+    - name: List the services compose.yaml defines
+      ansible.builtin.command:
+        cmd: docker compose config --services
+        chdir: "{{ services_dest }}"
+      register: services_defined
+      changed_when: false
+      when: not ansible_check_mode
+
+    # Every service whose folder changed in this run, and every one a previous
+    # run failed to recreate, while its folder exists or compose.yaml still
+    # defines it: a folder that matches no service still fails, and a service
+    # removed with its folder is dropped. Recorded before Compose runs, and
+    # cleared only once the recreate succeeds.
+    - name: Find the services to recreate
+      ansible.builtin.set_fact:
+        services_recreate: >-
+          {{ ((services_changed_paths | select('search', '/') | map('regex_replace', '/.*$', '') | list)
+              + services_pending_names)
+             | select('in', services_folders) | unique | sort }}
+      vars:
+        # Relative paths written or deleted in this run.
+        services_changed_paths: >-
+          {{ ((services_rendered.results + services_copied.results) | selectattr('changed')
+              | map(attribute='item.path') | map('ansible.builtin.relpath', services_src) | list)
+             + (services_deleted.results | selectattr('changed') | map(attribute='item') | list) }}
+        services_pending_names: "{{ (services_pending_previous.content | default('') | b64decode).splitlines() }}"
+        services_folders: >-
+          {{ (services_wanted | select('search', '/') | map('regex_replace', '/.*$', '') | list)
+             + (services_defined.stdout_lines | default([])) }}
+
+    - name: Record the services to recreate
+      ansible.builtin.copy:
+        content: "{{ services_recreate | join('\n') }}\n"
+        dest: "{{ services_pending }}"
+        mode: "0644"
+      when: services_recreate | length > 0
+
+    # On every run, so a failed run is retried (ADR-0050). Compose recreates
+    # only the containers whose image or compose.yaml settings changed, and
+    # removes those of services no longer in compose.yaml, keeping their named
+    # volumes. Not in check mode, where nothing was copied.
+    - name: Bring the Compose project up
       ansible.builtin.command:
         cmd: docker compose up -d --remove-orphans
         chdir: "{{ services_dest }}"
+      register: services_up
+      changed_when: services_up.stderr is search('\\b(Created|Recreated|Started|Removed)\\b')
       when: not ansible_check_mode
+
+    # Compose ignores the contents of mounted files, and a single-file bind
+    # mount keeps the replaced file, so a service whose folder changed is
+    # recreated. A folder that matches no service fails with "no such service".
+    - name: Recreate the services whose folder changed
+      ansible.builtin.command:
+        argv: "{{ ['docker', 'compose', 'up', '-d', '--force-recreate', '--no-deps'] + services_recreate }}"
+        chdir: "{{ services_dest }}"
+      when: not ansible_check_mode and services_recreate | length > 0
       changed_when: true
+
+    - name: Clear the services to recreate
+      ansible.builtin.file:
+        path: "{{ services_pending }}"
+        state: absent
+      when: not ansible_check_mode
