@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/JSisques/homelab/compare/v0.2.0...v0.2.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **control:** apply each release with the agent of its own tag ([#136](https://github.com/JSisques/homelab/issues/136)) ([aa9e258](https://github.com/JSisques/homelab/commit/aa9e258117960d98007ef0139b882fd5cb5bc7d0))
+
 ## [0.2.0](https://github.com/JSisques/homelab/compare/v0.1.0...v0.2.0) (2026-11-30)
 
 
