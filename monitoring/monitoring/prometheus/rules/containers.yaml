@@ -1,0 +1,28 @@
+# Container alerts (ADR-0021, ADR-0043), from the container state every LXC
+# publishes in containers.prom (ADR-0049). Tested by
+# monitoring/tests/containers.yaml. See docs/domains/monitoring.md.
+#
+# The file is rewritten every minute, so a change is seen within a minute
+# plus the scrape interval. A container that was removed, such as by
+# `docker compose down`, leaves the file and never fires.
+groups:
+  - name: containers
+    rules:
+      # Not running for 5 minutes: stopped, paused, or created and never
+      # started. One alert per LXC and container. The 5 minutes keep a
+      # container a deploy or a reboot replaces from firing it.
+      - alert: ContainerDown
+        expr: container_running{job="alloy"} == 0
+        for: 5m
+        annotations:
+          summary: "{{ $labels.name }} on {{ $labels.instance }} is down"
+
+      # A restart loop: Docker restarted it 3 or more times in 15 minutes,
+      # the threshold of the deploy health check (ADR-0043). Between
+      # restarts it is running, so ContainerDown alone would miss it. The
+      # count starts again at 0 when the container is recreated, which
+      # increase() takes as a reset, not as a restart.
+      - alert: ContainerRestarting
+        expr: increase(container_restart_count{job="alloy"}[15m]) >= 3
+        annotations:
+          summary: '{{ $labels.name }} on {{ $labels.instance }} restarted {{ printf "%.0f" $value }} times in the last 15 minutes'

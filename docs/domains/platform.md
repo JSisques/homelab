@@ -590,7 +590,7 @@ Every LXC publishes the state of its Docker containers in `containers.prom`, in 
 | Docker cannot be read | `containers.prom` is removed, so no old state is served, and the service fails with `container-metrics: cannot read the containers from Docker; /var/lib/alloy/textfile/containers.prom removed` |
 | The file cannot be written | `container-metrics: cannot write /var/lib/alloy/textfile/containers.prom`, and the service fails |
 
-A container that was never created is not in the file: a deploy that cannot create it already fails ([ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). There is no CPU or memory per container; the LXC's own metrics cover them.
+A container that was never created is not in the file: a deploy that cannot create it already fails ([ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). There is no CPU or memory per container; the LXC's own metrics cover them. Monitoring alerts on a container that stops or keeps restarting ([Container alerts](monitoring.md#container-alerts)).
 
 ### Configure every LXC
 
