@@ -249,6 +249,30 @@ After the Grafana checks above, with the same variables loaded.
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-lxc-overview-dashboard-acceptance-criteria).
 
+### Deploy agent dashboard ([#95](https://github.com/JSisques/homelab/issues/95))
+
+After the Grafana checks above, with the same variables loaded.
+
+- [ ] The dashboard is in the `Homelab` folder, provisioned from Git:
+
+  ```bash
+  curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/dashboards/uid/deploy-agent" | jq -r '"\(.dashboard.title) \(.meta.folderUid) \(.meta.provisioned)"'
+  # Deploy agent homelab true
+  ```
+
+- [ ] Its version panel reads the deployed version:
+
+  ```bash
+  curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+    -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"deploy_deployed_version_info{job=\"alloy\", instance=\"control\"}","instant":true}]}' \
+    | jq -r '.results.A.frames[].schema.fields[1].labels.version'
+  # the release just deployed, such as v0.2.0
+  ```
+
+- [ ] `http://192.168.0.202:3000/d/deploy-agent` shows that version, `None` as pending, `0 (success)` and a last success in green.
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-deploy-agent-dashboard-acceptance-criteria).
+
 ### Blackbox exporter ([#89](https://github.com/JSisques/homelab/issues/89))
 
 - [ ] The three checks succeed:
