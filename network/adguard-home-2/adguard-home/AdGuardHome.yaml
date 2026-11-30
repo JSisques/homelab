@@ -1,0 +1,28 @@
+# The first configuration of the replica AdGuard Home (ADR-0060). compose.yaml
+# copies it, with @ADGUARD_ADMIN_PASSWORD_HASH@ replaced by the secret of the
+# same name, only when the container has no configuration yet. From then on
+# adguard-home-sync copies everything else from adguard-home-1: upstreams,
+# filters and rewrites. Until its first sync, the replica uses the default
+# upstream of AdGuard Home and resolves no name under homelab.jsisques.net.
+#
+# A change here reaches a replica that already has a configuration only
+# after that configuration is deleted (docs/domains/network.md#replica).
+http:
+  # The web interface and the API adguard-home-sync uses. Reachable only from
+  # the LAN and the VPN (ADR-0010).
+  address: 0.0.0.0:80
+users:
+  # adguard-home-sync logs in to both replicas as this user.
+  - name: admin
+    password: "@ADGUARD_ADMIN_PASSWORD_HASH@"
+dns:
+  bind_hosts:
+    - 0.0.0.0
+  port: 53
+# To the container's output, which Docker sends to the journal and Alloy to
+# Loki (docs/domains/platform.md#grafana-alloy). Without this section
+# AdGuard Home logs an error at every start.
+log:
+  enabled: true
+# The schema of AdGuard Home v1.0 (and v0.107).
+schema_version: 35

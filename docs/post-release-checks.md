@@ -23,3 +23,59 @@ The release that adds it is still applied by the agent before it, so check it on
   ```
 
 Details: [domains/control.md](domains/control.md#release-apply).
+
+## Network
+
+### AdGuard Home replicas ([#144](https://github.com/JSisques/homelab/issues/144))
+
+Before the deploy, the `.env` of the control LXC needs `ADGUARD_ADMIN_PASSWORD` and `ADGUARD_ADMIN_PASSWORD_HASH` ([Admin user](domains/network.md#admin-user)).
+
+- [ ] CT `203` and `204` exist with the resources of [ADR-0060](decisions/0060-adguard-home-replicas-configured-from-git.md):
+
+  ```bash
+  for ct in 203 204; do ssh root@192.168.0.200 "pct config $ct" | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'; done
+  # hostname: adguard-home-1 (then -2), cores: 1, memory: 512, rootfs: ...,size=8G, net0: ...ip=192.168.0.203/24 (then .204)..., tags: lxc;network
+  ```
+
+- [ ] Both replicas resolve `engram.homelab.jsisques.net` to the `engram` LXC, and the rest of the internet:
+
+  ```bash
+  for r in 192.168.0.203 192.168.0.204; do dig @$r +short engram.homelab.jsisques.net; done   # 192.168.0.205, twice
+  for r in 192.168.0.203 192.168.0.204; do dig @$r +short example.com | head -n 1; done        # an address, twice
+  ```
+
+- [ ] With the primary stopped, the replica still answers:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 203 -- docker stop services-adguard-home-1'
+  dig @192.168.0.204 +short engram.homelab.jsisques.net   # 192.168.0.205
+  ssh root@192.168.0.200 'pct exec 203 -- docker start services-adguard-home-1'
+  ```
+
+- [ ] A change made on the primary reaches the replica within 5 minutes, and a restart of the primary undoes it: add the rewrite `check.homelab.jsisques.net` to `192.168.0.250` at `http://192.168.0.203/` (Filters, DNS rewrites), then:
+
+  ```bash
+  dig @192.168.0.204 +short check.homelab.jsisques.net   # 192.168.0.250, within 5 minutes
+  ssh root@192.168.0.200 'pct exec 203 -- docker restart services-adguard-home-1'
+  dig @192.168.0.203 +short check.homelab.jsisques.net   # no 192.168.0.250
+  ```
+
+- [ ] Every container restarts unless stopped, with its limits:
+
+  ```bash
+  ssh root@192.168.0.200 "pct exec 203 -- docker inspect services-adguard-home-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+  # 1000000000 268435456 unless-stopped
+  ssh root@192.168.0.200 "pct exec 204 -- docker inspect services-adguard-home-1 services-adguard-home-sync-1 --format '{{.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+  # /services-adguard-home-1 750000000 268435456 unless-stopped
+  # /services-adguard-home-sync-1 250000000 67108864 unless-stopped
+  ```
+
+- [ ] On the router, set the DHCP DNS servers to `192.168.0.203` (first) and `192.168.0.204` (second), instead of its own address ([Point the LAN at the replicas](domains/network.md#point-the-lan-at-the-replicas)). Then reconnect a client to the LAN, so it renews its lease, and check it uses both replicas and resolves without naming a server:
+
+  ```bash
+  resolvectl status | grep 'DNS Servers'        # Linux: 192.168.0.203 192.168.0.204
+  ipconfig /all | findstr /C:"DNS"              # Windows: 192.168.0.203 and 192.168.0.204
+  nslookup engram.homelab.jsisques.net          # Address: 192.168.0.205
+  ```
+
+Details: [domains/network.md](domains/network.md#check-the-dns-acceptance-criteria).

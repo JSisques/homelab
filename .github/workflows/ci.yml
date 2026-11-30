@@ -286,6 +286,129 @@ jobs:
           docker run --rm -v "$PWD/monitoring/monitoring/blackbox:/etc/blackbox:ro" "$image" \
             --config.file=/etc/blackbox/blackbox.yaml --config.check
 
+  adguard-home:
+    name: AdGuard Home config
+    runs-on: ubuntu-latest
+    env:
+      # The admin password of these throwaway replicas only.
+      ADGUARD_PASSWORD: check
+      # The address ADR-0060 reserves for the engram LXC.
+      ENGRAM_IP: 192.168.0.205
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # compose.yaml.j2 of adguard-home-2 is rendered as platform/services.yaml
+      # renders it, with every inventory and the ansible-core of Debian 13
+      # (ADR-0045).
+      - name: Render the services
+        run: |
+          mkdir "$RUNNER_TEMP/rendered"
+          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/rendered:/rendered" -w /repo \
+            debian:trixie bash -s <<'EOF'
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq ansible-core >/dev/null
+          inventories=()
+          for f in */lxc.yaml; do inventories+=(-i "$f"); done
+          ansible-playbook "${inventories[@]}" -e services_render_dest=/rendered platform/services-render.yaml
+          EOF
+      # Both Compose projects as they are deployed, with the images and
+      # configuration from Git and a .secrets file as platform/services.yaml
+      # writes it. Only the network changes: published ports on the runner
+      # instead of the LXC's own network, and adguard-home-sync reaching both
+      # replicas through those ports.
+      - name: Start both replicas and adguard-home-sync
+        run: |
+          hash=$(docker run --rm httpd:2.4-alpine htpasswd -B -n -b admin "$ADGUARD_PASSWORD" | head -n 1 | cut -d: -f2-)
+          for lxc in adguard-home-1 adguard-home-2; do
+            cp -r "$RUNNER_TEMP/rendered/$lxc" "$RUNNER_TEMP/$lxc"
+          done
+          printf 'ADGUARD_ADMIN_PASSWORD_HASH=%s\n' "$hash" > "$RUNNER_TEMP/adguard-home-1/.secrets"
+          printf 'ADGUARD_ADMIN_PASSWORD=%s\nADGUARD_ADMIN_PASSWORD_HASH=%s\n' "$ADGUARD_PASSWORD" "$hash" > "$RUNNER_TEMP/adguard-home-2/.secrets"
+          cat > "$RUNNER_TEMP/adguard-home-1/compose.ci.yaml" <<'EOF'
+          services:
+            adguard-home:
+              network_mode: bridge
+              ports: ["5301:53/udp", "8081:80"]
+          EOF
+          cat > "$RUNNER_TEMP/adguard-home-2/compose.ci.yaml" <<'EOF'
+          services:
+            adguard-home:
+              network_mode: bridge
+              ports: ["5302:53/udp", "8082:80"]
+            adguard-home-sync:
+              extra_hosts: ["host.docker.internal:host-gateway"]
+              environment:
+                ORIGIN_URL: http://host.docker.internal:8081
+                REPLICA1_URL: http://host.docker.internal:8082
+          EOF
+          for lxc in adguard-home-1 adguard-home-2; do
+            if ! docker compose --project-directory "$RUNNER_TEMP/$lxc" -p "$lxc" -f "$RUNNER_TEMP/$lxc/compose.yaml" -f "$RUNNER_TEMP/$lxc/compose.ci.yaml" \
+                up -d --wait --wait-timeout 120; then
+              docker compose -p "$lxc" logs
+              echo "::error file=network/$lxc::$lxc did not become healthy in 2 minutes"
+              exit 1
+            fi
+          done
+      # The primary logs in with the hash from the secrets and answers the
+      # rewrite of its configuration. The replica starts from its own
+      # configuration, so the same rewrite there was copied by
+      # adguard-home-sync, which syncs once at start.
+      - name: Check both replicas
+        run: |
+          status=0
+          for port in 8081 8082; do
+            if ! curl -fsS -o /dev/null -u "admin:$ADGUARD_PASSWORD" "http://127.0.0.1:$port/control/status"; then
+              echo "::error::The replica on port $port does not accept the admin password: the hash did not replace its placeholder"
+              status=1
+            fi
+          done
+          name=engram.homelab.jsisques.net
+          answer=$(dig @127.0.0.1 -p 5301 +short "$name")
+          if [ "$answer" != "$ENGRAM_IP" ]; then
+            echo "::error file=network/adguard-home-1/adguard-home/AdGuardHome.yaml::adguard-home-1 resolves $name to '$answer', not $ENGRAM_IP"
+            status=1
+          fi
+          answer=
+          for _ in $(seq 30); do
+            answer=$(dig @127.0.0.1 -p 5302 +short "$name")
+            [ "$answer" = "$ENGRAM_IP" ] && break
+            sleep 2
+          done
+          if [ "$answer" != "$ENGRAM_IP" ]; then
+            docker compose -p adguard-home-2 logs adguard-home-sync
+            echo "::error file=network/adguard-home-2/compose.yaml.j2::adguard-home-sync did not copy $name to adguard-home-2 in 60 seconds: '$answer'"
+            status=1
+          fi
+          exit "$status"
+      # The replica answers alone while the primary is stopped, and a rewrite
+      # added in the primary's web interface is gone after it restarts, since
+      # its configuration comes from Git on every start (ADR-0060).
+      - name: Check failover and that Git wins on restart
+        run: |
+          status=0
+          name=engram.homelab.jsisques.net
+          primary() {
+            docker compose --project-directory "$RUNNER_TEMP/adguard-home-1" -p adguard-home-1 \
+              -f "$RUNNER_TEMP/adguard-home-1/compose.yaml" -f "$RUNNER_TEMP/adguard-home-1/compose.ci.yaml" "$@"
+          }
+          primary stop adguard-home
+          answer=$(dig @127.0.0.1 -p 5302 +short "$name")
+          if [ "$answer" != "$ENGRAM_IP" ]; then
+            echo "::error file=network/adguard-home-2/compose.yaml.j2::adguard-home-2 resolves $name to '$answer' while adguard-home-1 is stopped"
+            status=1
+          fi
+          primary up -d --wait --wait-timeout 120 adguard-home
+          curl -fsS -o /dev/null -u "admin:$ADGUARD_PASSWORD" -H 'Content-Type: application/json' \
+            -d '{"domain":"check.homelab.jsisques.net","answer":"192.168.0.250","enabled":true}' http://127.0.0.1:8081/control/rewrite/add
+          primary restart adguard-home
+          primary up -d --wait --wait-timeout 120 adguard-home
+          answer=$(dig @127.0.0.1 -p 5301 +short check.homelab.jsisques.net)
+          if [ "$answer" = 192.168.0.250 ]; then
+            echo "::error file=network/adguard-home-1/compose.yaml::a rewrite added in the web interface survived a restart of adguard-home-1"
+            status=1
+          fi
+          exit "$status"
+
   compose-restart:
     name: Compose restart policy
     runs-on: ubuntu-latest

@@ -96,6 +96,41 @@ run "monitoring_lxc" {
   }
 }
 
+# The two AdGuard Home replicas, each in its own LXC (ADR-0002), at the
+# addresses and sizes ADR-0060 gives them.
+run "adguard_home_lxcs" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "adguard-home-1") && contains(keys(output.hosts), "adguard-home-2")
+    error_message = "network/lxc.yaml must define the adguard-home-1 and adguard-home-2 LXC containers."
+  }
+
+  assert {
+    condition     = output.hosts["adguard-home-1"].vmid == 203 && output.hosts["adguard-home-1"].ip == "192.168.0.203"
+    error_message = "The adguard-home-1 LXC must be VMID 203 at 192.168.0.203 (ADR-0060)."
+  }
+
+  assert {
+    condition     = output.hosts["adguard-home-2"].vmid == 204 && output.hosts["adguard-home-2"].ip == "192.168.0.204"
+    error_message = "The adguard-home-2 LXC must be VMID 204 at 192.168.0.204 (ADR-0060)."
+  }
+
+  assert {
+    condition = alltrue([for name in ["adguard-home-1", "adguard-home-2"] :
+    output.hosts[name].cores == 1 && output.hosts[name].memory == 512 && output.hosts[name].disk == 8])
+    error_message = "Each AdGuard Home LXC must have 1 core, 512 MiB of memory and 8 GB of disk (ADR-0060)."
+  }
+}
+
 run "duplicate_ip" {
   command = plan
 

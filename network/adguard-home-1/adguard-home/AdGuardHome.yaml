@@ -1,0 +1,53 @@
+# The configuration of the primary AdGuard Home (ADR-0060). On every start,
+# compose.yaml copies it to the writable configuration of the container, with
+# @ADGUARD_ADMIN_PASSWORD_HASH@ replaced by the secret of the same name, so a
+# change made in the web interface lasts only until the next restart: what
+# must stay goes here. adguard-home-sync copies it to adguard-home-2.
+#
+# Only the settings this repository decides are written; AdGuard Home fills
+# in its defaults for the rest. See docs/domains/network.md.
+http:
+  # The web interface and the API adguard-home-sync uses. Reachable only from
+  # the LAN and the VPN (ADR-0010).
+  address: 0.0.0.0:80
+users:
+  - name: admin
+    password: "@ADGUARD_ADMIN_PASSWORD_HASH@"
+dns:
+  bind_hosts:
+    - 0.0.0.0
+  port: 53
+  # Quad9 and Cloudflare over DNS-over-HTTPS, both asked at once and the
+  # first answer used (ADR-0060).
+  upstream_dns:
+    - https://dns10.quad9.net/dns-query
+    - https://cloudflare-dns.com/dns-query
+  upstream_mode: parallel
+  # Plain addresses that resolve the names of the upstreams.
+  bootstrap_dns:
+    - 9.9.9.10
+    - 149.112.112.10
+    - 1.1.1.1
+    - 1.0.0.1
+filters:
+  # Only the AdGuard DNS filter (ADR-0060).
+  - enabled: true
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
+    name: AdGuard DNS filter
+    id: 1
+filtering:
+  # Names under homelab.jsisques.net exist only here (ADR-0056). Each points
+  # at the address of the LXC that serves it (ADR-0022).
+  rewrites:
+    # The engram LXC, at the address ADR-0060 reserves for it.
+    - domain: engram.homelab.jsisques.net
+      answer: 192.168.0.205
+      enabled: true
+# To the container's output, which Docker sends to the journal and Alloy to
+# Loki (docs/domains/platform.md#grafana-alloy). Without this section
+# AdGuard Home logs an error at every start.
+log:
+  enabled: true
+# The schema of AdGuard Home v1.0 (and v0.107). A newer image migrates the
+# copy it reads, never this file.
+schema_version: 35
