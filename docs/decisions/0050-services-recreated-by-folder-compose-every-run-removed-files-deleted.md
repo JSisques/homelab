@@ -9,7 +9,7 @@
 | Topic | Decision |
 |-------|----------|
 | Files of a service | The files a service reads go in **`<domain>/<lxc>/<service>/`**, the folder named after the service in `compose.yaml`. Files at the root of `<domain>/<lxc>/`, `compose.yaml` included, belong to no service |
-| A changed service folder | When a file in `<service>/` is added, changed or deleted, `platform/services.yaml` runs **`docker compose up -d --force-recreate --no-deps <service>`**, once per service, after the project's own `up`. A folder that matches no service fails the run, with Compose's `no such service` |
+| A changed service folder | When a file in `<service>/` is added, changed or deleted, `platform/services.yaml` runs **`docker compose up -d --force-recreate --no-deps <service>`**, once per service, after the project's own `up`. The services to recreate are recorded in **`/opt/services/.recreate`** before Compose runs, and the file is removed only when the recreate succeeds, so a failed one is retried by the next run. A folder that matches no service fails the run, with Compose's `no such service`, on every run until it is renamed or removed |
 | Compose runs on every deploy | `docker compose up -d --remove-orphans` runs on every real run, not only when a file changed. The task reports a change only when Compose creates, recreates, starts or removes a container. Never in a `--check` run |
 | Removed files | The playbook records the files it copied in **`/opt/services/.deployed`**, one path per line. A file in that list and no longer in the repository is deleted, and so is a directory it leaves empty. Files a service writes are never in the list, so they are never deleted |
 | Health check | Every recreated container counts as changed, so it goes through the health check of changed containers ([ADR-0043](0043-health-check-of-changed-containers.md)) |
@@ -36,7 +36,7 @@ On Compose 5.7.1, `configs:` with `content:` was not recreated either, and kept 
 ## Consequences
 
 - Changing a configuration file reaches its service with no step in the service itself, whatever the service and however the file is mounted, a single-file bind mount included.
-- A service whose folder changed is stopped and started: a few seconds without it.
+- A service whose folder changed is stopped and started: a few seconds without it. On its first deploy, its container is created, then recreated once.
 - The layout of `<domain>/<lxc>/` becomes a rule: a file a service reads belongs in the folder named after it.
 - A failed `up` is retried by the next agent run, as soon as its cause, such as a registry being down, goes away.
 - `docker compose up` runs in every LXC with services on every deploy. It changes nothing when everything is up to date.
