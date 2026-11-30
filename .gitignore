@@ -21,3 +21,6 @@ __pycache__/
 
 # Local skill registry of the AI agents, generated per machine
 .atl/
+
+# Snapshots and logs of the Playwright MCP server
+.playwright-mcp/
