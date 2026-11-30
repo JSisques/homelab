@@ -187,7 +187,7 @@ ssh root@192.168.0.200 'pct exec 201 -- pgrep -af "deploy_agent|deploy-agent|tof
 
 ### Metrics
 
-At the end of every run, whatever its outcome, the agent rewrites `deploy.prom` in the Alloy textfile directory, through a temporary file it renames ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0044](../decisions/0044-deploy-metrics-file.md)). Alloy serves it on the endpoint of the control LXC ([Grafana Alloy](platform.md#grafana-alloy)), where Prometheus alerts on a failed run, a stale agent and version drift.
+At the end of every run, whatever its outcome, the agent rewrites `deploy.prom` in the Alloy textfile directory, through a temporary file it renames ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0044](../decisions/0044-deploy-metrics-file.md)). Alloy serves it on the endpoint of the control LXC ([Grafana Alloy](platform.md#grafana-alloy)), where Prometheus alerts on a failed run, a stale agent and a held release ([Deploy alerts](monitoring.md#deploy-alerts)).
 
 | Metric | Value |
 |--------|-------|
