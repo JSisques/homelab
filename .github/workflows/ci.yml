@@ -170,6 +170,53 @@ jobs:
           docker run --rm -v "$PWD/monitoring/monitoring/alertmanager:/config:ro" --entrypoint amtool "$image" \
             check-config /config/alertmanager.yaml
 
+  compose-restart:
+    name: Compose restart policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # A compose.yaml.j2 is rendered as platform/services.yaml renders it,
+      # with every inventory and the ansible-core of Debian 13 (ADR-0045).
+      - name: Render the services
+        run: |
+          mkdir "$RUNNER_TEMP/rendered"
+          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/rendered:/rendered" -w /repo \
+            debian:trixie bash -s <<'EOF'
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq ansible-core >/dev/null
+          inventories=()
+          for f in */lxc.yaml; do inventories+=(-i "$f"); done
+          ansible-playbook "${inventories[@]}" -e services_render_dest=/rendered platform/services-render.yaml
+          EOF
+      # Every service of every LXC's compose.yaml sets restart: unless-stopped
+      # (ADR-0052, ADR-0053). The deploy checks it again on the file Docker
+      # reads.
+      - name: Check the restart policy of every service
+        run: |
+          status=0
+          for inventory in */lxc.yaml; do
+            domain=${inventory%/lxc.yaml}
+            for lxc in $(yq '.all.hosts | keys | .[]' "$inventory"); do
+              if [ -f "$domain/$lxc/compose.yaml.j2" ]; then
+                source=$domain/$lxc/compose.yaml.j2
+                file=$RUNNER_TEMP/rendered/$lxc/compose.yaml
+              elif [ -f "$domain/$lxc/compose.yaml" ]; then
+                source=$domain/$lxc/compose.yaml
+                file=$source
+              else
+                continue
+              fi
+              wrong=$(yq 'explode(.) | .services // {} | to_entries
+                | map(select(.value.restart != "unless-stopped") | .key) | join(", ")' "$file")
+              if [ -n "$wrong" ]; then
+                echo "::error file=$source::$lxc has services that do not set restart: unless-stopped: $wrong (ADR-0052)"
+                status=1
+              fi
+            done
+          done
+          exit "$status"
+
   python:
     name: Python
     runs-on: ubuntu-latest
