@@ -58,7 +58,26 @@ Checked on 2026-11-28:
       Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN
       ```
 
-  - Find out how OpenCode loads the Go key without `/connect`. If there is no clean way, running `/connect` once by hand in the LXC is the fallback, and that key is then outside the `.env`.
+  - Find out how OpenCode loads the Go key without `/connect`. If there is no clean way, running `/connect` once by hand in the LXC is the fallback, and that key is then outside the `.env`. **Method found on 2026-11-30 with OpenCode 1.19.6: the `OPENCODE_API_KEY` environment variable. Not yet confirmed with a real key** ([#139](https://github.com/JSisques/homelab/issues/139)).
+    - Source: the [models.dev catalog](https://models.dev/api.json), which OpenCode uses for its providers, lists `OPENCODE_API_KEY` as the key variable of the `opencode-go` provider, with the API at `https://opencode.ai/inference/go/openai/v1`. The [Go docs](https://opencode.ai/docs/go/) still mention only `/connect`.
+    - Setup: a clean `debian:13` container, no TTY, no `~/.local/share/opencode/auth.json`, and only a fake `OPENCODE_API_KEY` in the environment.
+    - Result: `opencode auth list` shows `OpenCode Go` as a credential taken from `OPENCODE_API_KEY`. `opencode run -m opencode-go/kimi-k3 "Reply with OK"` sends the key to `opencode.ai` and exits `1` with `Invalid credential`. Without the variable, the same run never looks up `opencode.ai` and exits `1` with a local `UnknownError`.
+    - Still open: a run with a real service account key that answers `OK`. The owner has no OpenCode Go account yet. The fallback (`/connect` by hand) is not needed unless that run fails.
+    - The same variable also enables the `OpenCode` (Zen) provider. A model chosen there would be charged to the workspace balance, not to the Go plan, so Hermes has to name `opencode-go/<model>` explicitly.
+    - Domains looked up during the run, recorded from DNS queries: `opencode.ai` (the endpoint, `https://opencode.ai/inference/go`) and `registry.npmjs.org`. OpenCode downloads the provider's AI SDK package from npm the first time it uses it. Installing OpenCode is not included.
+    - Steps to repeat the check, run from the owner's PC with the key copied to the clipboard. The quoting follows the same rules as the Claude Code check above.
+
+      ```powershell
+      $env:OPENCODE_API_KEY = (Get-Clipboard -Raw) -replace '\s',''
+      docker run --rm --cap-add NET_RAW --cap-add NET_ADMIN -e OPENCODE_API_KEY debian:13 bash -c '
+        apt-get update -qq && apt-get install -y -qq curl ca-certificates tcpdump unzip >/dev/null 2>&1
+        curl -fsSL https://opencode.ai/install | bash >/dev/null 2>&1
+        export PATH=$HOME/.opencode/bin:$PATH; opencode --version; opencode auth list </dev/null
+        tcpdump -i any -n -l udp port 53 2>/dev/null > /tmp/dns.log & sleep 2
+        opencode run -m opencode-go/kimi-k3 ''Reply with OK'' </dev/null; echo exit code: $?; sleep 2; kill %1
+        grep -oE ''(A|AAAA)\? [^ ]+'' /tmp/dns.log | awk ''{print $2}'' | sed ''s/\.$//'' | sort -u'
+      Remove-Item Env:OPENCODE_API_KEY
+      ```
 - The Claude Code token has to be regenerated when it expires, one year after it is generated.
 - The commands that generate each credential are documented in the `ai` domain document when the domain is built.
 
