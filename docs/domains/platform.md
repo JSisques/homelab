@@ -548,7 +548,7 @@ docker compose up -d --force-recreate
 
 ### Grafana Alloy
 
-Every LXC and the Proxmox host expose their system metrics, and the metrics other components write, through Alloy ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). One role, [`platform/roles/alloy`](../../platform/roles/alloy/tasks/main.yaml), installs it with the same settings everywhere: the base role applies it to every LXC, and [`host.yaml`](#proxmox-host-configuration) to the host. Prometheus arrives with the `monitoring` release and scrapes them; until then they are exposed but not collected.
+Every LXC and the Proxmox host expose their system metrics, and the metrics other components write, through Alloy ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). One role, [`platform/roles/alloy`](../../platform/roles/alloy/tasks/main.yaml), installs it with the same settings everywhere: the base role applies it to every LXC, and [`host.yaml`](#proxmox-host-configuration) to the host. [Prometheus](monitoring.md#prometheus), in the `monitoring` LXC, scrapes them all.
 
 | Setting | Value |
 |---------|-------|

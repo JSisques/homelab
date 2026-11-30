@@ -41,3 +41,102 @@ ssh root@192.168.0.200 'pct exec 201 -- cat /var/lib/deploy-agent/deployed-versi
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-acceptance-criteria).
+
+### Prometheus ([#84](https://github.com/JSisques/homelab/issues/84))
+
+- [ ] Every LXC and the host are `up`:
+
+  ```bash
+  curl -fs http://192.168.0.202:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.instance) \(.health)"'
+  # host up, control up, monitoring up
+  ```
+
+- [ ] `deploy_last_exit_code` of the control LXC can be queried:
+
+  ```bash
+  curl -fs 'http://192.168.0.202:9090/api/v1/query?query=deploy_last_exit_code' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # control 0
+  ```
+
+- [ ] Retention is 30 days:
+
+  ```bash
+  curl -fs http://192.168.0.202:9090/api/v1/status/runtimeinfo | jq -r .data.storageRetention   # 30d
+  ```
+
+- [ ] Its limits and restart policy:
+
+  ```bash
+  ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-prometheus-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+  # 1000000000 1073741824 unless-stopped
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-prometheus-acceptance-criteria).
+
+### Loki ([#85](https://github.com/JSisques/homelab/issues/85))
+
+- [ ] A push from the LAN is accepted, and can be read back:
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' -X POST http://192.168.0.202:3100/loki/api/v1/push \
+    --data "{\"streams\":[{\"stream\":{\"job\":\"check\"},\"values\":[[\"$(date +%s%N)\",\"hello loki\"]]}]}"
+  # 204
+  curl -fsG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={job="check"}' | jq -r '.data.result[].values[][1]'
+  # hello loki
+  ```
+
+- [ ] Retention is 30 days, applied by the compactor:
+
+  ```bash
+  curl -fs http://192.168.0.202:3100/config | yq '.compactor.retention_enabled, .limits_config.retention_period'   # true, 30d
+  ```
+
+- [ ] Its limits and restart policy:
+
+  ```bash
+  ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-loki-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+  # 500000000 1073741824 unless-stopped
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-loki-acceptance-criteria).
+
+### Alertmanager ([#87](https://github.com/JSisques/homelab/issues/87))
+
+Before the release is deployed, `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID` must be in the `.env` of the control LXC, or the deploy fails ([Telegram](domains/monitoring.md#telegram)).
+
+- [ ] Prometheus sends its alerts to Alertmanager:
+
+  ```bash
+  curl -fs http://192.168.0.202:9090/api/v1/alertmanagers | jq -r '.data.activeAlertmanagers[].url'
+  # http://alertmanager:9093/api/v2/alerts
+  ```
+
+- [ ] A test alert reaches the owner on Telegram within 30 seconds:
+
+  ```bash
+  curl -fsS -X POST -H 'Content-Type: application/json' http://192.168.0.202:9093/api/v2/alerts \
+    -d '[{"labels":{"alertname":"TelegramTest","instance":"test"}}]'
+  ```
+
+- [ ] Its resolution reaches the owner within 5 minutes. Send it only after the first message arrives:
+
+  ```bash
+  curl -fsS -X POST -H 'Content-Type: application/json' http://192.168.0.202:9093/api/v2/alerts \
+    -d "[{\"labels\":{\"alertname\":\"TelegramTest\",\"instance\":\"test\"},\"endsAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]"
+  ```
+
+- [ ] No notification to Telegram failed:
+
+  ```bash
+  curl -fs http://192.168.0.202:9093/metrics | awk '/^alertmanager_notifications_failed_total\{integration="telegram"/ {s += $2} END {print s + 0}'
+  # 0
+  ```
+
+- [ ] Its limits and restart policy:
+
+  ```bash
+  ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-alertmanager-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+  # 250000000 134217728 unless-stopped
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-alertmanager-acceptance-criteria).

@@ -1,0 +1,85 @@
+# The services of the monitoring LXC (ADR-0047), deployed to /opt/services/
+# by platform/services.yaml (ADR-0048). Each service has its own CPU and
+# memory limits inside the 2 cores and 4096 MiB of the LXC (ADR-0002), and
+# restarts unless stopped (ADR-0052). See docs/domains/monitoring.md.
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    # The image's default flags, plus 30 days of retention (ADR-0047).
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+    ports:
+      - "9090:9090"
+    volumes:
+      # The whole folder, not the file alone, so a recreate reads the new file.
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1024M
+
+  loki:
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    command:
+      - -config.file=/etc/loki/loki.yaml
+    ports:
+      - "3100:3100"
+    volumes:
+      # The whole folder, not the file alone, so a recreate reads the new file.
+      - ./loki:/etc/loki:ro
+      - loki-data:/loki
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 1024M
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    restart: unless-stopped
+    # The Telegram bot token and chat ID, from the secrets of the LXC
+    # (ADR-0034). Alertmanager reads them only from files, so the entrypoint
+    # writes them to files on a tmpfs, then starts Alertmanager.
+    env_file:
+      - path: .secrets
+        format: raw
+    tmpfs:
+      - /run/telegram:uid=65534,gid=65534,mode=0700
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        umask 077 &&
+        printf %s "$$ALERTMANAGER_TELEGRAM_BOT_TOKEN" > /run/telegram/bot-token &&
+        printf %s "$$ALERTMANAGER_TELEGRAM_CHAT_ID" > /run/telegram/chat-id &&
+        unset ALERTMANAGER_TELEGRAM_BOT_TOKEN ALERTMANAGER_TELEGRAM_CHAT_ID &&
+        exec /bin/alertmanager "$$@"
+      - alertmanager
+    # The image's default flags, with the config file of this folder, and no
+    # cluster: there is a single Alertmanager (ADR-0047).
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yaml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    ports:
+      - "9093:9093"
+    volumes:
+      # The whole folder, not the file alone, so a recreate reads the new file.
+      - ./alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+
+volumes:
+  prometheus-data:
+  loki-data:
+  alertmanager-data:
