@@ -56,7 +56,8 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0048](0048-alloy-on-the-host-serves-host-reboot-required.md) | The Proxmox host runs Alloy, which serves the host's metrics and `host_reboot_required` | Accepted |
 | [0050](0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md) | A changed service folder recreates its service, Compose runs on every deploy, and removed files are deleted | Accepted |
 | [0051](0051-plan-guard-refuses-a-disk-shrink.md) | The plan guard also refuses a plan that shrinks the disk of an LXC | Accepted |
-| [0052](0052-every-compose-service-restarts-unless-stopped.md) | Every Compose service restarts unless stopped, and the deploy refuses one that does not | Accepted |
+| [0052](0052-every-compose-service-restarts-unless-stopped.md) | Every Compose service restarts unless stopped, and the deploy refuses one that does not | Accepted (CI check alternative superseded by ADR-0053) |
+| [0053](0053-ci-checks-the-compose-restart-policy.md) | CI also checks that every Compose service restarts unless stopped | Accepted |
 
 ## Statuses
 

@@ -15,6 +15,7 @@
 | promtool check config, on the configuration rendered from the inventories | The Prometheus configuration |
 | `loki -verify-config` | The Loki configuration |
 | amtool check-config | The Alertmanager configuration |
+| `restart: unless-stopped` on every service, on the `compose.yaml` rendered from the inventories | The restart policy of every Compose service ([ADR-0053](0053-ci-checks-the-compose-restart-policy.md)) |
 | shellcheck | The bootstrap script |
 | actionlint | The GitHub Actions workflows |
 | Documentation link check | Links between documents |

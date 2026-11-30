@@ -644,6 +644,7 @@ monitoring/
 |------|-------|
 | Folder | `<domain>/<lxc>/`, next to the `lxc.yaml` that defines the LXC, with a `compose.yaml` at its root. An LXC without it runs no services and is skipped |
 | Files of a service | In `<domain>/<lxc>/<service>/`, the folder named after the service in `compose.yaml`. Every folder at the root must match a service: one that matches none fails the run with `no such service: <folder>`, on every run until it is renamed or removed. Files at the root, `compose.yaml` included, belong to no service. The run also fails if the folder has a file named `.deployed` or `.recreate` at its root, which are the playbook's own, or a file and a template that render to the same path, such as `a.txt` and `a.txt.j2` |
+| Restart policy | Every service sets `restart: unless-stopped`, so it comes back on its own after a Docker restart, a reboot of its LXC or the host, and a crash; one stopped by hand with `docker stop` stays stopped until the next deploy ([ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md)). Before Compose runs, the playbook reads the project with `docker compose config --format json` and fails the LXC when a service sets another value or none, naming the services: `<lxc> has services that do not set restart: unless-stopped: <services>`. Nothing of that project is started or recreated, and the services whose folder changed are still recreated by the run after the fix. Not checked in a `--check` run. The `Compose restart policy` check fails the pull request first ([CI checks](../repository.md#ci-checks), [ADR-0053](../decisions/0053-ci-checks-the-compose-restart-policy.md)) |
 | In the LXC | The folder is copied to `/opt/services/`, keeping its tree. The Compose project is named `services`, so its containers are `services-<service>-1` and its named volumes `services_<volume>` |
 | Templates | A file ending in `.j2` is rendered with the inventory and loses the extension. Every `<domain>/lxc.yaml` is loaded, so a template can list every LXC with `groups['all']` and read their variables with `hostvars`, as below. Every other file is copied as it is |
 | File modes | Kept from the agent's clone: `0644`, or `0755` for a file committed as executable. Directories get `0755`. Everything is owned by `root` |
@@ -681,6 +682,7 @@ An LXC lists the `.env` keys it needs as `secrets` in its `lxc.yaml` ([Define an
 services:
   grafana:
     image: grafana/grafana:<pinned tag>
+    restart: unless-stopped
     env_file:
       - path: .secrets
         format: raw
@@ -714,12 +716,14 @@ services:
   first:
     image: busybox:1.37
     command: sleep infinity
+    restart: unless-stopped
     volumes:
       - first-data:/data
       - ./first/conf.txt:/conf.txt:ro
   second:
     image: busybox:1.37
     command: sleep infinity
+    restart: unless-stopped
     volumes:
       - ./second:/second
 volumes:
@@ -760,7 +764,11 @@ Plus `second/old.txt`, `second/sub/x.txt` and `notes.txt`, with any contents.
 
 7. Add `ghost/a.txt` and deploy: the run fails with `no such service: ghost`. Deploy again with no change: it fails again. Remove `ghost/` and deploy: it passes, and `/opt/services/ghost` is gone.
 
-8. Remove `second` from `compose.yaml`, and its folder, and deploy: `services-second-1` is gone, `services_first-data` is still listed by `docker volume ls`, and `/opt/services/second/data.txt` is kept.
+8. Restart Docker in the LXC, `pct exec 2NN -- systemctl restart docker`, and do not deploy: after a few seconds, `pct exec 2NN -- docker ps --format '{{.Names}} {{.Status}}'` shows `services-first-1` and `services-second-1` Up again.
+
+9. Change `v3` to `v4` in `first/conf.txt.j2`, delete the `restart` line of `first`, set `restart: always` on `second`, and deploy: the run fails with `<lxc> has services that do not set restart: unless-stopped: first, second (ADR-0052)`, both containers keep their IDs, and `first` still reads `v3`. Restore both lines and deploy: only `services-first-1` gets a new ID, and it reads `v4`.
+
+10. Remove `second` from `compose.yaml`, and its folder, and deploy: `services-second-1` is gone, `services_first-data` is still listed by `docker volume ls`, and `/opt/services/second/data.txt` is kept.
 
 Remove the test project from the LXC, then the folder from the repository:
 

@@ -7,8 +7,9 @@
 # <domain>/<lxc>/<service>/. The folder is copied to /opt/services/ in the
 # LXC: a file ending in .j2 is rendered with the inventory and loses the
 # extension, every other file is copied as it is. A file this playbook copied
-# and the repository no longer has is deleted. Then Compose brings the project
-# up, and recreates every service whose folder changed. An LXC without the
+# and the repository no longer has is deleted. Then the LXC fails if a service
+# does not set `restart: unless-stopped` (ADR-0052); otherwise Compose brings
+# the project up, and recreates every service whose folder changed. An LXC without the
 # folder is skipped. A second run reports no changes.
 #
 # First, the .env keys an LXC lists as `secrets` in its inventory, and only
@@ -260,6 +261,34 @@
         dest: "{{ services_pending }}"
         mode: "0644"
       when: services_recreate | length > 0
+
+    # Read-only. The file Docker will use, templates rendered. A service
+    # without `restart` has no such key in the output (ADR-0052).
+    - name: Read the Compose project
+      ansible.builtin.command:
+        cmd: docker compose config --format json
+        chdir: "{{ services_dest }}"
+      register: services_config
+      changed_when: false
+      when: not ansible_check_mode
+
+    # Before Compose runs, so nothing of the project is started or recreated.
+    # After .recreate is written, so the next run still recreates the
+    # services whose folder changed in this one.
+    - name: Check every service restarts unless stopped
+      ansible.builtin.assert:
+        that: services_not_restarting | length == 0
+        fail_msg: >-
+          {{ inventory_hostname }} has services that do not set restart: unless-stopped:
+          {{ services_not_restarting | join(', ') }} (ADR-0052)
+        quiet: true
+      vars:
+        services_config_items: "{{ (services_config.stdout | from_json).services | default({}) | dict2items }}"
+        services_not_restarting: >-
+          {{ services_config_items | map(attribute='key')
+             | zip(services_config_items | map(attribute='value.restart', default=''))
+             | rejectattr('1', 'equalto', 'unless-stopped') | map(attribute='0') | sort }}
+      when: not ansible_check_mode
 
     # On every run, so a failed run is retried (ADR-0050). Compose recreates
     # only the containers whose image or compose.yaml settings changed, and
