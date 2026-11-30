@@ -134,3 +134,153 @@ tests:
       - eval_time: 80m
         alertname: DeployVersionHeld
         exp_alerts: []
+
+  # DeployDrift: the latest release is the deployed one, so it never fires.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_latest_version_info{job="alloy", instance="control", version="v0.2.0"}'
+        values: "1x80"
+      - series: 'deploy_deployed_version_info{job="alloy", instance="control", version="v0.2.0"}'
+        values: "1x80"
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: DeployDrift
+        exp_alerts: []
+
+  # DeployDrift: a latest release that failed its deploy is skipped by every
+  # later run (ADR-0041), and fires after 70 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_latest_version_info{job="alloy", instance="control", version="v0.3.0"}'
+        values: "1x80"
+      - series: 'deploy_deployed_version_info{job="alloy", instance="control", version="v0.2.0"}'
+        values: "1x80"
+      - series: 'deploy_last_exit_code{job="alloy", instance="control"}'
+        values: "1 0x79"
+    alert_rule_test:
+      - eval_time: 69m
+        alertname: DeployDrift
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: DeployDrift
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+              version: v0.3.0
+            exp_annotations:
+              summary: The latest release v0.3.0 has not been the deployed version on control for over 70 minutes
+
+  # DeployDrift: a held release fires it, next to DeployVersionHeld.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_latest_version_info{job="alloy", instance="control", version="v1.0.0"}'
+        values: "1x80"
+      - series: 'deploy_pending_version_info{job="alloy", instance="control", version="v1.0.0"}'
+        values: "1x80"
+      - series: 'deploy_deployed_version_info{job="alloy", instance="control", version="v0.4.0"}'
+        values: "1x80"
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: DeployDrift
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+              version: v1.0.0
+            exp_annotations:
+              summary: The latest release v1.0.0 has not been the deployed version on control for over 70 minutes
+      - eval_time: 70m
+        alertname: DeployVersionHeld
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+              version: v1.0.0
+            exp_annotations:
+              summary: Release v1.0.0 has been held on control for over 70 minutes; raise DEPLOY_MAX_MAJOR to deploy it
+
+  # DeployDrift: a latest release older than the deployed one (ADR-0039).
+  - interval: 1m
+    input_series:
+      - series: 'deploy_latest_version_info{job="alloy", instance="control", version="v0.1.0"}'
+        values: "1x80"
+      - series: 'deploy_deployed_version_info{job="alloy", instance="control", version="v0.2.0"}'
+        values: "1x80"
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: DeployDrift
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+              version: v0.1.0
+            exp_annotations:
+              summary: The latest release v0.1.0 has not been the deployed version on control for over 70 minutes
+
+  # DeployDrift: nothing deployed yet, and the first deploy never happens.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_latest_version_info{job="alloy", instance="control", version="v0.1.0"}'
+        values: "1x80"
+    alert_rule_test:
+      - eval_time: 69m
+        alertname: DeployDrift
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: DeployDrift
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+              version: v0.1.0
+            exp_annotations:
+              summary: The latest release v0.1.0 has not been the deployed version on control for over 70 minutes
+
+  # DeployDrift: no release published, so the agent publishes no latest
+  # release and it does not fire.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_deployed_version_info{job="alloy", instance="control", version="v0.2.0"}'
+        values: "1x80"
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: DeployDrift
+        exp_alerts: []
+
+  # DeployDrift: a deploy that ends within 70 minutes of the release, even
+  # one that takes most of the hour TimeoutStartSec allows, does not fire.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_latest_version_info{job="alloy", instance="control", version="v0.3.0"}'
+        values: "1x80"
+      - series: 'deploy_deployed_version_info{job="alloy", instance="control", version="v0.2.0"}'
+        values: "1x64 stale"
+      - series: 'deploy_deployed_version_info{job="alloy", instance="control", version="v0.3.0"}'
+        values: "_x65 1x15"
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: DeployDrift
+        exp_alerts: []
+
+  # DeployDrift: one missed scrape of the control LXC does not restart the
+  # 70 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_latest_version_info{job="alloy", instance="control", version="v0.3.0"}'
+        values: "1x30 stale 1x50"
+      - series: 'deploy_deployed_version_info{job="alloy", instance="control", version="v0.2.0"}'
+        values: "1x30 stale 1x50"
+    alert_rule_test:
+      - eval_time: 69m
+        alertname: DeployDrift
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: DeployDrift
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+              version: v0.3.0
+            exp_annotations:
+              summary: The latest release v0.3.0 has not been the deployed version on control for over 70 minutes

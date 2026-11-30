@@ -39,7 +39,7 @@ A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../deci
 | Entry point | `python -m deploy_agent`, or `deploy-agent` once installed |
 | Configuration | The `.env` given by `--env-file`, `./.env` by default |
 | Repository | The clone given by `--repo-dir`, the current directory by default. Its `origin` is the GitHub repository. The agent checks out each release tag in it, so it is the agent's own clone, never one someone works in |
-| State | The directory given by `--state-dir`, `/var/lib/deploy-agent` by default. It holds `deployed-version`, `failed-versions` once a version failed, `pending-version` while a release is held, `last-success` once a run exited `0`, and `release.tfplan` during a deploy |
+| State | The directory given by `--state-dir`, `/var/lib/deploy-agent` by default. It holds `deployed-version`, `failed-versions` once a version failed, `pending-version` while a release is held, `latest-version` once a run read a release, `last-success` once a run exited `0`, and `release.tfplan` during a deploy |
 | Deploy lock | The file given by `--lock-file`, `/run/deploy-agent/deploy.lock` by default. It exists only while a deploy runs ([ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
 | Metrics | The file `deploy.prom` in the directory given by `--textfile-dir`, `/var/lib/alloy/textfile` by default, rewritten at the end of every run ([Metrics](#metrics)). Only `root` can write there |
 | Tools | `git`, `tofu`, `ansible-galaxy` and `ansible-playbook` on the `PATH` |
@@ -79,6 +79,8 @@ Versions compare as numbers: `v0.10.0` is newer than `v0.9.0`. A newer release i
 
 A newer release on `origin/main` whose major version is above `DEPLOY_MAX_MAJOR` is **held** ([ADR-0008](../decisions/0008-release-versioning.md)): the agent writes its tag to the file `pending-version` in the state directory and does not apply it ([ADR-0040](../decisions/0040-held-release-record.md)). With `DEPLOY_MAX_MAJOR=0`, `v0.4.0` is selected and `v1.0.0` is held. After the manual steps in the release notes, raise `DEPLOY_MAX_MAJOR` to `1` in the `.env`: the next run selects `v1.0.0`. Whenever the latest release is not held, the agent removes `pending-version`.
 
+Every run that reads the latest release records its tag in the file `latest-version` in the state directory, right after reading it and before any other check, through a temporary file it renames ([ADR-0054](../decisions/0054-agent-publishes-the-latest-release-for-the-drift-alert.md)). A run that fails later, such as one whose release is not on `origin/main`, still records it. A `404` removes the file. When the latest release cannot be read (GitHub unreachable, an HTTP error, a response without `tag_name`, or a tag that is not `vMAJOR.MINOR.PATCH`) the file stays as it was, so the [drift alert](monitoring.md#deploy-alerts) keeps the last release read.
+
 | Situation | Output | Exit status |
 |-----------|--------|-------------|
 | No release published yet (GitHub answers `404`) | stdout: `no release published yet, nothing to do` | `0` |
@@ -89,7 +91,7 @@ A newer release on `origin/main` whose major version is above `DEPLOY_MAX_MAJOR`
 | Latest release is newer, on `origin/main`, and its major is above `DEPLOY_MAX_MAJOR` | stderr: `release v1.0.0 is held: its major version is above DEPLOY_MAX_MAJOR=0, recorded as pending` | `0` |
 | Latest release is newer but not on `origin/main` | stderr: `release v0.3.0 is not deployed: its commit is not on origin/main` | `1` |
 | GitHub unreachable, an HTTP error, or a response without `tag_name` | stderr: `cannot read the latest release from GitHub: <reason>` | `1` |
-| A tag that is not `vMAJOR.MINOR.PATCH`, an unreadable `deployed-version` or `failed-versions`, a `pending-version` that cannot be written or removed, or a failing `git` command | stderr: names the tag, the file, or the `git` error | `1` |
+| A tag that is not `vMAJOR.MINOR.PATCH`, an unreadable `deployed-version` or `failed-versions`, a `pending-version` or `latest-version` that cannot be written or removed, or a failing `git` command | stderr: names the tag, the file, or the `git` error | `1` |
 
 Every message starts with `deploy-agent: `. In every case but a selected release, the agent takes no action and runs neither `tofu` nor `ansible-playbook`.
 
@@ -187,12 +189,13 @@ ssh root@192.168.0.200 'pct exec 201 -- pgrep -af "deploy_agent|deploy-agent|tof
 
 ### Metrics
 
-At the end of every run, whatever its outcome, the agent rewrites `deploy.prom` in the Alloy textfile directory, through a temporary file it renames ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0044](../decisions/0044-deploy-metrics-file.md)). Alloy serves it on the endpoint of the control LXC ([Grafana Alloy](platform.md#grafana-alloy)), where Prometheus alerts on a failed run, a stale agent and a held release ([Deploy alerts](monitoring.md#deploy-alerts)).
+At the end of every run, whatever its outcome, the agent rewrites `deploy.prom` in the Alloy textfile directory, through a temporary file it renames ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0044](../decisions/0044-deploy-metrics-file.md)). Alloy serves it on the endpoint of the control LXC ([Grafana Alloy](platform.md#grafana-alloy)), where Prometheus alerts on a failed run, a stale agent, a held release and drift from the latest release ([Deploy alerts](monitoring.md#deploy-alerts)).
 
 | Metric | Value |
 |--------|-------|
 | `deploy_deployed_version_info{version="v0.2.0"}` | `1`, labelled with the tag in `deployed-version`. Absent when nothing is deployed yet or the file cannot be read |
 | `deploy_pending_version_info{version="v1.0.0"}` | `1`, labelled with the tag in `pending-version`. Absent when no release is held or the file cannot be read |
+| `deploy_latest_version_info{version="v0.3.0"}` | `1`, labelled with the tag in `latest-version`: the latest release the last run that reached GitHub read. Absent before the first run that reads a release, when no release is published, or when the file cannot be read |
 | `deploy_last_exit_code` | The exit status of the run, `0` or `1` |
 | `deploy_last_success_timestamp_seconds` | The Unix time at which the last run that exited `0` ended, kept in `last-success` in the state directory. A failing run keeps the previous value. Absent until the first run that exits `0` |
 

@@ -374,3 +374,103 @@ def test_pending_version_that_cannot_be_written_is_reported(github, run, tmp_pat
     assert out == ""
     pending = tmp_path / "state" / "pending-version"
     assert err.startswith(f"deploy-agent: cannot record {pending}: ")
+
+
+# The latest release read from GitHub, for the drift alert (ADR-0054).
+
+
+def test_latest_release_read_is_recorded(github, run, tmp_path):
+    github.latest("v0.2.0")
+
+    status, _, _ = run(deployed="v0.2.0\n")
+
+    assert status == 0
+    assert (tmp_path / "state" / "latest-version").read_text(encoding="utf-8") == "v0.2.0\n"
+    assert sorted(path.name for path in (tmp_path / "state").iterdir()) == [
+        "deployed-version",
+        "last-success",
+        "latest-version",
+    ]
+
+
+def test_latest_release_is_recorded_by_a_run_that_fails_later(github, run, tmp_path):
+    github.latest("v0.3.0")
+
+    status, _, err = run(deployed="v0.2.0\n")
+
+    assert status == 1
+    assert err == (
+        "deploy-agent: release v0.3.0 is not deployed: its commit is not on origin/main\n"
+    )
+    assert (tmp_path / "state" / "latest-version").read_text(encoding="utf-8") == "v0.3.0\n"
+
+
+def test_latest_release_record_follows_each_read(github, run, tmp_path):
+    github.latest("v0.2.0")
+    run(deployed="v0.2.0\n")
+
+    github.latest("v0.1.0")
+    status, _, _ = run()
+
+    assert status == 0
+    assert (tmp_path / "state" / "latest-version").read_text(encoding="utf-8") == "v0.1.0\n"
+
+
+def test_no_published_release_removes_the_latest_release_record(github, run, tmp_path):
+    latest = tmp_path / "state" / "latest-version"
+    latest.parent.mkdir()
+    latest.write_text("v0.2.0\n", encoding="utf-8")
+    github.status = 404
+    github.body = b'{"message": "Not Found"}'
+
+    status, out, _ = run()
+
+    assert status == 0
+    assert out == "deploy-agent: no release published yet, nothing to do\n"
+    assert not latest.exists()
+
+
+def unreachable(monkeypatch, github):
+    # A port nothing listens on: the connection is refused.
+    with ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler) as server:
+        port = server.server_port
+    monkeypatch.setattr(release, "LATEST_RELEASE_URL", f"http://127.0.0.1:{port}/latest")
+
+
+def http_error(monkeypatch, github):
+    github.status = 500
+    github.body = b"{}"
+
+
+def no_tag_name(monkeypatch, github):
+    github.body = b'{"name": "no tag"}'
+
+
+def invalid_tag(monkeypatch, github):
+    github.latest("v0.2.0-rc.1")
+
+
+@pytest.mark.parametrize("failure", [unreachable, http_error, no_tag_name, invalid_tag])
+def test_unreadable_latest_release_keeps_the_record(github, run, tmp_path, monkeypatch, failure):
+    latest = tmp_path / "state" / "latest-version"
+    latest.parent.mkdir()
+    latest.write_text("v0.2.0\n", encoding="utf-8")
+    failure(monkeypatch, github)
+
+    status, _, _ = run(deployed="v0.1.0\n")
+
+    assert status == 1
+    assert latest.read_text(encoding="utf-8") == "v0.2.0\n"
+
+
+def test_latest_version_that_cannot_be_written_is_reported(github, run, tmp_path):
+    github.latest("v0.2.0")
+    # A directory where the latest-version file should be.
+    latest = tmp_path / "state" / "latest-version"
+    latest.mkdir(parents=True)
+
+    status, out, err = run(deployed="v0.1.0\n")
+
+    assert status == 1
+    assert out == ""
+    assert err.startswith(f"deploy-agent: cannot record {latest}: ")

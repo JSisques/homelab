@@ -37,3 +37,17 @@ groups:
         for: 70m
         annotations:
           summary: "Release {{ $labels.version }} has been held on {{ $labels.instance }} for over 70 minutes; raise DEPLOY_MAX_MAJOR to deploy it"
+
+      # Drift: the latest release the agent read is not the deployed version
+      # (ADR-0054). Fires for a failed latest release, a held one, one older
+      # than the deployed version, and one never deployed; not while no
+      # release is published. max_over_time on both sides bridges a missed
+      # scrape, which would otherwise restart the 70 minutes.
+      - alert: DeployDrift
+        expr: >-
+          max_over_time(deploy_latest_version_info{job="alloy"}[5m])
+          unless on(instance, version)
+          max_over_time(deploy_deployed_version_info{job="alloy"}[5m])
+        for: 70m
+        annotations:
+          summary: "The latest release {{ $labels.version }} has not been the deployed version on {{ $labels.instance }} for over 70 minutes"

@@ -33,6 +33,7 @@ def test_successful_deploy_publishes_every_metric(github, run, textfile_dir, clo
     assert status == 0
     assert samples(textfile_dir) == {
         'deploy_deployed_version_info{version="v0.2.0"}': "1",
+        'deploy_latest_version_info{version="v0.2.0"}': "1",
         "deploy_last_exit_code": "0",
         "deploy_last_success_timestamp_seconds": "1700000000",
     }
@@ -47,6 +48,7 @@ def test_held_release_publishes_the_pending_version(github, run, textfile_dir, c
     assert samples(textfile_dir) == {
         'deploy_deployed_version_info{version="v0.4.0"}': "1",
         'deploy_pending_version_info{version="v1.0.0"}': "1",
+        'deploy_latest_version_info{version="v1.0.0"}': "1",
         "deploy_last_exit_code": "0",
         "deploy_last_success_timestamp_seconds": "1700000000",
     }
@@ -64,14 +66,63 @@ def test_failed_run_keeps_the_last_success_timestamp(github, run, tools, textfil
     assert status == 1
     assert samples(textfile_dir) == {
         'deploy_deployed_version_info{version="v0.2.0"}': "1",
+        'deploy_latest_version_info{version="v0.4.0"}': "1",
         "deploy_last_exit_code": "1",
         "deploy_last_success_timestamp_seconds": "1700000000",
     }
 
 
-def test_failed_first_run_publishes_only_the_exit_code(github, run, tools, textfile_dir, clock):
+def test_failed_first_run_publishes_the_latest_release(github, run, tools, textfile_dir, clock):
     github.latest("v0.2.0")
     tools.behave(exit={"tofu apply": 1})
+
+    status, _, _ = run()
+
+    assert status == 1
+    assert samples(textfile_dir) == {
+        'deploy_latest_version_info{version="v0.2.0"}': "1",
+        "deploy_last_exit_code": "1",
+    }
+
+
+def test_unreadable_github_keeps_the_last_latest_release(github, run, textfile_dir, clock):
+    github.latest("v0.2.0")
+    run(deployed="v0.2.0\n")
+
+    github.status = 500
+    github.body = b"{}"
+    status, _, _ = run()
+
+    assert status == 1
+    assert samples(textfile_dir) == {
+        'deploy_deployed_version_info{version="v0.2.0"}': "1",
+        'deploy_latest_version_info{version="v0.2.0"}': "1",
+        "deploy_last_exit_code": "1",
+        "deploy_last_success_timestamp_seconds": "1700000000",
+    }
+
+
+def test_no_published_release_publishes_no_latest_release(github, run, textfile_dir, clock):
+    github.latest("v0.2.0")
+    run(deployed="v0.2.0\n")
+
+    github.status = 404
+    github.body = b'{"message": "Not Found"}'
+    status, _, _ = run()
+
+    assert status == 0
+    assert samples(textfile_dir) == {
+        'deploy_deployed_version_info{version="v0.2.0"}': "1",
+        "deploy_last_exit_code": "0",
+        "deploy_last_success_timestamp_seconds": "1700000000",
+    }
+
+
+def test_unreadable_latest_version_is_left_out(github, run, tmp_path, textfile_dir, clock):
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / "latest-version").write_text("garbage\n", encoding="utf-8")
+    github.status = 500
+    github.body = b"{}"
 
     status, _, _ = run()
 
@@ -113,6 +164,9 @@ def test_metrics_are_in_the_prometheus_text_format(github, run, textfile_dir, cl
         'deploy_deployed_version_info{version="v0.2.0"} 1\n'
         "# HELP deploy_pending_version_info The release held above DEPLOY_MAX_MAJOR.\n"
         "# TYPE deploy_pending_version_info gauge\n"
+        "# HELP deploy_latest_version_info The latest release the agent read from GitHub.\n"
+        "# TYPE deploy_latest_version_info gauge\n"
+        'deploy_latest_version_info{version="v0.2.0"} 1\n'
         "# HELP deploy_last_exit_code The exit status of the last run.\n"
         "# TYPE deploy_last_exit_code gauge\n"
         "deploy_last_exit_code 0\n"
