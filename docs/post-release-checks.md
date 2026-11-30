@@ -100,6 +100,32 @@ Details: [domains/monitoring.md](domains/monitoring.md#check-the-prometheus-acce
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-loki-acceptance-criteria).
 
+### Journal shipped to Loki ([#86](https://github.com/JSisques/homelab/issues/86))
+
+- [ ] Every LXC and the host send their journal:
+
+  ```bash
+  curl -fsG http://192.168.0.202:3100/loki/api/v1/label/instance/values | jq -r '.data[]'
+  # control, host, monitoring
+  ```
+
+- [ ] The deploy agent's logs and a container's logs can be filtered by LXC:
+
+  ```bash
+  curl -fsG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="control", unit="deploy-agent.service"}' | jq -r '.data.result[].values[][1]' | head -3
+  # deploy-agent: vX.Y.Z ...
+  curl -fsG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="monitoring", container="services-loki-1"}' | jq -r '.data.result[].values[][1]' | head -3
+  # Loki's own log lines
+  ```
+
+- [ ] Alloy has no access to the Docker socket:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 202 -- runuser -u alloy -- test -w /var/run/docker.sock; echo $?'   # 1
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-loki-acceptance-criteria).
+
 ### Alertmanager ([#87](https://github.com/JSisques/homelab/issues/87))
 
 Before the release is deployed, `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID` must be in the `.env` of the control LXC, or the deploy fails ([Telegram](domains/monitoring.md#telegram)).

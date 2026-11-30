@@ -1,6 +1,7 @@
 // Grafana Alloy on every LXC and on the Proxmox host (ADR-0005, ADR-0048),
-// from the platform Alloy role. Prometheus, in the monitoring LXC, scrapes
-// these metrics (see docs/domains/monitoring.md):
+// from the platform Alloy role. It ships the systemd journal to Loki, and
+// Prometheus, in the monitoring LXC, scrapes these metrics (see
+// docs/domains/monitoring.md):
 // http://<address>:12345/api/v0/component/prometheus.exporter.unix.system/metrics
 
 // System metrics of the machine, plus every *.prom file in the textfile
@@ -8,5 +9,43 @@
 prometheus.exporter.unix "system" {
   textfile {
     directory = "/var/lib/alloy/textfile"
+  }
+}
+
+// The systemd journal of the machine, container logs included, since Docker
+// logs to it (ADR-0047). Alloy reads it as a member of the systemd-journal
+// group, with no access to the Docker socket. The instance label is the
+// LXC's name, or "host" for the Proxmox host, as in Prometheus; the role sets
+// it in /etc/default/alloy.
+loki.source.journal "system" {
+  forward_to    = [loki.write.monitoring.receiver]
+  relabel_rules = loki.relabel.journal.rules
+  labels        = {
+    instance = sys.env("ALLOY_INSTANCE"),
+  }
+}
+
+// Labels from journal fields. A field the entry does not have adds no label:
+// only Docker's entries have CONTAINER_NAME.
+loki.relabel "journal" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+
+  rule {
+    source_labels = ["__journal_container_name"]
+    target_label  = "container"
+  }
+}
+
+// Loki in the monitoring LXC (docs/domains/monitoring.md#loki). While it is
+// unreachable, Alloy retries each batch for a few minutes and then drops it;
+// the lines stay in the local journal.
+loki.write "monitoring" {
+  endpoint {
+    url = "http://192.168.0.202:3100/loki/api/v1/push"
   }
 }

@@ -92,6 +92,7 @@ Stores the logs of every LXC and of the Proxmox host, which Grafana Alloy reads 
 | Storage | Chunks and a TSDB index on the filesystem, in the named volume `services_loki-data` on the disk of the LXC. No backup | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Retention | 30 days (`limits_config.retention_period: 30d`). The compactor deletes older logs, and only because `compactor.retention_enabled` is `true`: without it, `retention_period` deletes nothing | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Push and query API | `http://192.168.0.202:3100`, with no authentication. Reachable only from the LAN and the VPN. Pushes go to `/loki/api/v1/push` | [ADR-0010](../decisions/0010-vpn-only-access.md) |
+| Sources | The systemd journal of every LXC and of the host, container logs included, pushed by their Alloy. Each stream has `instance`, the LXC's name or `host`, `unit`, the systemd unit, and, on container logs, `container` ([Grafana Alloy](platform.md#grafana-alloy)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Configuration | [`monitoring/monitoring/loki/loki.yaml`](../../monitoring/monitoring/loki/loki.yaml). The whole folder is mounted at `/etc/loki`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
 
 The `Loki config` CI check fails the pull request if `loki -verify-config`, from the pinned image, rejects the configuration ([CI checks](../repository.md#ci-checks)).
@@ -111,6 +112,24 @@ curl -fsG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'qu
 # Retention: the compactor deletes logs older than 30 days
 curl -fs http://192.168.0.202:3100/config | yq '.compactor.retention_enabled, .limits_config.retention_period'
 # true, 30d
+
+# The journal of every LXC and of the host arrives, labelled by instance
+curl -fsG http://192.168.0.202:3100/loki/api/v1/label/instance/values | jq -r '.data[]'
+# control, host, monitoring
+
+# The deploy agent's logs, filtered by LXC and unit
+curl -fsG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="control", unit="deploy-agent.service"}' | jq -r '.data.result[].values[][1]' | head -3
+# deploy-agent: vX.Y.Z is already deployed, nothing to do
+
+# A container's logs, filtered by LXC and container
+curl -fsG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="monitoring", container="services-loki-1"}' | jq -r '.data.result[].values[][1]' | head -3
+# Loki's own log lines
+
+# Alloy has no access to the Docker socket: in every LXC
+ssh root@192.168.0.200 'pct exec 202 -- id alloy'
+# groups=...(alloy),...(adm),...(systemd-journal): no docker
+ssh root@192.168.0.200 'pct exec 202 -- runuser -u alloy -- test -w /var/run/docker.sock; echo $?'
+# 1
 
 # Limits and restart policy
 ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-loki-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"

@@ -1,0 +1,5 @@
+# Defaults of the platform Alloy role.
+
+# The instance label of the logs Alloy ships to Loki: the LXC's name, which is
+# its inventory name. host.yaml sets "host" for the Proxmox host.
+alloy_instance: "{{ inventory_hostname }}"
