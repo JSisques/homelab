@@ -238,6 +238,39 @@ jobs:
             echo "::error::Grafana could not load a dashboard of monitoring/monitoring/grafana/dashboards/"
             status=1
           fi
+          # Every dashboard file is in the Homelab folder, and refers only to
+          # provisioned data sources, by uid. Provisioning reads the folder
+          # every 30 seconds, so a missing dashboard is waited for.
+          for file in monitoring/monitoring/grafana/dashboards/*.json; do
+            [ -e "$file" ] || continue
+            uid=$(jq -r '.uid // empty' "$file")
+            if [ -z "$uid" ]; then
+              echo "::error file=$file::The dashboard has no uid"
+              status=1
+              continue
+            fi
+            folder=
+            for _ in $(seq 20); do
+              if dashboard=$(curl -fs -u "admin:$GRAFANA_PASSWORD" "http://localhost:3000/api/dashboards/uid/$uid"); then
+                folder=$(jq -r '.meta.folderUid' <<<"$dashboard")
+                break
+              fi
+              sleep 3
+            done
+            if [ "$folder" != homelab ]; then
+              echo "::error file=$file::The dashboard $uid is not in the Homelab folder"
+              status=1
+            fi
+            # A reference is an object with a uid, or a legacy string, a name
+            # or uid; a $variable is resolved by Grafana, not provisioned.
+            unknown=$(jq -r '[.. | objects | select(has("datasource")) | .datasource
+                | if type == "object" then .uid else . end | strings | select(startswith("$") | not)] | unique | .[]' "$file" \
+              | grep -vxF -f <(printf '%s\n' "$datasources") | paste -sd ' ' || true)
+            if [ -n "$unknown" ]; then
+              echo "::error file=$file::The dashboard $uid refers to data sources that are not provisioned: $unknown"
+              status=1
+            fi
+          done
           exit "$status"
 
   blackbox:

@@ -225,6 +225,30 @@ G=http://192.168.0.202:3000
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-grafana-acceptance-criteria).
 
+### LXC overview dashboard ([#94](https://github.com/JSisques/homelab/issues/94))
+
+After the Grafana checks above, with the same variables loaded.
+
+- [ ] The dashboard is in the `Homelab` folder, provisioned from Git:
+
+  ```bash
+  curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/dashboards/uid/lxc-overview" | jq -r '"\(.dashboard.title) \(.meta.folderUid) \(.meta.provisioned)"'
+  # LXC overview homelab true
+  ```
+
+- [ ] Its `LXC` variable offers every LXC and the host:
+
+  ```bash
+  curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+    -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"group by (instance) (node_cpu_seconds_total{job=\"alloy\"})","instant":true}]}' \
+    | jq -r '.results.A.frames[].schema.fields[1].labels.instance'
+  # control, host, monitoring
+  ```
+
+- [ ] In `http://192.168.0.202:3000/d/lxc-overview`, picking `monitoring` in `LXC` shows only `monitoring`, with data in every panel.
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-lxc-overview-dashboard-acceptance-criteria).
+
 ### Blackbox exporter ([#89](https://github.com/JSisques/homelab/issues/89))
 
 - [ ] The three checks succeed:
