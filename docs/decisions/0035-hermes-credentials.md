@@ -39,9 +39,27 @@ Checked on 2026-11-28:
 - Every Hermes credential is covered by the `.env` backups. Recreating the Hermes LXC needs no manual login.
 - Each credential can be revoked on its own.
 - **Before the pilot:**
-  - Check with a one-shot `claude -p` run that the `setup-token` token works unattended.
+  - Check with a one-shot `claude -p` run that the `setup-token` token works unattended. **Done on 2026-11-30 with Claude Code 2.1.332: it works** ([#138](https://github.com/JSisques/homelab/issues/138)).
+    - Setup: a clean `debian:13` container, no TTY (`tty` prints `not a tty`), no `~/.claude/.credentials.json`, and only `CLAUDE_CODE_OAUTH_TOKEN` in the environment. That is the variable the [authentication docs](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token) name for this token.
+    - Result: `claude -p "Reply with OK" </dev/null` exited `0` and printed `OK`. Without the token, the same run exits `1` with `Not logged in · Please run /login`.
+    - Domains looked up during the run, recorded from DNS queries: `api.anthropic.com` and `http-intake.logs.us5.datadoghq.com` (Claude Code telemetry). Installing Claude Code is not included.
+    - Lifetime: the same docs say `claude setup-token` generates a **one-year** token.
+    - Steps to repeat the check, run from the owner's PC with the token copied to the clipboard. The script is a PowerShell single-quoted string, so its inner single quotes are doubled. It uses no double quotes because Windows PowerShell 5.1 strips them from arguments to `docker`.
+
+      ```powershell
+      $env:CLAUDE_CODE_OAUTH_TOKEN = (Get-Clipboard -Raw) -replace '\s',''
+      docker run --rm --cap-add NET_RAW --cap-add NET_ADMIN -e CLAUDE_CODE_OAUTH_TOKEN debian:13 bash -c '
+        apt-get update -qq && apt-get install -y -qq curl ca-certificates tcpdump >/dev/null 2>&1
+        curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1
+        export PATH=$HOME/.local/bin:$PATH; claude --version
+        tcpdump -i any -n -l udp port 53 2>/dev/null > /tmp/dns.log & sleep 2
+        claude -p ''Reply with OK'' </dev/null; echo exit code: $?; sleep 2; kill %1
+        grep -oE ''(A|AAAA)\? [^ ]+'' /tmp/dns.log | awk ''{print $2}'' | sed ''s/\.$//'' | sort -u'
+      Remove-Item Env:CLAUDE_CODE_OAUTH_TOKEN
+      ```
+
   - Find out how OpenCode loads the Go key without `/connect`. If there is no clean way, running `/connect` once by hand in the LXC is the fallback, and that key is then outside the `.env`.
-- The Claude Code token has to be regenerated when it expires.
+- The Claude Code token has to be regenerated when it expires, one year after it is generated.
 - The commands that generate each credential are documented in the `ai` domain document when the domain is built.
 
 ## Alternatives rejected
