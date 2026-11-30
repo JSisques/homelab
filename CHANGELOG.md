@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.2.0](https://github.com/JSisques/homelab/compare/v0.1.0...v0.2.0) (2026-11-30)
+
+
+### Features
+
+* **control:** refuse a plan that shrinks the disk of an lxc ([#105](https://github.com/JSisques/homelab/issues/105)) ([a50191c](https://github.com/JSisques/homelab/commit/a50191cf09f08e669fbb09998ac9a62d91760a0f))
+* **control:** run platform/services.yaml after the base playbook ([#99](https://github.com/JSisques/homelab/issues/99)) ([315fcc8](https://github.com/JSisques/homelab/commit/315fcc8fef26f28a0d07fc845d5e3c37dfcfa193))
+* **monitoring:** add a deploy agent dashboard ([#134](https://github.com/JSisques/homelab/issues/134)) ([8838f02](https://github.com/JSisques/homelab/commit/8838f0263a8cd8010f5b759f9a0c2fc15bf925da))
+* **monitoring:** add an availability dashboard ([#135](https://github.com/JSisques/homelab/issues/135)) ([1e428f0](https://github.com/JSisques/homelab/commit/1e428f0cef88a44c36031c1100542c028cd7e72a))
+* **monitoring:** add an LXC overview dashboard ([#133](https://github.com/JSisques/homelab/issues/133)) ([911b69c](https://github.com/JSisques/homelab/commit/911b69ca5735288cd35be42c790c8ba703296107))
+* **monitoring:** alert on a failed deploy, a stale agent and a held release ([#125](https://github.com/JSisques/homelab/issues/125)) ([62a5cd1](https://github.com/JSisques/homelab/commit/62a5cd12ddeef4b74def5759190d991019957328))
+* **monitoring:** alert when a container is down or keeps restarting ([#132](https://github.com/JSisques/homelab/issues/132)) ([acb07c4](https://github.com/JSisques/homelab/commit/acb07c4316c75dacf38603bf05fbef950f1f31be))
+* **monitoring:** alert when a filesystem is almost full ([#130](https://github.com/JSisques/homelab/issues/130)) ([b4019c6](https://github.com/JSisques/homelab/commit/b4019c60331e62c9ebaf2f89806fa9384ed77914))
+* **monitoring:** alert while the deployed version differs from the latest release ([#128](https://github.com/JSisques/homelab/issues/128)) ([7021c47](https://github.com/JSisques/homelab/commit/7021c4766a859672eabf9085a2ea62b828a2c217))
+* **monitoring:** check availability with the blackbox exporter ([#122](https://github.com/JSisques/homelab/issues/122)) ([a896e41](https://github.com/JSisques/homelab/commit/a896e41727c76cd8c7f1eaf561725d7b617fe52d))
+* **monitoring:** define the monitoring lxc ([#110](https://github.com/JSisques/homelab/issues/110)) ([3b6b19b](https://github.com/JSisques/homelab/commit/3b6b19b6f0b144cfba1b4e513b8962d575d17fa8))
+* **monitoring:** run grafana with its data sources from git ([#120](https://github.com/JSisques/homelab/issues/120)) ([37aa2c9](https://github.com/JSisques/homelab/commit/37aa2c9463f15ea273c6a537d907dad56d34fdb5))
+* **monitoring:** run loki with 30 days of retention ([#113](https://github.com/JSisques/homelab/issues/113)) ([c59e678](https://github.com/JSisques/homelab/commit/c59e67894077759e25b8c525fac0b1ba26135708))
+* **monitoring:** run prometheus and scrape every alloy endpoint ([#111](https://github.com/JSisques/homelab/issues/111)) ([69f7fe1](https://github.com/JSisques/homelab/commit/69f7fe13b3a43ae2a56a10ee8988bdab358cec4b))
+* **monitoring:** send alerts to telegram through alertmanager ([#116](https://github.com/JSisques/homelab/issues/116)) ([07d2f68](https://github.com/JSisques/homelab/commit/07d2f689ba0d0c99ac850d504c09020831108700)), closes [#87](https://github.com/JSisques/homelab/issues/87)
+* **monitoring:** send the dead man's switch heartbeat to healthchecks.io ([#129](https://github.com/JSisques/homelab/issues/129)) ([fffe2f4](https://github.com/JSisques/homelab/commit/fffe2f4070684527cabfe881b6d27c337fa01b39))
+* **platform:** deliver to each lxc only the secrets it declares ([#108](https://github.com/JSisques/homelab/issues/108)) ([3c54cff](https://github.com/JSisques/homelab/commit/3c54cff4316d2cad9d81c4e05f779c35b82a5748))
+* **platform:** deploy the compose project of every lxc ([#100](https://github.com/JSisques/homelab/issues/100)) ([9df1421](https://github.com/JSisques/homelab/commit/9df14216d854cb92e0592c8b8980a6cf42f35113))
+* **platform:** install grafana alloy on the proxmox host ([#72](https://github.com/JSisques/homelab/issues/72)) ([44534df](https://github.com/JSisques/homelab/commit/44534dfe986495fd7cade343cfe1531029ec54d3))
+* **platform:** make the lxc disk size configurable ([#102](https://github.com/JSisques/homelab/issues/102)) ([50d4d0b](https://github.com/JSisques/homelab/commit/50d4d0bde0a640ddc8d4aa131bf2dcdef5f7bd30))
+* **platform:** publish container state as a textfile metric in every lxc ([#131](https://github.com/JSisques/homelab/issues/131)) ([90dfdb6](https://github.com/JSisques/homelab/commit/90dfdb6fd75b77cd341adc9f5d6b140080d58a52))
+* **platform:** recreate changed services, retry compose and delete removed files ([#101](https://github.com/JSisques/homelab/issues/101)) ([0d00d3e](https://github.com/JSisques/homelab/commit/0d00d3e5140fc40aff18191ef7138b740eeec5e7))
+* **platform:** refuse a compose service that does not restart unless stopped ([#115](https://github.com/JSisques/homelab/issues/115)) ([6aae756](https://github.com/JSisques/homelab/commit/6aae75617fcea36d299dd425cec3ab8de41dc6c7))
+* **platform:** send docker container logs to the journal ([#104](https://github.com/JSisques/homelab/issues/104)) ([da255d4](https://github.com/JSisques/homelab/commit/da255d4f9035e1d9c7109f59ba154ec1517884b0))
+* **platform:** ship the journal of every lxc and the host to loki ([#119](https://github.com/JSisques/homelab/issues/119)) ([afac650](https://github.com/JSisques/homelab/commit/afac650f91b7f05e90f79c4ddcef53a50c199dea))
+
 ## 0.1.0 (2026-11-29)
 
 
