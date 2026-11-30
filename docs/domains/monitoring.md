@@ -114,7 +114,7 @@ One receiver, `telegram`, for every alert. Alerts are grouped by `alertname` and
 
 The deploy writes both to `/opt/services/.secrets`, and Compose passes them to the container as environment variables. Alertmanager reads a token and a chat ID only from its configuration or from files, so the entrypoint in `compose.yaml` writes them to `/run/telegram/`, a `tmpfs` owned by the `nobody` user Alertmanager runs as, with mode `0600`, removes them from its environment, and starts Alertmanager. Only those files are on a `tmpfs`: the values are also in `/opt/services/.secrets` (`0600`, `root`) and in the container's configuration (`docker inspect`), both readable only by `root` in the LXC, as for every secret of an LXC.
 
-Both keys must be in the `.env` of the control LXC before the deploy of the release that adds Alertmanager: a missing one fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)).
+Both keys must be in the `.env` of the control LXC, `/etc/deploy-agent/.env`, before the deploy of the release that adds Alertmanager: a missing one fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)). Add them to your `.env` and to its backup ([ADR-0006](../decisions/0006-secrets-management.md)), then to the copy in the LXC, by editing it or by running the agent playbook again ([Install the agent](control.md#install-the-agent)). Check the pair first: `curl -s "https://api.telegram.org/bot<token>/sendMessage" -d chat_id=<chat ID> -d text=test` returns `"ok":true` and the message arrives.
 
 ### Check the Alertmanager acceptance criteria
 
