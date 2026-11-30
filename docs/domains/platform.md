@@ -14,7 +14,7 @@ The host is installed unattended from a USB stick: the Proxmox VE ISO with an `a
 | Setting | Value | Decided by |
 |---------|-------|------------|
 | Proxmox VE | `9.3-1`, the latest ISO on 2026-11-29. Not tracked by Renovate: a newer ISO means changing the version and checksum in this document | |
-| FQDN | `pve.home.arpa`. `home.arpa` is reserved for home networks (RFC 8375); the internal domain for services is still open ([open questions](../open-questions.md)) | Owner, 2026-11-29 |
+| FQDN | `pve.home.arpa`. `home.arpa` is reserved for home networks (RFC 8375); services are named under `homelab.jsisques.net` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) | Owner, 2026-11-29 |
 | Locale | Keyboard `es`, country `es`, time zone `Europe/Madrid` | Owner, 2026-11-29 |
 | Network | `192.168.0.200/24`, gateway and DNS `192.168.0.1`, on the network card whose MAC address is `PROXMOX_NIC_MAC` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
 | Disk | `ext4` on LVM-thin, on the disk whose serial (`ID_SERIAL_SHORT`) is `PROXMOX_DISK_SERIAL`. No other disk can match, so no other disk is wiped | Owner, 2026-11-29 |
@@ -294,7 +294,7 @@ One root module and one state for the whole homelab ([ADR-0026](../decisions/002
 | State | `s3://jsisques-homelab-tofu-state/homelab.tfstate`, region `eu-south-2` | [ADR-0018](../decisions/0018-state-bucket-on-aws-s3.md) |
 | Lock | `use_lockfile = true`: a `homelab.tfstate.tflock` object next to the state | [ADR-0018](../decisions/0018-state-bucket-on-aws-s3.md) |
 | Encryption | `pbkdf2` key provider and `aes_gcm` method, enforced for the state and saved plans | [ADR-0007](../decisions/0007-encrypted-remote-state.md) |
-| Proxmox API | `https://192.168.0.200:8006/`, self-signed certificate accepted (`insecure = true`) until internal TLS is decided ([open questions](../open-questions.md)) | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
+| Proxmox API | `https://192.168.0.200:8006/`, self-signed certificate accepted (`insecure = true`). Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)); the host keeps its self-signed one | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
 
 ### `.env` keys
 

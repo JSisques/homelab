@@ -4,7 +4,8 @@ provider "proxmox" {
   # The host address is static, set by the answer.toml (ADR-0022).
   endpoint = "https://192.168.0.200:8006/"
 
-  # The host serves its self-signed certificate. Internal TLS is still an open
-  # question (docs/open-questions.md); the API is reachable only from the LAN.
+  # The host serves its self-signed certificate. Certificates for service names
+  # come with the network domain (ADR-0056); the API is reachable only from
+  # the LAN.
   insecure = true
 }
