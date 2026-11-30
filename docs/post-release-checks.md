@@ -102,8 +102,6 @@ Details: [domains/monitoring.md](domains/monitoring.md#check-the-loki-acceptance
 
 ### Journal shipped to Loki ([#86](https://github.com/JSisques/homelab/issues/86))
 
-The host's Alloy changes only when [Configure the host](domains/platform.md#configure-the-host) runs again; the deploy agent updates the Alloy of every LXC.
-
 - [ ] Every LXC and the host send their journal:
 
   ```bash
