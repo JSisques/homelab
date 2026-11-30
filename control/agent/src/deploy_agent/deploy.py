@@ -31,6 +31,9 @@ SERVICES_PLAYBOOK = "platform/services.yaml"
 # Every domain inventory; platform/lxc/tests holds fixtures one level deeper.
 LXC_INVENTORIES = "*/lxc.yaml"
 
+# The resource type of an LXC, whose disk the plan guard checks.
+CONTAINER = "proxmox_virtual_environment_container"
+
 # Saved in the state directory, and removed once applied or refused.
 PLAN_FILE = "release.tfplan"
 
@@ -40,11 +43,18 @@ class DeployError(Exception):
 
 
 class PlanRefused(DeployError):
-    """The plan destroys or replaces resources, so it is not applied (ADR-0024)."""
+    """The plan destroys or replaces resources, or shrinks the disk of an LXC, so it is not
+    applied (ADR-0024)."""
 
-    def __init__(self, addresses: list[str]):
-        super().__init__(f"the plan destroys or replaces {', '.join(addresses)}")
-        self.addresses = addresses
+    def __init__(self, destroyed: list[str], shrunk: list[str]):
+        reasons = []
+        if destroyed:
+            reasons.append(f"destroys or replaces {', '.join(destroyed)}")
+        if shrunk:
+            reasons.append(f"shrinks the disk of {', '.join(shrunk)}")
+        super().__init__(f"the plan {' and '.join(reasons)}")
+        self.destroyed = destroyed
+        self.shrunk = shrunk
 
 
 @contextmanager
@@ -93,6 +103,36 @@ def destructive_changes(plan_json: str) -> list[str]:
         raise DeployError("tofu show -json did not return a readable plan") from error
 
 
+def _disk_size(values) -> int | float | None:
+    try:
+        size = values["disk"][0]["size"]
+    except (TypeError, KeyError, IndexError):
+        return None
+    return size if isinstance(size, int | float) and not isinstance(size, bool) else None
+
+
+def shrunk_disks(plan_json: str) -> list[str]:
+    """Return the address of every LXC whose root disk the plan makes smaller.
+
+    The provider plans it as an update in place, but Proxmox cannot shrink a disk, so
+    `tofu apply` would fail partway through the release.
+    """
+    try:
+        changes = json.loads(plan_json).get("resource_changes") or []
+        shrunk = set()
+        for change in changes:
+            if change.get("type") != CONTAINER:
+                continue
+            before = _disk_size(change["change"].get("before"))
+            after = _disk_size(change["change"].get("after"))
+            # A new LXC has no size before; an unknown size cannot be compared.
+            if before is not None and after is not None and after < before:
+                shrunk.add(change["address"])
+        return sorted(shrunk)
+    except (ValueError, TypeError, KeyError, AttributeError) as error:
+        raise DeployError("tofu show -json did not return a readable plan") from error
+
+
 def _execute(command: list[str], repo_dir: Path, env: dict[str, str], name: str, **options):
     # The tools write to the same stdout as the agent; keep the lines in order.
     sys.stdout.flush()
@@ -126,8 +166,9 @@ def _apply_infrastructure(repo_dir: Path, state_dir: Path, env: dict[str, str]) 
         if shown.returncode != 0:
             raise DeployError(f"tofu show failed with exit status {shown.returncode}")
         destroyed = destructive_changes(shown.stdout)
-        if destroyed:
-            raise PlanRefused(destroyed)
+        shrunk = shrunk_disks(shown.stdout)
+        if destroyed or shrunk:
+            raise PlanRefused(destroyed, shrunk)
         # Only the saved plan: nothing that appeared after it was checked is applied.
         _run([*TOFU, "apply", "-input=false", str(plan)], repo_dir, env, "tofu apply")
     finally:
