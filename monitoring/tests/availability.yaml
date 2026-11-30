@@ -1,0 +1,84 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/availability.yaml, run
+# by the Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+rule_files:
+  - ../monitoring/prometheus/rules/availability.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A failing check fires after 3 minutes, not before; a passing one never.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox", instance="http://192.168.0.202:3000/api/health", module="http_2xx"}'
+        values: "0x5"
+      - series: 'up{job="blackbox", instance="http://192.168.0.202:3000/api/health", module="http_2xx"}'
+        values: "1x5"
+      - series: 'probe_success{job="blackbox", instance="http://192.168.0.202:9090/-/healthy", module="http_2xx"}'
+        values: "1x5"
+      - series: 'up{job="blackbox", instance="http://192.168.0.202:9090/-/healthy", module="http_2xx"}'
+        values: "1x5"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ProbeFailed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ProbeFailed
+        exp_alerts:
+          - exp_labels:
+              job: blackbox
+              instance: http://192.168.0.202:3000/api/health
+              module: http_2xx
+            exp_annotations:
+              summary: http://192.168.0.202:3000/api/health has failed its availability check for 3 minutes
+
+  # A check that recovers before 3 minutes does not fire.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox", instance="https://192.168.0.200:8006/", module="http_2xx_self_signed"}'
+        values: "0 0 1 0 0 1"
+      - series: 'up{job="blackbox", instance="https://192.168.0.200:8006/", module="http_2xx_self_signed"}'
+        values: "1x5"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ProbeFailed
+        exp_alerts: []
+
+  # The blackbox exporter stops answering partway: the 3 minutes count from
+  # then, not from the first sample.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox", instance="http://192.168.0.202:9090/-/healthy", module="http_2xx"}'
+        values: "1 1 _ _ _ _"
+      - series: 'up{job="blackbox", instance="http://192.168.0.202:9090/-/healthy", module="http_2xx"}'
+        values: "1 1 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ProbeFailed
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ProbeFailed
+        exp_alerts:
+          - exp_labels:
+              job: blackbox
+              instance: http://192.168.0.202:9090/-/healthy
+              module: http_2xx
+            exp_annotations:
+              summary: http://192.168.0.202:9090/-/healthy has failed its availability check for 3 minutes
+
+  # The blackbox exporter does not answer: no probe_success, every check
+  # fires through up.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="blackbox", instance="https://192.168.0.200:8006/", module="http_2xx_self_signed"}'
+        values: "0x5"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ProbeFailed
+        exp_alerts:
+          - exp_labels:
+              job: blackbox
+              instance: https://192.168.0.200:8006/
+              module: http_2xx_self_signed
+            exp_annotations:
+              summary: https://192.168.0.200:8006/ has failed its availability check for 3 minutes

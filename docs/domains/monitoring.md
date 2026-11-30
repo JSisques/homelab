@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager and Grafana.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and the blackbox exporter.
 
 ## Monitoring LXC
 
@@ -44,18 +44,19 @@ Collects the metrics of every LXC and of the Proxmox host by scraping their Graf
 | Web interface and API | `http://192.168.0.202:9090`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
 | Scrape interval | 15 seconds | |
 | Alerts | Sent to [Alertmanager](#alertmanager), at `alertmanager:9093`, its service name in the same Compose project | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Alert rules | Every file in [`monitoring/monitoring/prometheus/rules/`](../../monitoring/monitoring/prometheus/rules/), such as [`availability.yaml`](#availability-alert). Their `promtool` unit tests are in [`monitoring/tests/`](../../monitoring/tests/), which is not deployed | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Configuration | [`monitoring/monitoring/prometheus/prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), rendered with every `<domain>/lxc.yaml` at each deploy. The whole folder is mounted at `/etc/prometheus`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Scrape targets
 
-One job, `alloy`, with the path of the Alloy endpoint, `/api/v0/component/prometheus.exporter.unix.system/metrics`, on port `12345` ([Grafana Alloy](platform.md#grafana-alloy)). Its targets are:
+Two jobs: `alloy`, below, and `blackbox`, the [availability checks](#blackbox-exporter). The `alloy` job has the path of the Alloy endpoint, `/api/v0/component/prometheus.exporter.unix.system/metrics`, on port `12345` ([Grafana Alloy](platform.md#grafana-alloy)). Its targets are:
 
 | Target | `instance` label |
 |--------|------------------|
 | `192.168.0.200:12345`, the Proxmox host | `host` |
 | `<ip>:12345` of every LXC in every `<domain>/lxc.yaml` | The LXC's name, such as `control` or `monitoring` |
 
-A new LXC needs no change here: the next deploy renders the template with its inventory, and Prometheus scrapes it. The `Prometheus config` CI check renders the template the same way and fails the pull request if `promtool check config` rejects the result ([CI checks](../repository.md#ci-checks)). Every metric an LXC or the host writes to its textfile directory is in the same job, such as `deploy_last_exit_code{instance="control"}` ([Metrics](control.md#metrics)) and `host_reboot_required{instance="host"}`.
+A new LXC needs no change here: the next deploy renders the template with its inventory, and Prometheus scrapes it. The `Prometheus config` CI check renders the template the same way, with the rule files next to it, and fails the pull request if `promtool check config` rejects the result or a unit test of `promtool test rules` fails ([CI checks](../repository.md#ci-checks)). Every metric an LXC or the host writes to its textfile directory is in the same job, such as `deploy_last_exit_code{instance="control"}` ([Metrics](control.md#metrics)) and `host_reboot_required{instance="host"}`.
 
 ### Check the Prometheus acceptance criteria
 
@@ -284,3 +285,57 @@ ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-grafana-1 --form
 ```
 
 Then open `http://192.168.0.202:3000/explore`, sign in as `GRAFANA_ADMIN_USER`, and run `up` with Prometheus and `{job="check"}` with Loki.
+
+## Blackbox exporter
+
+Checks that services answer, from the outside, as a user reaches them ([ADR-0047](../decisions/0047-monitoring-stack.md)). Prometheus asks it to probe each URL every 15 seconds, and alerts through [Alertmanager](#alertmanager) when a check keeps failing. It runs in the same Compose project as Prometheus.
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Image | `prom/blackbox-exporter`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| CPU, memory | 0.1 cores and 64 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
+| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
+| Port | None published. Prometheus reaches it at `blackbox:9115`, its service name, so nobody else on the LAN can make it send requests | |
+| Modules | [`monitoring/monitoring/blackbox/blackbox.yaml`](../../monitoring/monitoring/blackbox/blackbox.yaml): `http_2xx`, a request that must answer with a 2xx status within 5 seconds, and `http_2xx_self_signed`, the same without verifying the certificate. The whole folder is mounted at `/etc/blackbox`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Blackbox config` CI check fails the pull request if the exporter rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+
+### Checks
+
+The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), each with the `module` label of its group. The `instance` label is the URL probed.
+
+| Service | URL | Module |
+|---------|-----|--------|
+| Grafana | `http://192.168.0.202:3000/api/health` | `http_2xx` |
+| Prometheus | `http://192.168.0.202:9090/-/healthy` | `http_2xx` |
+| Proxmox web interface | `https://192.168.0.200:8006/` | `http_2xx_self_signed`: its certificate is self-signed until internal TLS is decided ([open questions](../open-questions.md)) |
+
+The URLs are the addresses a user reaches, so a check also fails when the published port does. To add a check, add its URL to the group of its module, or a new group with a new module in `blackbox.yaml`.
+
+### Availability alert
+
+[`rules/availability.yaml`](../../monitoring/monitoring/prometheus/rules/availability.yaml) has one alert, `ProbeFailed`, for a check that fails for 3 minutes in a row. It also fires for every check when the blackbox exporter does not answer, so the checks cannot stop silently. Its labels are `job`, `instance`, the URL, and `module`, so each URL is its own message on Telegram, and so is its resolution.
+
+| Expression | `for` |
+|------------|-------|
+| `probe_success{job="blackbox"} == 0 or up{job="blackbox"} == 0` | 3 minutes |
+
+Its unit tests, [`monitoring/tests/availability.yaml`](../../monitoring/tests/availability.yaml), cover a check that fails, one that recovers before 3 minutes, and the exporter down.
+
+### Check the blackbox exporter acceptance criteria
+
+After a deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# The three checks succeed
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=probe_success' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+# http://192.168.0.202:3000/api/health 1, http://192.168.0.202:9090/-/healthy 1, https://192.168.0.200:8006/ 1
+
+# Stopping Grafana fires ProbeFailed on Telegram after 3 minutes, plus up to
+# 30 seconds of group_wait. Start it again, and the resolution arrives
+# within 5 minutes
+ssh root@192.168.0.200 'pct exec 202 -- docker stop services-grafana-1'
+ssh root@192.168.0.200 'pct exec 202 -- docker start services-grafana-1'
+
+# Limits and restart policy
+ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-blackbox-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+# 100000000 67108864 unless-stopped
+```

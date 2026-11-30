@@ -224,3 +224,28 @@ G=http://192.168.0.202:3000
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-grafana-acceptance-criteria).
+
+### Blackbox exporter ([#89](https://github.com/JSisques/homelab/issues/89))
+
+- [ ] The three checks succeed:
+
+  ```bash
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=probe_success' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # http://192.168.0.202:3000/api/health 1, http://192.168.0.202:9090/-/healthy 1, https://192.168.0.200:8006/ 1
+  ```
+
+- [ ] Stopping Grafana fires `ProbeFailed` on Telegram after about 3 minutes, and starting it again sends the resolution within 5 minutes:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 202 -- docker stop services-grafana-1'
+  ssh root@192.168.0.200 'pct exec 202 -- docker start services-grafana-1'
+  ```
+
+- [ ] Its limits and restart policy:
+
+  ```bash
+  ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-blackbox-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+  # 100000000 67108864 unless-stopped
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-blackbox-exporter-acceptance-criteria).

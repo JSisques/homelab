@@ -143,6 +143,12 @@ jobs:
           image=$(yq '.services.prometheus.image' monitoring/monitoring/compose.yaml)
           docker run --rm -v "$RUNNER_TEMP/rendered:/rendered:ro" --entrypoint promtool "$image" \
             check config /rendered/monitoring/prometheus/prometheus.yaml
+      # The unit tests of the alert rules, with the same promtool.
+      - name: Test the alert rules
+        run: |
+          image=$(yq '.services.prometheus.image' monitoring/monitoring/compose.yaml)
+          docker run --rm -v "$PWD:/repo:ro" -w /repo --entrypoint promtool "$image" \
+            test rules monitoring/tests/*.yaml
 
   loki:
     name: Loki config
@@ -222,6 +228,19 @@ jobs:
             status=1
           fi
           exit "$status"
+
+  blackbox:
+    name: Blackbox config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # The blackbox exporter of the image compose.yaml pins, so a Renovate
+      # update of it is checked with its own version.
+      - name: Check the blackbox exporter configuration
+        run: |
+          image=$(yq '.services.blackbox.image' monitoring/monitoring/compose.yaml)
+          docker run --rm -v "$PWD/monitoring/monitoring/blackbox:/etc/blackbox:ro" "$image" \
+            --config.file=/etc/blackbox/blackbox.yaml --config.check
 
   compose-restart:
     name: Compose restart policy
