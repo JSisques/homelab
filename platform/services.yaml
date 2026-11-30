@@ -67,6 +67,19 @@
       ansible.builtin.meta: end_host
       when: services_entries | length == 0
 
+    # The playbook keeps its own state in .deployed and .recreate, and a
+    # template and a plain file must not write the same path.
+    - name: Check the folder does not clash with the playbook's files
+      ansible.builtin.assert:
+        that:
+          - "'.deployed' not in services_wanted"
+          - "'.recreate' not in services_wanted"
+          - services_entries | rejectattr('isdir') | length == services_wanted | length
+        fail_msg: >-
+          {{ services_src }} has a file named .deployed or .recreate at its root, or a file
+          and a template that render to the same path (ADR-0050)
+        quiet: true
+
     - name: Create /opt/services
       ansible.builtin.file:
         path: "{{ services_dest }}"
@@ -119,18 +132,23 @@
       register: services_copied
 
     # Only paths of the previous list: never a file a service wrote. A path
-    # leaving /opt/services/ is never followed.
+    # that is empty, absolute, has a `.` or `..` component, or an empty one
+    # is skipped, so a hand-edited list cannot leave /opt/services/ or name
+    # it whole. rm without -r never deletes a directory: a directory in the
+    # list fails the run instead of deleting what a service wrote in it.
     - name: Delete the files removed from the repository
-      ansible.builtin.file:
-        path: "{{ services_dest }}/{{ item }}"
-        state: absent
+      ansible.builtin.command:
+        argv: [rm, -f, -v, --, "{{ item }}"]
+        chdir: "{{ services_dest }}"
       loop: "{{ services_removed }}"
       vars:
         services_removed: >-
           {{ (services_previous.content | default('') | b64decode).splitlines()
-             | reject('match', '^$|^/|(.*/)?\.\.(/|$)')
+             | reject('match', '^(/|$)|(.*/)?\.\.?(/|$)|.*//|.*/$')
              | difference(services_wanted) }}
       register: services_deleted
+      changed_when: services_deleted.stdout | length > 0
+      when: not ansible_check_mode
 
     # Each parent of a deleted file, up to /opt/services/, while it is empty.
     # rmdir never removes a directory that still holds anything.
@@ -159,9 +177,21 @@
         dest: "{{ services_manifest }}"
         mode: "0644"
 
+    # Read-only. A service whose folder lost its last file is still recreated
+    # while compose.yaml defines it.
+    - name: List the services compose.yaml defines
+      ansible.builtin.command:
+        cmd: docker compose config --services
+        chdir: "{{ services_dest }}"
+      register: services_defined
+      changed_when: false
+      when: not ansible_check_mode
+
     # Every service whose folder changed in this run, and every one a previous
-    # run failed to recreate whose folder still exists. Recorded before
-    # Compose runs, and cleared only once the recreate succeeds.
+    # run failed to recreate, while its folder exists or compose.yaml still
+    # defines it: a folder that matches no service still fails, and a service
+    # removed with its folder is dropped. Recorded before Compose runs, and
+    # cleared only once the recreate succeeds.
     - name: Find the services to recreate
       ansible.builtin.set_fact:
         services_recreate: >-
@@ -175,7 +205,9 @@
               | map(attribute='item.path') | map('ansible.builtin.relpath', services_src) | list)
              + (services_deleted.results | selectattr('changed') | map(attribute='item') | list) }}
         services_pending_names: "{{ (services_pending_previous.content | default('') | b64decode).splitlines() }}"
-        services_folders: "{{ services_wanted | select('search', '/') | map('regex_replace', '/.*$', '') | unique }}"
+        services_folders: >-
+          {{ (services_wanted | select('search', '/') | map('regex_replace', '/.*$', '') | list)
+             + (services_defined.stdout_lines | default([])) }}
 
     - name: Record the services to recreate
       ansible.builtin.copy:
