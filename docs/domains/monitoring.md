@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and its LXC overview and deploy agent dashboards, the blackbox exporter, the deploy alerts, the disk alert, the container alerts and the dead man's switch.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and its LXC overview, deploy agent and availability dashboards, the blackbox exporter, the deploy alerts, the disk alert, the container alerts and the dead man's switch.
 
 ## Monitoring LXC
 
@@ -239,6 +239,7 @@ The `Grafana provisioning` CI check starts Grafana from the pinned image with th
 |-----------|------|-------|
 | [LXC overview](#lxc-overview-dashboard) | [`lxc-overview.json`](../../monitoring/monitoring/grafana/dashboards/lxc-overview.json) | `lxc-overview` |
 | [Deploy agent](#deploy-agent-dashboard) | [`deploy-agent.json`](../../monitoring/monitoring/grafana/dashboards/deploy-agent.json) | `deploy-agent` |
+| [Availability](#availability-dashboard) | [`availability.json`](../../monitoring/monitoring/grafana/dashboards/availability.json) | `availability` |
 
 ### LXC overview dashboard
 
@@ -308,6 +309,42 @@ curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: app
 ```
 
 Then open `http://192.168.0.202:3000/d/deploy-agent` and check that it shows that version, `None` as pending, `0 (success)` and a last success in green.
+
+### Availability dashboard
+
+The state and history of every [availability check](#checks), at `http://192.168.0.202:3000/d/availability`. It replaces a status page ([ADR-0047](../decisions/0047-monitoring-stack.md)). It reads the `blackbox` job of [Prometheus](#scrape-targets), the same series as the [availability alert](#availability-alert), one row or bar per URL, so a new check appears in it after the deploy that adds it, with no change to the dashboard.
+
+| Panel | What it shows |
+|-------|---------------|
+| Checks | The result of the last check of each URL: `Up` in green, `Down` in red, as `ProbeFailed` will fire after 3 minutes `Down` |
+| Check history | The result of each check over the time range: green while `Up`, red while `Down` |
+| Availability | The share of the checks of each URL that succeeded over the time range: green at 100%, orange below |
+| Response time | How long each check took, from the request to the answer. A check gives up after the 5 seconds of its module |
+
+Like `ProbeFailed`, every panel but Response time counts a check as `Down` while the blackbox exporter does not answer (`up{job="blackbox"} == 0`), so the checks cannot stop silently.
+
+### Check the availability dashboard acceptance criteria
+
+After a deploy of the release that adds it, with the same variables as the [LXC overview dashboard check](#check-the-lxc-overview-dashboard-acceptance-criteria). They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# The dashboard is in the Homelab folder, from Git
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/dashboards/uid/availability" | jq -r '"\(.dashboard.title) \(.meta.folderUid) \(.meta.provisioned)"'
+# Availability homelab true
+
+# Its Checks panel reads every check, Up
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+  -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"max by (instance) (probe_success{job=\"blackbox\"} or on(instance) up{job=\"blackbox\"})","instant":true}]}' \
+  | jq -r '.results.A.frames[] | "\(.schema.fields[1].labels.instance) \(.data.values[1][0])"'
+# http://192.168.0.202:3000/api/health 1, http://192.168.0.202:9090/-/healthy 1, https://192.168.0.200:8006/ 1
+
+# A failing check is red at a glance: stop the blackbox exporter, so every
+# check fails, and start it again within 2 minutes, before ProbeFailed fires
+ssh root@192.168.0.200 'pct exec 202 -- docker stop services-blackbox-1'
+ssh root@192.168.0.200 'pct exec 202 -- docker start services-blackbox-1'
+```
+
+Open `http://192.168.0.202:3000/d/availability` before starting the exporter again: within 30 seconds every check shows `Down` in red. After the start, they turn `Up` in green within 30 seconds, and Check history shows the red stretch.
 
 ### Admin user
 
@@ -384,7 +421,7 @@ The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../..
 | Prometheus | `http://192.168.0.202:9090/-/healthy` | `http_2xx` |
 | Proxmox web interface | `https://192.168.0.200:8006/` | `http_2xx_self_signed`: its certificate is self-signed until internal TLS is decided ([open questions](../open-questions.md)) |
 
-The URLs are the addresses a user reaches, so a check also fails when the published port does. To add a check, add its URL to the group of its module, or a new group with a new module in `blackbox.yaml`.
+The URLs are the addresses a user reaches, so a check also fails when the published port does. To add a check, add its URL to the group of its module, or a new group with a new module in `blackbox.yaml`. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard.
 
 ### Availability alert
 

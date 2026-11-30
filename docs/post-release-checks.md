@@ -298,6 +298,35 @@ Details: [domains/monitoring.md](domains/monitoring.md#check-the-deploy-agent-da
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-blackbox-exporter-acceptance-criteria).
 
+### Availability dashboard ([#96](https://github.com/JSisques/homelab/issues/96))
+
+After the Grafana and blackbox exporter checks above, with the same variables loaded.
+
+- [ ] The dashboard is in the `Homelab` folder, provisioned from Git:
+
+  ```bash
+  curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/dashboards/uid/availability" | jq -r '"\(.dashboard.title) \(.meta.folderUid) \(.meta.provisioned)"'
+  # Availability homelab true
+  ```
+
+- [ ] Its Checks panel reads every check, `Up`:
+
+  ```bash
+  curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+    -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"max by (instance) (probe_success{job=\"blackbox\"} or on(instance) up{job=\"blackbox\"})","instant":true}]}' \
+    | jq -r '.results.A.frames[] | "\(.schema.fields[1].labels.instance) \(.data.values[1][0])"'
+  # http://192.168.0.202:3000/api/health 1, http://192.168.0.202:9090/-/healthy 1, https://192.168.0.200:8006/ 1
+  ```
+
+- [ ] A failing check is red at a glance: with `http://192.168.0.202:3000/d/availability` open, stop the blackbox exporter, check that every check shows `Down` in red within 30 seconds, and start it again within 2 minutes, before `ProbeFailed` fires:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 202 -- docker stop services-blackbox-1'
+  ssh root@192.168.0.200 'pct exec 202 -- docker start services-blackbox-1'
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-availability-dashboard-acceptance-criteria).
+
 ### Deploy alerts ([#90](https://github.com/JSisques/homelab/issues/90))
 
 - [ ] The three rules are loaded and healthy, and none fires:
