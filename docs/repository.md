@@ -127,6 +127,7 @@ The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) ru
 | `actionlint` | An invalid workflow, including shellcheck findings in its `run:` scripts |
 | `shellcheck` | A finding of shellcheck `v0.11.0` in any tracked `*.sh` file |
 | `ansible-lint` | A finding of ansible-lint `v26.11.1` in any playbook or inventory, with every rule enabled |
+| `Prometheus config` | A Prometheus configuration that `promtool check config` rejects. The templates of every LXC are first rendered with every `<domain>/lxc.yaml`, as the deploy renders them, by [`platform/services-render.yaml`](../platform/services-render.yaml), with the `ansible-core` of Debian 13. `promtool` comes from the Prometheus image pinned in [`monitoring/monitoring/compose.yaml`](../monitoring/monitoring/compose.yaml) |
 | `No pull_request_target` | A workflow triggered by `pull_request_target` ([ADR-0027](decisions/0027-release-please-token.md)) |
 | `Docs links` | A broken relative link or anchor in `README.md` or `docs/`. External links are not checked |
 | `Python` | In the deploy agent ([`control/agent/`](../control/agent/)): a ruff `0.17.6` lint finding, a file `ruff format` would change, or a failing pytest test, including those of [`scripts/bootstrap.sh`](domains/control.md#bootstrap). Python 3.13 |
@@ -142,6 +143,8 @@ docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12 -color
 git ls-files -z '*.sh' | xargs -0 -r docker run --rm -v "$PWD:/mnt" --workdir /mnt koalaman/shellcheck:v0.11.0
 docker run --rm -v "$PWD:/repo" -w /repo python:3.14-slim bash -c 'pip install -q ansible-lint==26.11.1 && ansible-lint'
 docker run --rm -v "$PWD:/repo" -w /repo/control/agent python:3.13-slim bash -c 'pip install -q -r requirements-dev.txt && ruff check --no-cache && ruff format --check --no-cache && pytest -p no:cacheprovider'
+mkdir -p /tmp/rendered && docker run --rm -v "$PWD:/repo:ro" -v /tmp/rendered:/rendered -w /repo debian:trixie bash -c 'apt-get update -qq && apt-get install -y -qq ansible-core >/dev/null && inventories=() && for f in */lxc.yaml; do inventories+=(-i "$f"); done && ansible-playbook "${inventories[@]}" -e services_render_dest=/rendered platform/services-render.yaml'
+docker run --rm -v /tmp/rendered:/rendered:ro --entrypoint promtool "$(yq '.services.prometheus.image' monitoring/monitoring/compose.yaml)" check config /rendered/monitoring/prometheus/prometheus.yaml
 gitleaks git . --redact
 lychee --offline --no-progress --include-fragments README.md 'docs/**/*.md'
 for f in .github/workflows/*.yml; do

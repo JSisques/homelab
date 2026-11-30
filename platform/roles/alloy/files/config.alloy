@@ -1,6 +1,6 @@
 // Grafana Alloy on every LXC and on the Proxmox host (ADR-0005, ADR-0048),
-// from the platform Alloy role. Prometheus scrapes these metrics once it
-// exists (see docs/domains/platform.md):
+// from the platform Alloy role. Prometheus, in the monitoring LXC, scrapes
+// these metrics (see docs/domains/monitoring.md):
 // http://<address>:12345/api/v0/component/prometheus.exporter.unix.system/metrics
 
 // System metrics of the machine, plus every *.prom file in the textfile
