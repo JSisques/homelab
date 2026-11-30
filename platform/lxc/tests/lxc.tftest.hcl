@@ -24,6 +24,7 @@ run "container" {
     ip     = "192.168.0.205"
     cores  = 2
     memory = 1024
+    disk   = 32
   }
 
   assert {
@@ -39,6 +40,11 @@ run "container" {
   assert {
     condition     = proxmox_virtual_environment_container.this.cpu[0].cores == 2 && proxmox_virtual_environment_container.this.memory[0].dedicated == 1024
     error_message = "The container must get its CPU and memory."
+  }
+
+  assert {
+    condition     = proxmox_virtual_environment_container.this.disk[0].size == 32 && proxmox_virtual_environment_container.this.disk[0].datastore_id == "local-lvm"
+    error_message = "The container must get its disk size on local-lvm."
   }
 
   assert {

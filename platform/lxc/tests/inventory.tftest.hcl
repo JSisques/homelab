@@ -29,6 +29,16 @@ run "inventory_reads_every_domain" {
   }
 
   assert {
+    condition     = output.hosts["db"].disk == 32
+    error_message = "The disk size must come from the definition."
+  }
+
+  assert {
+    condition     = output.hosts["web"].disk == 8
+    error_message = "An LXC without disk must keep 8 GB."
+  }
+
+  assert {
     condition     = output.hosts["web"].domain == "web" && output.hosts["db"].domain == "data"
     error_message = "The domain of an LXC must be the folder of its lxc.yaml."
   }
@@ -137,6 +147,20 @@ run "missing_key" {
 
   variables {
     directory = "platform/lxc/tests/fixtures/incomplete"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "disk_not_a_whole_number_of_gb" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/invalid-disk"
   }
 
   expect_failures = [output.hosts]
