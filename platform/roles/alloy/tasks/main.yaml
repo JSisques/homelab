@@ -1,5 +1,6 @@
-# Grafana Alloy (ADR-0005, ADR-0048): system metrics, plus the metrics other
-# components write to the textfile directory. Applied to every LXC by the
+# Grafana Alloy (ADR-0005, ADR-0047, ADR-0048): system metrics, plus the
+# metrics other components write to the textfile directory, and the systemd
+# journal shipped to Loki. Applied to every LXC by the
 # platform base role and to the Proxmox host by platform/host/host.yaml, with
 # the same settings. Every task is idempotent: a second run reports no changes.
 
@@ -48,6 +49,16 @@
     group: root
     mode: "0755"
 
+# The journal is readable by the systemd-journal group. The package already
+# adds alloy to it; the role does not depend on that. alloy never joins the
+# docker group: the Docker socket is the same as root (ADR-0047).
+- name: Let Alloy read the systemd journal
+  ansible.builtin.user:
+    name: alloy
+    groups: systemd-journal
+    append: true
+  notify: Restart Alloy
+
 - name: Configure Alloy
   ansible.builtin.copy:
     src: config.alloy
@@ -63,6 +74,15 @@
     path: /etc/default/alloy
     regexp: ^CUSTOM_ARGS=
     line: CUSTOM_ARGS="--server.http.listen-addr=0.0.0.0:12345 --server.http.disable-support-bundle --disable-reporting"
+  notify: Restart Alloy
+
+# The instance label of every log line, read by config.alloy: the LXC's name,
+# or "host" on the Proxmox host, as in Prometheus.
+- name: Set the Alloy instance label
+  ansible.builtin.lineinfile:
+    path: /etc/default/alloy
+    regexp: ^ALLOY_INSTANCE=
+    line: ALLOY_INSTANCE="{{ alloy_instance }}"
   notify: Restart Alloy
 
 - name: Start Alloy, now and at every boot
@@ -84,3 +104,12 @@
   until: "'node_load1' in (alloy_metrics.content | default(''))"
   retries: 10
   delay: 3
+
+# Fails if anything ever gives alloy access to the Docker socket, for example
+# by adding it to the docker group. Where there is no socket, as on the host,
+# test fails the same way and the check passes.
+- name: Check Alloy cannot use the Docker socket
+  ansible.builtin.command: runuser -u alloy -- test -w /var/run/docker.sock
+  register: alloy_docker_socket
+  changed_when: false
+  failed_when: alloy_docker_socket.rc == 0

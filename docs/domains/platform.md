@@ -519,7 +519,8 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
 | [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Docker when `daemon.json` changes |
 | [`platform/roles/alloy/tasks/main.yaml`](../../platform/roles/alloy/tasks/main.yaml) | The [Alloy role](#grafana-alloy), included by the base role and by [`host.yaml`](#proxmox-host-configuration) |
-| [`platform/roles/alloy/handlers/main.yaml`](../../platform/roles/alloy/handlers/main.yaml) | Restarts Alloy when its configuration or flags change |
+| [`platform/roles/alloy/defaults/main.yaml`](../../platform/roles/alloy/defaults/main.yaml) | The instance label of the logs: the LXC's inventory name, unless the caller sets another |
+| [`platform/roles/alloy/handlers/main.yaml`](../../platform/roles/alloy/handlers/main.yaml) | Restarts Alloy when its configuration, flags, instance label or groups change |
 | [`platform/roles/alloy/files/config.alloy`](../../platform/roles/alloy/files/config.alloy) | The Alloy configuration, the same on every LXC and on the host |
 | [`platform/requirements.yaml`](../../platform/requirements.yaml) | The `community.proxmox` collection, pinned; Renovate proposes its updates |
 | [`platform/health.yaml`](../../platform/health.yaml) | Not part of the role: reads every Docker container of every LXC, the same way, for the deploy agent's [health check](control.md#health-check). It changes nothing |
@@ -548,7 +549,7 @@ docker compose up -d --force-recreate
 
 ### Grafana Alloy
 
-Every LXC and the Proxmox host expose their system metrics, and the metrics other components write, through Alloy ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). One role, [`platform/roles/alloy`](../../platform/roles/alloy/tasks/main.yaml), installs it with the same settings everywhere: the base role applies it to every LXC, and [`host.yaml`](#proxmox-host-configuration) to the host. [Prometheus](monitoring.md#prometheus), in the `monitoring` LXC, scrapes them all.
+Every LXC and the Proxmox host expose their system metrics, and the metrics other components write, through Alloy, and ship their systemd journal to Loki with it ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0047](../decisions/0047-monitoring-stack.md), [ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). One role, [`platform/roles/alloy`](../../platform/roles/alloy/tasks/main.yaml), installs it with the same settings everywhere: the base role applies it to every LXC, and [`host.yaml`](#proxmox-host-configuration) to the host. [Prometheus](monitoring.md#prometheus), in the `monitoring` LXC, scrapes them all, and [Loki](monitoring.md#loki), in the same LXC, stores their logs.
 
 | Setting | Value |
 |---------|-------|
@@ -558,7 +559,10 @@ Every LXC and the Proxmox host expose their system metrics, and the metrics othe
 | System metrics | `prometheus.exporter.unix`, with its default collectors: CPU, memory, disks, filesystems, network. Inside an unprivileged LXC they describe the container; on the host, the physical machine: its disks, total memory and CPU. In an LXC, at every start the log shows one `Failed to open directory, disabling udev device properties` error, since a container has no `/run/udev`; disk metrics are still served |
 | Textfile directory | `/var/lib/alloy/textfile`. Every `*.prom` file in it, in the [Prometheus text format](https://prometheus.io/docs/instrumenting/exposition_formats/), is served on the endpoint at each scrape. Only `root` can write there, since `/var/lib/alloy` is closed to every user but `alloy` |
 | Turned off | The support bundle at `/-/support`, which would hand out the logs (`403`), and the anonymous usage report Alloy sends to Grafana |
-| Flags | `CUSTOM_ARGS` in `/etc/default/alloy`. The rest of that file stays as the package ships it |
+| Logs | `loki.source.journal` reads the whole systemd journal of the machine, and `loki.write` pushes it to `http://192.168.0.202:3100/loki/api/v1/push`. Container logs are in it, since Docker logs to the journal ([Configure every LXC](#configure-every-lxc)). The journal of an LXC is its own: the host's Alloy does not see it. At its first start Alloy ships the last 7 hours; after that, it resumes from the position it saved. While Loki is unreachable, Alloy retries each batch for a few minutes and then drops it; the lines stay in the local journal |
+| Log labels | `instance`, the LXC's name or `host`, the same values as in [Prometheus](monitoring.md#scrape-targets); `unit`, the systemd unit, such as `deploy-agent.service` (`docker.service` for container logs); and `container`, the container name, only on container logs |
+| Journal access | `alloy` is in the `systemd-journal` group. It is never in the `docker` group: the Docker socket is the same as root ([ADR-0047](../decisions/0047-monitoring-stack.md)). The run fails if `alloy` can write to `/var/run/docker.sock` |
+| Flags | `CUSTOM_ARGS` in `/etc/default/alloy`, and `ALLOY_INSTANCE`, the `instance` label of the logs, which `config.alloy` reads. The rest of that file stays as the package ships it |
 
 A component writes its metrics to a temporary file in the directory and renames it to `<name>.prom`, so Alloy never reads half a file:
 

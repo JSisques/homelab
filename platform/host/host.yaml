@@ -138,9 +138,12 @@
     # is not on Ansible's role search path from platform/host/, and an
     # ansible.cfg setting roles_path is ignored in a world-writable directory,
     # such as a bind mount from Windows.
+    # Its logs carry instance="host", as its metrics do in Prometheus.
     - name: Apply the Alloy role # noqa: role-name[path]
       ansible.builtin.include_role:
         name: ../roles/alloy
+      vars:
+        alloy_instance: host
 
     # The reboot maintenance window (ADR-0016, ADR-0046, ADR-0048): the host
     # reboots only on Saturday at 04:00, only if an update requires it, and
