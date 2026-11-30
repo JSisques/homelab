@@ -82,7 +82,7 @@ The agent cannot be its own watcher, and nothing inside the house can report a p
 ```mermaid
 flowchart LR
   AG["Deploy agent"] -- "deploy metrics" --> PR["Prometheus"]
-  GH["Latest GitHub release"] -- "compared with<br/>the deployed version" --> PR
+  GH["Latest GitHub release"] -- "read every run" --> AG
   PR -- "deploy failed<br/>agent stale<br/>version drift" --> AM["Alertmanager"]
   AM --> TG["Telegram"]
   HL["Homelab"] -- "heartbeat,<br/>only while healthy" --> DMS["Dead man's switch<br/>outside the homelab"]
@@ -93,7 +93,7 @@ flowchart LR
 |---------|-------------|
 | A deploy fails | The agent's metrics, scraped by Prometheus |
 | The agent stops running | Prometheus: the agent's metric goes stale |
-| The deployed version differs from the latest release | Prometheus: drift alert |
+| The deployed version differs from the latest release | Prometheus: drift alert, comparing the latest release and the deployed version the agent publishes ([ADR-0054](decisions/0054-agent-publishes-the-latest-release-for-the-drift-alert.md)) |
 | The whole homelab is down (power, internet, Proxmox) | External dead man's switch: heartbeats stop arriving |
 
 ## Rebuilding from nothing
