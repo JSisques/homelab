@@ -15,7 +15,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0009](0009-roll-forward.md) | Roll forward instead of rollback | Accepted |
 | [0010](0010-vpn-only-access.md) | VPN-only access | Accepted (VPN layout proposed) |
 | [0011](0011-greenfield-bootstrap.md) | Greenfield start and bootstrap | Accepted |
-| [0012](0012-rollout-order.md) | Rollout order: one domain per release | Accepted |
+| [0012](0012-rollout-order.md) | Rollout order: one domain per release | Amended by ADR-0059 |
 | [0013](0013-first-version-and-pre-1-0-behaviour.md) | First version and pre-1.0 behaviour | Accepted |
 | [0014](0014-dependency-updates-with-renovate.md) | Dependency updates with Renovate | Accepted |
 | [0015](0015-automated-proxmox-host.md) | Automated Proxmox host | Accepted |
@@ -63,6 +63,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0056](0056-internal-domain-and-tls.md) | Services are named under `homelab.jsisques.net`, resolved only by AdGuard, with Let's Encrypt certificates from the DNS-01 challenge | Accepted |
 | [0057](0057-engram-cloud-lxc-tls-and-backup.md) | Engram Cloud runs alone in its LXC behind a Traefik of its own, and its database is dumped daily to S3 | Accepted |
 | [0058](0058-smith-agent-daemon-and-work-container.md) | The issue-to-pull-request agent is smith, written in this repository, with a daemon and a disposable work container | Accepted |
+| [0059](0059-release-3-builds-only-the-network-pieces-ai-needs.md) | Release 3 ships `ai` with only the pieces of `network` it needs | Accepted |
 
 ## Statuses
 
