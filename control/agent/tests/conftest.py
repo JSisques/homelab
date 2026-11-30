@@ -97,6 +97,21 @@ def tools(tmp_path, monkeypatch):
     monkeypatch.setattr(health, "POLL_INTERVAL_SECONDS", 0)
     monkeypatch.setenv("FAKE_TOOLS_DIR", str(fake.directory))
     monkeypatch.setenv("FAKE_LOCK_FILE", str(fake.lock_file))
+
+    # os.execv would replace pytest: run the agent of the release in this process
+    # instead, as the new process would, and end the old one as exec does.
+    def relaunch(argv: list[str]):
+        fake.relaunches.append(
+            {
+                "argv": list(argv),
+                "lock": fake.lock_file.read_text(encoding="utf-8"),
+                "steps": fake.steps(),
+            }
+        )
+        raise SystemExit(main(argv))
+
+    fake.relaunches = []
+    monkeypatch.setattr(deploy, "relaunch", relaunch)
     return fake
 
 
@@ -160,7 +175,12 @@ def run(tmp_path, repo, tools, textfile_dir, capsys):
     """Run the agent with a valid .env, the clone, the fake tools, and optional records."""
     state_dir = tmp_path / "state"
 
-    def run_agent(deployed: str | None = None, max_major: int | str = 0, failed: str | None = None):
+    def run_agent(
+        deployed: str | None = None,
+        max_major: int | str = 0,
+        failed: str | None = None,
+        extra: tuple[str, ...] = (),
+    ):
         env_file = write_env(
             tmp_path, VALID_ENV.replace("DEPLOY_MAX_MAJOR=0", f"DEPLOY_MAX_MAJOR={max_major}")
         )
@@ -170,20 +190,23 @@ def run(tmp_path, repo, tools, textfile_dir, capsys):
         if failed is not None:
             state_dir.mkdir(exist_ok=True)
             (state_dir / "failed-versions").write_text(failed, encoding="utf-8")
-        status = main(
-            [
-                "--env-file",
-                str(env_file),
-                "--repo-dir",
-                str(repo),
-                "--state-dir",
-                str(state_dir),
-                "--lock-file",
-                str(tools.lock_file),
-                "--textfile-dir",
-                str(textfile_dir),
-            ]
-        )
+        tools.agent_args = [
+            "--env-file",
+            str(env_file),
+            "--repo-dir",
+            str(repo),
+            "--state-dir",
+            str(state_dir),
+            "--lock-file",
+            str(tools.lock_file),
+            "--textfile-dir",
+            str(textfile_dir),
+        ]
+        try:
+            status = main([*tools.agent_args, *extra])
+        except SystemExit as exit:
+            # The agent of the release ended the run (see the tools fixture).
+            status = exit.code
         captured = capsys.readouterr()
         return status, captured.out, captured.err
 

@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -25,6 +26,8 @@ TOFU_STEPS = ["tofu init", "tofu plan", "tofu show", "tofu apply"]
 # platform/health.yaml: the snapshot before the deploy, then one round per poll.
 HEALTH = "ansible-playbook health"
 DEPLOY_STEPS = [HEALTH, *TOFU_STEPS, *PLAYBOOK_STEPS, HEALTH]
+# Saved before the tools fixture replaces it.
+REAL_RELAUNCH = deploy.relaunch
 
 
 def change(address: str, *actions: str) -> dict:
@@ -44,6 +47,7 @@ def test_release_is_applied_in_order_with_its_saved_plan(github, run, tools, rep
     assert status == 0
     assert out == (
         "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+        "deploy-agent: starting the agent of v0.2.0\n"
         "deploy-agent: no container changed\n"
         "deploy-agent: v0.2.0 deployed\n"
     )
@@ -97,7 +101,10 @@ def test_failing_tofu_apply_stops_before_ansible_and_reports(github, run, tools,
     status, out, err = run(deployed="v0.1.0\n")
 
     assert status == 1
-    assert out == "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+    assert (
+        out == "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+        "deploy-agent: starting the agent of v0.2.0\n"
+    )
     assert (
         err
         == "deploy-agent: release v0.2.0 is not deployed: tofu apply failed with exit status 1\n"
@@ -206,6 +213,133 @@ def test_sigterm_during_a_deploy_releases_the_lock(tmp_path):
     assert not lock.exists()
 
 
+def test_release_is_applied_by_the_agent_of_its_tag(github, run, tools, repo):
+    github.latest("v0.2.0")
+
+    status, _, _ = run(deployed="v0.1.0\n")
+
+    assert status == 0
+    # One new process, started after the checkout and before any tool, under the lock.
+    assert tools.relaunches == [
+        {"argv": [*tools.agent_args, "--deploy", "v0.2.0"], "lock": "v0.2.0\n", "steps": []}
+    ]
+    assert git(repo, "describe", "--tags", "--exact-match", "HEAD") == "v0.2.0"
+    assert tools.steps() == DEPLOY_STEPS
+    assert not tools.lock_file.exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="os.execv does not replace a process on Windows"
+)
+def test_relaunch_runs_the_code_on_disk_with_the_same_interpreter(tmp_path):
+    source = tmp_path / "src"
+    shutil.copytree(Path(deploy.__file__).parent, source / "deploy_agent")
+    argv_file = tmp_path / "argv.json"
+    # What the checkout of a release does: new code under the running process.
+    new_main = (
+        "import json, pathlib, sys\n"
+        "argv = json.dumps([sys.executable, *sys.argv[1:]])\n"
+        f"pathlib.Path({str(argv_file)!r}).write_text(argv)\n"
+    )
+    script = textwrap.dedent(
+        f"""
+        import pathlib
+        from deploy_agent import deploy
+        pathlib.Path({str(source / "deploy_agent" / "__main__.py")!r}).write_text({new_main!r})
+        deploy.relaunch(["--deploy", "v0.2.0"])
+        """
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env={**os.environ, "PYTHONPATH": str(source)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(argv_file.read_text()) == [sys.executable, "--deploy", "v0.2.0"]
+
+
+def test_agent_of_the_release_that_cannot_start_releases_the_lock(
+    github, run, tools, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(deploy, "relaunch", REAL_RELAUNCH)
+
+    def execv(path, argv):
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(os, "execv", execv)
+    github.latest("v0.2.0")
+
+    status, out, err = run(deployed="v0.1.0\n")
+
+    assert status == 1
+    assert out == (
+        "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+        "deploy-agent: starting the agent of v0.2.0\n"
+    )
+    assert err == (
+        "deploy-agent: release v0.2.0 is not deployed: "
+        "cannot start the agent of v0.2.0: No such file or directory\n"
+    )
+    assert tools.steps() == []
+    assert not tools.lock_file.exists()
+    assert (tmp_path / "state" / "deployed-version").read_text(encoding="utf-8") == "v0.1.0\n"
+    # Retried on the next run, like any failed step (ADR-0042).
+    assert failed_versions(tmp_path) == ""
+
+
+@pytest.mark.parametrize("lock", [None, "v0.3.1\n"])
+def test_deploy_option_runs_nothing_without_a_lock_that_holds_its_tag(
+    github, run, tools, tmp_path, textfile_dir, lock
+):
+    if lock is not None:
+        tools.lock_file.parent.mkdir()
+        tools.lock_file.write_text(lock, encoding="utf-8")
+    github.latest("v0.2.0")
+
+    status, out, err = run(deployed="v0.1.0\n", extra=("--deploy", "v0.2.0"))
+
+    assert status == 1
+    assert out == ""
+    assert err == (
+        "deploy-agent: release v0.2.0 is not deployed: "
+        f"the deploy lock {tools.lock_file} does not hold v0.2.0\n"
+    )
+    assert tools.steps() == []
+    assert github.requests == 0
+    # Whatever deploy owns the lock keeps it.
+    assert (tools.lock_file.read_text(encoding="utf-8") if lock else None) == lock
+    assert (tmp_path / "state" / "deployed-version").read_text(encoding="utf-8") == "v0.1.0\n"
+    # Like every run, it ends with its metrics (ADR-0005).
+    metrics = (textfile_dir / "deploy.prom").read_text(encoding="utf-8")
+    assert "deploy_last_exit_code 1\n" in metrics
+
+
+def test_agent_of_the_release_that_cannot_read_the_env_releases_the_lock(
+    github, run, tools, tmp_path
+):
+    tools.lock_file.parent.mkdir()
+    tools.lock_file.write_text("v0.2.0\n", encoding="utf-8")
+    missing = tmp_path / "missing.env"
+
+    status, out, err = run(
+        deployed="v0.1.0\n", extra=("--env-file", str(missing), "--deploy", "v0.2.0")
+    )
+
+    assert status == 1
+    assert out == ""
+    assert err.startswith(
+        f"deploy-agent: release v0.2.0 is not deployed: cannot read the env file {missing}: "
+    )
+    assert tools.steps() == []
+    assert not tools.lock_file.exists()
+    # Retried on the next run, once the .env is fixed.
+    assert failed_versions(tmp_path) == ""
+
+
 def test_lock_that_cannot_be_created_is_not_reported_as_a_running_deploy(tmp_path):
     # A file where the lock's directory should be.
     (tmp_path / "run").write_text("", encoding="utf-8")
@@ -244,7 +378,10 @@ def test_plan_that_destroys_or_replaces_is_not_applied(github, run, tools, tmp_p
     status, out, err = run(deployed="v0.1.0\n")
 
     assert status == 1
-    assert out == "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+    assert (
+        out == "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+        "deploy-agent: starting the agent of v0.2.0\n"
+    )
     assert err == (
         "deploy-agent: release v0.2.0 is not applied: the plan destroys or replaces "
         'module.lxc["web"].proxmox_virtual_environment_container.this; marked as failed\n'
@@ -308,7 +445,10 @@ def test_plan_that_shrinks_a_disk_is_not_applied(github, run, tools, tmp_path):
     status, out, err = run(deployed="v0.1.0\n")
 
     assert status == 1
-    assert out == "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+    assert (
+        out == "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+        "deploy-agent: starting the agent of v0.2.0\n"
+    )
     assert err == (
         "deploy-agent: release v0.2.0 is not applied: the plan shrinks the disk of "
         f"{WEB_LXC}; marked as failed\n"

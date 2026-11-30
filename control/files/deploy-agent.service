@@ -15,9 +15,10 @@ Type=oneshot
 # gives the run HOME=/root, where Ansible keeps its collections and SSH its
 # known hosts.
 User=root
-# The agent runs from its own clone, so each release it checks out also
-# updates the agent for the next run. No bytecode is written, so the clone
-# stays clean for `git checkout`.
+# The agent runs from its own clone, and after it checks out a release it
+# starts the agent of that release with python -m, which loads the code from
+# this PYTHONPATH (ADR-0055). No bytecode is written, so the clone stays clean
+# for `git checkout`.
 Environment=PYTHONPATH=/opt/homelab/control/agent/src
 Environment=PYTHONDONTWRITEBYTECODE=1
 WorkingDirectory=/opt/homelab

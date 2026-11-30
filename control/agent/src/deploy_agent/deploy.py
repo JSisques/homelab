@@ -1,7 +1,8 @@
-"""Apply a release: check out its tag, then run OpenTofu and Ansible behind the plan guard.
+"""Apply a release: check out its tag, start the agent of that tag, which runs OpenTofu and
+Ansible behind the plan guard.
 
 The order and the guard follow ADR-0024; the lock and the playbooks follow ADR-0042 and
-ADR-0048.
+ADR-0048; the agent of the tag follows ADR-0055.
 """
 
 import json
@@ -12,6 +13,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NoReturn
 
 from deploy_agent import health
 from deploy_agent.release import Version
@@ -208,21 +210,55 @@ def _configure(repo_dir: Path, env: dict[str, str], lxc_inventories: list[str]) 
         _run(command, repo_dir, env, f"ansible-playbook {playbook}")
 
 
+def check_out(repo_dir: Path, version: Version) -> None:
+    """Check out the release tag in the agent's clone, its own code included (ADR-0045)."""
+    _run(
+        ["git", "checkout", "--quiet", "--detach", f"refs/tags/{version}"],
+        repo_dir,
+        dict(os.environ),
+        "git checkout",
+    )
+
+
+def relaunch(argv: list[str]) -> NoReturn:
+    """Replace this process with `python -m deploy_agent <argv>`, which loads the code now
+    on disk: the agent of the release just checked out (ADR-0055).
+
+    The process keeps its PID, so systemd still tracks the run, and its environment, so
+    PYTHONPATH still points at the clone. Raises OSError when it cannot start.
+    """
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(sys.executable, [sys.executable, "-m", "deploy_agent", *argv])
+
+
+@contextmanager
+def adopt_lock(path: Path, version: Version) -> Iterator[None]:
+    """Take over the deploy lock the agent that started this one created for `version`,
+    and remove it when the deploy ends (ADR-0055)."""
+    try:
+        held = path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        held = None
+    except OSError as error:
+        raise DeployError(f"cannot read the deploy lock {path}: {error.strerror}") from error
+    if held != str(version):
+        raise DeployError(f"the deploy lock {path} does not hold {version}")
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def apply_release(
-    repo_dir: Path, state_dir: Path, version: Version, settings: dict[str, str]
+    repo_dir: Path, state_dir: Path, settings: dict[str, str]
 ) -> list[health.Container]:
-    """Check out the release tag, apply its OpenTofu plan, run its playbooks, then wait
+    """Apply the checked-out release: its OpenTofu plan, then its playbooks, then wait
     until the containers it changed are healthy, and return them.
 
     Raises health.Unhealthy when they are not (ADR-0021).
     """
     env = {**os.environ, **settings}
-    _run(
-        ["git", "checkout", "--quiet", "--detach", f"refs/tags/{version}"],
-        repo_dir,
-        env,
-        "git checkout",
-    )
     inventories = _lxc_inventories(repo_dir)
     try:
         before = health.read_containers(repo_dir, env, inventories) or {}

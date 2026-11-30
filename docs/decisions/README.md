@@ -59,6 +59,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0052](0052-every-compose-service-restarts-unless-stopped.md) | Every Compose service restarts unless stopped, and the deploy refuses one that does not | Accepted (CI check alternative superseded by ADR-0053) |
 | [0053](0053-ci-checks-the-compose-restart-policy.md) | CI also checks that every Compose service restarts unless stopped | Accepted |
 | [0054](0054-agent-publishes-the-latest-release-for-the-drift-alert.md) | The agent publishes the latest release it read, and Prometheus compares it with the deployed version | Accepted |
+| [0055](0055-agent-applies-a-release-with-its-own-code.md) | The agent applies a release with the code of that release | Accepted |
 
 ## Statuses
 
