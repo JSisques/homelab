@@ -587,3 +587,104 @@ pct exec 2NN -- sh -c 'echo "homelab_check 1" > /var/lib/alloy/textfile/check.pr
 curl -fs "$url" | grep '^homelab_check'   # homelab_check 1
 pct exec 2NN -- rm /var/lib/alloy/textfile/check.prom
 ```
+
+## Domain services
+
+Every domain deploys its Docker Compose services the same way, with one playbook, [`platform/services.yaml`](../../platform/services.yaml) ([ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md)). The deploy agent runs it after `platform/base.yaml`, with every `<domain>/lxc.yaml` as inventory ([release apply](control.md#release-apply)). It reaches each LXC as the base role does, through the host with `pct exec`. Adding a service is adding files; no Ansible is written.
+
+```text
+monitoring/
+├── lxc.yaml                # defines the LXC "monitoring"
+└── monitoring/             # its services: named after the LXC's host in lxc.yaml
+    ├── compose.yaml
+    └── prometheus/
+        └── prometheus.yaml.j2
+```
+
+| Rule | Value |
+|------|-------|
+| Folder | `<domain>/<lxc>/`, next to the `lxc.yaml` that defines the LXC, with a `compose.yaml` at its root. An LXC without it runs no services and is skipped |
+| In the LXC | The folder is copied to `/opt/services/`, keeping its tree. The Compose project is named `services`, so its containers are `services-<service>-1` and its named volumes `services_<volume>` |
+| Templates | A file ending in `.j2` is rendered with the inventory and loses the extension. Every `<domain>/lxc.yaml` is loaded, so a template can list every LXC with `groups['all']` and read their variables with `hostvars`, as below. Every other file is copied as it is |
+| File modes | Kept from the agent's clone: `0644`, or `0755` for a file committed as executable. Directories get `0755`. Everything is owned by `root` |
+| When Compose runs | `docker compose up -d --remove-orphans`, once, only when a file or directory was added or changed. Compose recreates only the containers whose image or `compose.yaml` settings changed; the others keep running. Not in a `--check` run |
+| Removed service | Removed from `compose.yaml`, it loses its container through `--remove-orphans`. Its named volumes are kept, and so is its data |
+| Removed file | Stays in `/opt/services/`: the playbook never deletes there, since a service may keep data in its folder. Remove it by hand when it matters |
+| Secrets | Read by the Compose project with `env_file`, from the secrets file of its LXC ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). Never in `<domain>/<lxc>/` |
+
+A template that lists every LXC, for example the targets Prometheus scrapes:
+
+```jinja
+{% for lxc in groups['all'] %}
+- {{ hostvars[lxc].ip }}:12345
+{% endfor %}
+```
+
+A changed file that a container only mounts, such as a configuration file, does not recreate it: Compose compares the `compose.yaml` settings, not the contents of mounted files. The service has to reload its configuration on its own, or the change goes with a change to `compose.yaml`.
+
+If `docker compose up` fails, the release fails its health check, and the next run copies nothing new, so Compose does not run again until a file of that LXC changes. Run it by hand in the LXC once the cause is fixed: `pct exec 2NN -- docker compose --project-directory /opt/services up -d --remove-orphans`.
+
+### Deploy the services by hand
+
+The agent deploys them with every release. To run it from the laptop, after [Configure every LXC](#configure-every-lxc), with Docker running, from the repository root; the same command works in bash and PowerShell:
+
+```bash
+docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core python3-paramiko; ansible-galaxy collection install -r platform/requirements.yaml; set -a; . ./.env; set +a; shopt -s nullglob; inventories=(); for f in */lxc.yaml; do inventories+=(-i $f); done; ansible-playbook ${inventories[@]} platform/services.yaml'
+```
+
+The run ends with a `PLAY RECAP` line for every LXC that has services. Running it a second time shows `changed=0` for each.
+
+### Check the acceptance criteria
+
+With a test folder `<domain>/<lxc>/` for an existing LXC, `2NN` being its VMID, and not committed. Its `compose.yaml` has two services, `first` and `second`, each with a named volume, and `first` mounts a template that lists every LXC:
+
+```yaml
+services:
+  first:
+    image: busybox:1.37
+    command: sleep infinity
+    volumes:
+      - first-data:/data
+      - ./conf/lxc.txt:/lxc.txt:ro
+  second:
+    image: busybox:1.37
+    command: sleep infinity
+    volumes:
+      - second-data:/data
+volumes:
+  first-data:
+  second-data:
+```
+
+```jinja
+{# conf/lxc.txt.j2 #}
+{% for lxc in groups['all'] %}
+{{ lxc }} {{ hostvars[lxc].ip }}
+{% endfor %}
+```
+
+1. [Deploy the services by hand](#deploy-the-services-by-hand). On the host, as `root`:
+
+   ```bash
+   pct exec 2NN -- docker ps --format '{{.ID}} {{.Names}} {{.Status}}'   # services-first-1 and services-second-1, Up
+   pct exec 2NN -- cat /opt/services/conf/lxc.txt                        # one line per LXC of every inventory, with its address
+   ```
+
+2. Deploy again: `changed=0`, and the same container IDs.
+
+3. Change the `command` of `first` to `sleep 999999` and deploy: only `services-first-1` gets a new ID.
+
+4. Remove `second` and deploy: `services-second-1` is gone, and both volumes are still listed:
+
+   ```bash
+   pct exec 2NN -- docker ps -a --format '{{.Names}}'   # services-first-1 only
+   pct exec 2NN -- docker volume ls -q                  # services_first-data and services_second-data
+   ```
+
+Remove the test project from the LXC, then the folder from the repository:
+
+```bash
+pct exec 2NN -- docker compose --project-directory /opt/services down --remove-orphans
+pct exec 2NN -- docker volume rm services_first-data services_second-data
+pct exec 2NN -- rm -r /opt/services
+```

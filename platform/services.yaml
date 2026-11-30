@@ -1,0 +1,103 @@
+# The Compose project of every LXC that has one (ADR-0048). Run it with every
+# <domain>/lxc.yaml as inventory, after platform/base.yaml; see
+# docs/domains/platform.md.
+#
+# The services of an LXC live in <domain>/<lxc>/, next to the inventory that
+# defines the LXC and named after its host. The folder is copied to
+# /opt/services/ in the LXC: a file ending in .j2 is rendered with the
+# inventory and loses the extension, every other file is copied as it is.
+# When anything changed, `docker compose up -d --remove-orphans` runs there.
+# An LXC without the folder is skipped. A second run reports no changes.
+
+# The repository is read on the machine that runs Ansible. A separate play,
+# so the connection settings below do not apply to localhost.
+- name: List the services of every LXC
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: List the files of <domain>/<lxc>/
+      ansible.builtin.find:
+        paths: "{{ services_src }}"
+        recurse: true
+        file_type: any
+        hidden: true
+      vars:
+        services_src: "{{ hostvars[item].inventory_dir }}/{{ item }}"
+      loop: "{{ groups['all'] }}"
+      when: services_src is directory
+      register: services_found
+
+- name: Deploy the Compose project of every LXC
+  hosts: all
+  # Facts are not used, and a new LXC may not have Python before the base role.
+  gather_facts: false
+  vars:
+    # Reached as platform/base.yaml reaches them (ADR-0038).
+    ansible_connection: community.proxmox.proxmox_pct_remote
+    ansible_host: 192.168.0.200
+    ansible_user: root
+    ansible_password: "{{ lookup('ansible.builtin.env', 'PROXMOX_ROOT_PASSWORD') }}"
+    ansible_python_interpreter: /usr/bin/python3
+    proxmox_vmid: "{{ vmid }}"
+    services_src: "{{ inventory_dir }}/{{ inventory_hostname }}"
+    services_dest: /opt/services
+    # Every file and directory of <domain>/<lxc>/, from the play above.
+    services_entries: >-
+      {{ (hostvars['localhost'].services_found.results
+          | selectattr('item', 'equalto', inventory_hostname)
+          | first).files | default([]) }}
+  tasks:
+    - name: Skip an LXC without services
+      ansible.builtin.meta: end_host
+      when: services_entries | length == 0
+
+    - name: Create /opt/services
+      ansible.builtin.file:
+        path: "{{ services_dest }}"
+        state: directory
+        mode: "0755"
+
+    # Parents before children: find lists a directory before its contents.
+    - name: Create the directories
+      ansible.builtin.file:
+        path: "{{ services_dest }}/{{ item.path | ansible.builtin.relpath(services_src) }}"
+        state: directory
+        mode: "0755"
+      loop: "{{ services_entries | selectattr('isdir') | sort(attribute='path') }}"
+      loop_control:
+        label: "{{ item.path | ansible.builtin.relpath(services_src) }}"
+      notify: Start the Compose project
+
+    # Templates see every LXC of every inventory: groups['all'] and hostvars.
+    - name: Render the templates
+      ansible.builtin.template:
+        src: "{{ item.path }}"
+        dest: "{{ services_dest }}/{{ item.path | ansible.builtin.relpath(services_src) | regex_replace('\\.j2$', '') }}"
+        mode: preserve
+      loop: "{{ services_entries | rejectattr('isdir') | selectattr('path', 'match', '.*\\.j2$') }}"
+      loop_control:
+        label: "{{ item.path | ansible.builtin.relpath(services_src) }}"
+      notify: Start the Compose project
+
+    - name: Copy the other files
+      ansible.builtin.copy:
+        src: "{{ item.path }}"
+        dest: "{{ services_dest }}/{{ item.path | ansible.builtin.relpath(services_src) }}"
+        mode: preserve
+      loop: "{{ services_entries | rejectattr('isdir') | rejectattr('path', 'match', '.*\\.j2$') }}"
+      loop_control:
+        label: "{{ item.path | ansible.builtin.relpath(services_src) }}"
+      notify: Start the Compose project
+
+  handlers:
+    # Runs once, when any task above changed something. Compose recreates
+    # only the containers whose image or configuration changed, and removes
+    # those of services no longer in compose.yaml, keeping their named
+    # volumes. Skipped in check mode, where nothing was copied.
+    - name: Start the Compose project
+      ansible.builtin.command:
+        cmd: docker compose up -d --remove-orphans
+        chdir: "{{ services_dest }}"
+      when: not ansible_check_mode
+      changed_when: true
