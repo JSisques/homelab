@@ -23,5 +23,23 @@ services:
           cpus: "1"
           memory: 1024M
 
+  loki:
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    command:
+      - -config.file=/etc/loki/loki.yaml
+    ports:
+      - "3100:3100"
+    volumes:
+      # The whole folder, not the file alone, so a recreate reads the new file.
+      - ./loki:/etc/loki:ro
+      - loki-data:/loki
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 1024M
+
 volumes:
   prometheus-data:
+  loki-data:
