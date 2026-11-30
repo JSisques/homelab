@@ -41,3 +41,34 @@ ssh root@192.168.0.200 'pct exec 201 -- cat /var/lib/deploy-agent/deployed-versi
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-acceptance-criteria).
+
+### Prometheus ([#84](https://github.com/JSisques/homelab/issues/84))
+
+- [ ] Every LXC and the host are `up`:
+
+  ```bash
+  curl -fs http://192.168.0.202:9090/api/v1/targets | jq -r '.data.activeTargets[] | "\(.labels.instance) \(.health)"'
+  # host up, control up, monitoring up
+  ```
+
+- [ ] `deploy_last_exit_code` of the control LXC can be queried:
+
+  ```bash
+  curl -fs 'http://192.168.0.202:9090/api/v1/query?query=deploy_last_exit_code' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # control 0
+  ```
+
+- [ ] Retention is 30 days:
+
+  ```bash
+  curl -fs http://192.168.0.202:9090/api/v1/status/runtimeinfo | jq -r .data.storageRetention   # 30d
+  ```
+
+- [ ] Its limits and restart policy:
+
+  ```bash
+  ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-prometheus-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+  # 1000000000 1073741824 unless-stopped
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-prometheus-acceptance-criteria).

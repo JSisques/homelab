@@ -1,0 +1,22 @@
+# Prometheus in the monitoring LXC (ADR-0047). Rendered by
+# platform/services.yaml with every <domain>/lxc.yaml loaded (ADR-0048), so
+# a new LXC is scraped by the next deploy, with no change here. See
+# docs/domains/monitoring.md.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  # Grafana Alloy on the Proxmox host and in every LXC: system metrics plus
+  # the textfile directory (docs/domains/platform.md#grafana-alloy). The
+  # instance label is the LXC's name, or "host" for the Proxmox host.
+  - job_name: alloy
+    metrics_path: /api/v0/component/prometheus.exporter.unix.system/metrics
+    static_configs:
+      - targets: ["192.168.0.200:12345"]
+        labels:
+          instance: host
+{% for lxc in groups['all'] | sort %}
+      - targets: ["{{ hostvars[lxc].ip }}:12345"]
+        labels:
+          instance: {{ lxc }}
+{% endfor %}
