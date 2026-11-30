@@ -10,6 +10,10 @@
 # and the repository no longer has is deleted. Then Compose brings the project
 # up, and recreates every service whose folder changed. An LXC without the
 # folder is skipped. A second run reports no changes.
+#
+# First, the .env keys an LXC lists as `secrets` in its inventory, and only
+# those, are written to /opt/services/.secrets with mode 0600 (ADR-0034),
+# even on an LXC without services.
 
 # The repository is read on the machine that runs Ansible. A separate play,
 # so the connection settings below do not apply to localhost.
@@ -62,29 +66,69 @@
       {{ (services_entries | rejectattr('isdir') | map(attribute='path')
           | map('ansible.builtin.relpath', services_src)
           | map('regex_replace', '\.j2$', '') | sort | unique) }}
+    # The .env keys the LXC declares in its inventory (ADR-0034), and the file
+    # they are written to, which compose.yaml reads with env_file.
+    services_secrets: "{{ secrets | default([]) }}"
+    services_secrets_file: "{{ services_dest }}/.secrets"
   tasks:
-    - name: Skip an LXC without services
-      ansible.builtin.meta: end_host
-      when: services_entries | length == 0
-
-    # The playbook keeps its own state in .deployed and .recreate, and a
-    # template and a plain file must not write the same path.
-    - name: Check the folder does not clash with the playbook's files
+    # Ansible runs with every key of the .env in its environment (ADR-0042).
+    # An unset key and an empty one both read as empty.
+    - name: Check the .env sets every secret of the LXC
       ansible.builtin.assert:
-        that:
-          - "'.deployed' not in services_wanted"
-          - "'.recreate' not in services_wanted"
-          - services_entries | rejectattr('isdir') | length == services_wanted | length
+        that: services_secrets_unset | length == 0
         fail_msg: >-
-          {{ services_src }} has a file named .deployed or .recreate at its root, or a file
-          and a template that render to the same path (ADR-0050)
+          {{ inventory_hostname }} declares secrets that are empty or missing in the .env:
+          {{ services_secrets_unset | join(', ') }} (ADR-0034)
         quiet: true
+      vars:
+        services_secrets_unset: >-
+          {{ services_secrets | zip(query('ansible.builtin.env', *services_secrets))
+             | rejectattr('1') | map(attribute='0') | list }}
 
     - name: Create /opt/services
       ansible.builtin.file:
         path: "{{ services_dest }}"
         state: directory
         mode: "0755"
+      when: services_entries | length > 0 or services_secrets | length > 0
+
+    # Only the declared keys, never the rest of the .env. One KEY=value line
+    # each, unquoted: compose.yaml reads it with `format: raw`, which keeps the
+    # value as it is. no_log and no diff, so no value reaches the agent's log.
+    - name: Write the secrets of the LXC
+      ansible.builtin.copy:
+        content: "{% for key in services_secrets %}{{ key }}={{ lookup('ansible.builtin.env', key) }}\n{% endfor %}"
+        dest: "{{ services_secrets_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      diff: false
+      when: services_secrets | length > 0
+
+    - name: Delete the secrets of an LXC that declares none
+      ansible.builtin.file:
+        path: "{{ services_secrets_file }}"
+        state: absent
+      when: services_secrets | length == 0
+
+    - name: Skip an LXC without services
+      ansible.builtin.meta: end_host
+      when: services_entries | length == 0
+
+    # The playbook keeps its own state in .deployed and .recreate, the secrets
+    # in .secrets, and a template and a plain file must not write the same path.
+    - name: Check the folder does not clash with the playbook's files
+      ansible.builtin.assert:
+        that:
+          - "'.deployed' not in services_wanted"
+          - "'.recreate' not in services_wanted"
+          - "'.secrets' not in services_wanted"
+          - services_entries | rejectattr('isdir') | length == services_wanted | length
+        fail_msg: >-
+          {{ services_src }} has a file named .deployed, .recreate or .secrets at its root,
+          or a file and a template that render to the same path (ADR-0034, ADR-0050)
+        quiet: true
 
     - name: Read the files deployed by the previous run
       ansible.builtin.slurp:
@@ -145,6 +189,7 @@
         services_removed: >-
           {{ (services_previous.content | default('') | b64decode).splitlines()
              | reject('match', '^(/|$)|(.*/)?\.\.?(/|$)|.*//|.*/$')
+             | reject('equalto', '.secrets')
              | difference(services_wanted) }}
       register: services_deleted
       changed_when: services_deleted.stdout | length > 0

@@ -6,6 +6,7 @@ all:
       cores: 1
       memory: 512
       disk: 32
-      # An Ansible-only host variable, ignored by OpenTofu.
+      # Ansible writes these keys to the LXC; OpenTofu only checks they are in
+      # .env.example (ADR-0034).
       secrets:
         - DB_PASSWORD

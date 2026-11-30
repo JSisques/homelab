@@ -438,11 +438,14 @@ all:
       cores: 2
       memory: 4096   # MiB
       disk: 32       # GB, optional: 8 when unset
+      secrets:       # optional: the .env keys this LXC receives
+        - MONITORING_GRAFANA_PASSWORD
 ```
 
-OpenTofu reads only these five keys; all but `disk` are required, and any other host variable is for Ansible. Every plan, and the `OpenTofu` CI check, fails when:
+OpenTofu builds the container from the first five keys; all but `disk` are required, and any other host variable is for Ansible. `secrets` is only checked here; Ansible delivers it ([Secrets of an LXC](#secrets-of-an-lxc)). Every plan, and the `OpenTofu` CI check, fails when:
 
 - a required key is missing, or `disk` is not a whole number of GB;
+- `secrets` is not a list of `.env` key names, or names a key that is not in [`.env.example`](../../.env.example) as a `KEY=` line ([ADR-0034](../decisions/0034-per-lxc-secrets.md));
 - a name, IP address or VMID is used twice, in one file or across files;
 - an address is outside `192.168.0.201` – `192.168.0.250` ([ADR-0022](../decisions/0022-ip-addressing-plan.md));
 - the VMID is not the last octet of the address.
@@ -638,7 +641,7 @@ monitoring/
 | A changed service folder | When a file in `<service>/` is added, changed or deleted, `docker compose up -d --force-recreate --no-deps <service>` runs after the project's `up`, so the service reads the new files. Only that service restarts. A service whose folder lost its last file is still recreated while `compose.yaml` defines it; one removed with its folder is not. The services to recreate are kept in `/opt/services/.recreate` until it succeeds, so a failed recreate is retried by the next run |
 | Removed service | Removed from `compose.yaml`, it loses its container through `--remove-orphans`. Its named volumes are kept, and so is its data |
 | Removed file | Deleted from `/opt/services/`, and so is a directory it leaves empty. Only files the playbook copied are deleted: it lists them in `/opt/services/.deployed`. A file a service writes in its folder is never in that list, and is kept. Only files are deleted, never a directory with its contents: a path in the list that is empty, absolute, or has an empty, `.` or `..` component is skipped, and one that names a directory fails the run with `Is a directory` until it is removed from the list |
-| Secrets | Read by the Compose project with `env_file`, from the secrets file of its LXC ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). Never in `<domain>/<lxc>/` |
+| Secrets | Read by the Compose project with `env_file` from `/opt/services/.secrets`, which holds only the keys the LXC declares ([Secrets of an LXC](#secrets-of-an-lxc)). Never in `<domain>/<lxc>/`, where a file named `.secrets` at the root fails the run |
 
 A template that lists every LXC, for example the targets Prometheus scrapes:
 
@@ -649,6 +652,38 @@ A template that lists every LXC, for example the targets Prometheus scrapes:
 ```
 
 Why a service folder is recreated: Compose compares the `compose.yaml` settings, not the contents of the files a container mounts. A file mounted on its own is worse: the playbook replaces a file by writing a new one and renaming it over the old, and the mount keeps the old file, so the container reads the old contents even if the service reloads. Recreating the container mounts the new file ([ADR-0050](../decisions/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). On the first deploy of a service, its container is created, then recreated once, since all its files are new.
+
+### Secrets of an LXC
+
+An LXC lists the `.env` keys it needs as `secrets` in its `lxc.yaml` ([Define an LXC](#define-an-lxc)), and receives those keys and no other ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). A new secret goes in the `.env`, in `.env.example`, and in the inventory of every LXC that uses it.
+
+| Rule | Value |
+|------|-------|
+| File | `/opt/services/.secrets`, owned by `root`, mode `0600`. One `KEY=value` line per declared key, in the order of `secrets`, with the value from the `.env` of the control LXC as the agent read it, unquoted |
+| When | Written by `platform/services.yaml` on every run, before the services, also on an LXC without services. An LXC that declares no secrets, or stops declaring them, has the file deleted |
+| Missing value | A declared key that is empty or missing in the `.env` fails the run with `<lxc> declares secrets that are empty or missing in the .env: <KEY>, ...`, before anything is written. The `--check` run fails the same way |
+| Logs | The task hides its values: no value appears in the agent's output, in a `--check --diff` run either |
+| Read by | The Compose project, with `env_file` and `format: raw`, which keeps every character of the value, quotes, `$` and `#` included. Without `format: raw`, Compose would strip quotes and expand `$` |
+| A changed value | Compose sees a changed environment and recreates the services that read the file, on the same run |
+
+```yaml
+# <domain>/<lxc>/compose.yaml
+services:
+  grafana:
+    image: grafana/grafana:<pinned tag>
+    env_file:
+      - path: .secrets
+        format: raw
+```
+
+To check it, with an existing LXC `2NN` and not committed: add `secrets: [PROXMOX_DISK_SERIAL, PROXMOX_NIC_MAC]` to its host in `lxc.yaml`, two keys of the `.env` that are not secrets, and [deploy the services by hand](#deploy-the-services-by-hand). On the host, as `root`:
+
+```bash
+pct exec 2NN -- stat -c '%a %U %n' /opt/services/.secrets   # 600 root /opt/services/.secrets
+pct exec 2NN -- cut -d= -f1 /opt/services/.secrets          # PROXMOX_DISK_SERIAL and PROXMOX_NIC_MAC, nothing else
+```
+
+Then remove `secrets` from `lxc.yaml` and deploy again: `/opt/services/.secrets` is gone.
 
 ### Deploy the services by hand
 

@@ -165,3 +165,33 @@ run "disk_not_a_whole_number_of_gb" {
 
   expect_failures = [output.hosts]
 }
+
+# The valid fixture declares secrets listed in its .env.example, and passes.
+# Here one is only in a comment there (ADR-0034).
+run "secret_missing_from_env_example" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/undeclared-secret"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "secrets_not_a_list" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/invalid-secrets"
+  }
+
+  expect_failures = [output.hosts]
+}
