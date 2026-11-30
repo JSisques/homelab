@@ -12,10 +12,12 @@
 | ruff + pytest | The deploy agent ([ADR-0020](0020-deploy-agent-in-python.md)) |
 | `tofu fmt -check` + `tofu validate` | OpenTofu code |
 | ansible-lint | Ansible code |
-| promtool check config, on the configuration rendered from the inventories | The Prometheus configuration |
+| promtool check config, on the configuration rendered from the inventories, with its rule files | The Prometheus configuration and its alert rules |
+| promtool test rules | What each alert rule fires on |
 | `loki -verify-config` | The Loki configuration |
 | amtool check-config | The Alertmanager configuration |
 | Grafana started with its provisioning files | The Grafana data sources, dashboard folder and dashboards |
+| `blackbox_exporter --config.check` | The blackbox exporter configuration |
 | `restart: unless-stopped` on every service, on the `compose.yaml` rendered from the inventories | The restart policy of every Compose service ([ADR-0053](0053-ci-checks-the-compose-restart-policy.md)) |
 | shellcheck | The bootstrap script |
 | actionlint | The GitHub Actions workflows |

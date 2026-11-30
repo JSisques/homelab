@@ -11,6 +11,10 @@ alerting:
     - static_configs:
         - targets: ["alertmanager:9093"]
 
+# Relative to this file, so they are found in /etc/prometheus/rules/.
+rule_files:
+  - rules/*.yaml
+
 scrape_configs:
   # Grafana Alloy on the Proxmox host and in every LXC: system metrics plus
   # the textfile directory (docs/domains/platform.md#grafana-alloy). The
@@ -26,3 +30,29 @@ scrape_configs:
         labels:
           instance: {{ lxc }}
 {% endfor %}
+
+  # Availability checks: the blackbox exporter of the same Compose project
+  # probes each URL with the module of its group (blackbox/blackbox.yaml).
+  # The instance label is the URL probed. A check fails the ProbeFailed alert
+  # (rules/availability.yaml).
+  - job_name: blackbox
+    metrics_path: /probe
+    static_configs:
+      - targets:
+          - http://192.168.0.202:3000/api/health  # Grafana
+          - http://192.168.0.202:9090/-/healthy   # Prometheus
+        labels:
+          module: http_2xx
+      - targets:
+          - https://192.168.0.200:8006/  # Proxmox web interface
+        labels:
+          module: http_2xx_self_signed
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [module]
+        target_label: __param_module
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115

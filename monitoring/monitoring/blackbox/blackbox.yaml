@@ -1,0 +1,19 @@
+# The blackbox exporter in the monitoring LXC (ADR-0047): the ways it can
+# probe a target. Which targets it probes, and with which module, is in the
+# blackbox job of prometheus/prometheus.yaml.j2. See
+# docs/domains/monitoring.md.
+modules:
+  # An HTTP or HTTPS request that must answer with a 2xx status.
+  http_2xx:
+    prober: http
+    timeout: 5s
+
+  # The same, for a server with a self-signed certificate, such as the
+  # Proxmox web interface, until internal TLS is decided
+  # (docs/open-questions.md). The certificate is not verified.
+  http_2xx_self_signed:
+    prober: http
+    timeout: 5s
+    http:
+      tls_config:
+        insecure_skip_verify: true

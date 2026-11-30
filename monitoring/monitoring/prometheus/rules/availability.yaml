@@ -1,0 +1,13 @@
+# Availability alerts (ADR-0047), from the checks of the blackbox job in
+# prometheus.yaml.j2. Tested by monitoring/tests/availability.yaml. See
+# docs/domains/monitoring.md.
+groups:
+  - name: availability
+    rules:
+      # A check that fails, or that cannot run because the blackbox exporter
+      # does not answer, for 3 minutes in a row. One alert per URL.
+      - alert: ProbeFailed
+        expr: probe_success{job="blackbox"} == 0 or up{job="blackbox"} == 0
+        for: 3m
+        annotations:
+          summary: "{{ $labels.instance }} has failed its availability check for 3 minutes"

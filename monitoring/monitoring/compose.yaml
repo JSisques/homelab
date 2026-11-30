@@ -108,6 +108,22 @@ services:
           cpus: "0.25"
           memory: 512M
 
+  blackbox:
+    image: prom/blackbox-exporter:v0.29.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/blackbox/blackbox.yaml
+    # No published port: only Prometheus, by the service name, asks it to
+    # probe, so nobody else on the LAN can make it send requests.
+    volumes:
+      # The whole folder, not the file alone, so a recreate reads the new file.
+      - ./blackbox:/etc/blackbox:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "0.1"
+          memory: 64M
+
 volumes:
   prometheus-data:
   loki-data:
