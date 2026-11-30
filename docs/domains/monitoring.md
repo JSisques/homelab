@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and its LXC overview dashboard, the blackbox exporter, the deploy alerts, the disk alert, the container alerts and the dead man's switch.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and its LXC overview and deploy agent dashboards, the blackbox exporter, the deploy alerts, the disk alert, the container alerts and the dead man's switch.
 
 ## Monitoring LXC
 
@@ -238,6 +238,7 @@ The `Grafana provisioning` CI check starts Grafana from the pinned image with th
 | Dashboard | File | `uid` |
 |-----------|------|-------|
 | [LXC overview](#lxc-overview-dashboard) | [`lxc-overview.json`](../../monitoring/monitoring/grafana/dashboards/lxc-overview.json) | `lxc-overview` |
+| [Deploy agent](#deploy-agent-dashboard) | [`deploy-agent.json`](../../monitoring/monitoring/grafana/dashboards/deploy-agent.json) | `deploy-agent` |
 
 ### LXC overview dashboard
 
@@ -275,6 +276,38 @@ curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: app
 ```
 
 Then open `http://192.168.0.202:3000/d/lxc-overview`, pick `monitoring` in `LXC`, and check that every panel shows only `monitoring`, with data in each.
+
+### Deploy agent dashboard
+
+The state the deploy agent publishes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../decisions/0044-deploy-metrics-file.md)), at `http://192.168.0.202:3000/d/deploy-agent`. It reads the `deploy_*` metrics of the `control` instance of the `alloy` job of [Prometheus](#scrape-targets), the same ones the [deploy alerts](#deploy-alerts) use, and colours each panel as its alert fires.
+
+| Panel | What it shows |
+|-------|---------------|
+| Deployed version | The tag in `deployed-version`. `None` until the first deploy, or while the file cannot be read |
+| Pending version | The tag in `pending-version`, in orange: a release held above `DEPLOY_MAX_MAJOR` ([ADR-0040](../decisions/0040-held-release-record.md)). `None` when no release is held |
+| Last exit code | The exit status of the last run: `0 (success)` in green, `1` in red, as `DeployFailed` fires |
+| Last success | The time since the last run that exited `0`: green, orange past 15 minutes, three missed runs, and red past the 70 minutes of `DeployAgentStale`. `No data` until the first run that exits `0` |
+| Exit code history | The exit code of the last run over the time range, green for `0` and red for `1` |
+
+The metrics change only when a run ends, so a deploy in progress shows the previous run until it finishes.
+
+### Check the deploy agent dashboard acceptance criteria
+
+After a deploy of the release that adds it, with the same variables as the [LXC overview dashboard check](#check-the-lxc-overview-dashboard-acceptance-criteria). They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# The dashboard is in the Homelab folder, from Git
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/dashboards/uid/deploy-agent" | jq -r '"\(.dashboard.title) \(.meta.folderUid) \(.meta.provisioned)"'
+# Deploy agent homelab true
+
+# Its version panel reads the deployed version
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+  -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"deploy_deployed_version_info{job=\"alloy\", instance=\"control\"}","instant":true}]}' \
+  | jq -r '.results.A.frames[].schema.fields[1].labels.version'
+# the release just deployed, such as v0.2.0
+```
+
+Then open `http://192.168.0.202:3000/d/deploy-agent` and check that it shows that version, `None` as pending, `0 (success)` and a last success in green.
 
 ### Admin user
 
