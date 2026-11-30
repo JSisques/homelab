@@ -68,6 +68,34 @@ run "control_lxc" {
   }
 }
 
+# The monitoring LXC as ADR-0047 sizes it, at the address ADR-0022 gives it.
+run "monitoring_lxc" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "monitoring")
+    error_message = "monitoring/lxc.yaml must define the monitoring LXC."
+  }
+
+  assert {
+    condition     = output.hosts["monitoring"].vmid == 202 && output.hosts["monitoring"].ip == "192.168.0.202"
+    error_message = "The monitoring LXC must be VMID 202 at 192.168.0.202 (ADR-0022, ADR-0047)."
+  }
+
+  assert {
+    condition     = output.hosts["monitoring"].cores == 2 && output.hosts["monitoring"].memory == 4096 && output.hosts["monitoring"].disk == 32
+    error_message = "The monitoring LXC must have 2 cores, 4096 MiB of memory and 32 GB of disk (ADR-0047)."
+  }
+}
+
 run "duplicate_ip" {
   command = plan
 

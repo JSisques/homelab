@@ -1,0 +1,11 @@
+# The monitoring LXC, where Prometheus, Alertmanager, Grafana, Loki and the
+# blackbox exporter run (ADR-0047). Its address and VMID are fixed by
+# ADR-0022. See docs/domains/monitoring.md.
+all:
+  hosts:
+    monitoring:
+      vmid: 202
+      ip: 192.168.0.202
+      cores: 2
+      memory: 4096
+      disk: 32
