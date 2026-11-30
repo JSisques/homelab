@@ -419,7 +419,7 @@ The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../..
 |---------|-----|--------|
 | Grafana | `http://192.168.0.202:3000/api/health` | `http_2xx` |
 | Prometheus | `http://192.168.0.202:9090/-/healthy` | `http_2xx` |
-| Proxmox web interface | `https://192.168.0.200:8006/` | `http_2xx_self_signed`: its certificate is self-signed until internal TLS is decided ([open questions](../open-questions.md)) |
+| Proxmox web interface | `https://192.168.0.200:8006/` | `http_2xx_self_signed`: the host serves a self-signed certificate. Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
 
 The URLs are the addresses a user reaches, so a check also fails when the published port does. To add a check, add its URL to the group of its module, or a new group with a new module in `blackbox.yaml`. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard.
 

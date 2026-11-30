@@ -1,6 +1,6 @@
 # ADR-0022: IP addressing plan
 
-- **Status:** Accepted, including the VMID convention (confirmed 2026-11-27)
+- **Status:** Accepted, including the VMID convention (confirmed 2026-11-27). Internal domain and TLS decided by [ADR-0056](0056-internal-domain-and-tls.md)
 - **Date:** 2026-11-27
 
 ## Decision
