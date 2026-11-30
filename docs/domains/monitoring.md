@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki and Alertmanager.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager and Grafana.
 
 ## Monitoring LXC
 
@@ -13,7 +13,7 @@ Defined in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml) and created, like 
 | CPU, memory | 2 cores, 4096 MiB, shared by every service, each with its own limits in Docker Compose ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Disk | 32 GB, for 30 days of metrics and logs. Raised in `monitoring/lxc.yaml` if it is not enough; it cannot shrink ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Tags | `lxc`, `monitoring` ([container settings](platform.md#container-settings)) | |
-| Secrets | `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID`, read by [Alertmanager](#alertmanager). The Healthchecks.io ping URL arrives with the dead man's switch | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
+| Secrets | `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID`, read by [Alertmanager](#alertmanager), and `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`, read by [Grafana](#grafana). The Healthchecks.io ping URL arrives with the dead man's switch | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
 | Alloy endpoint | `http://192.168.0.202:12345/api/v0/component/prometheus.exporter.unix.system/metrics`: the system metrics of the LXC | [Grafana Alloy](platform.md#grafana-alloy) |
 
 The `monitoring_lxc` run of the `OpenTofu` CI check fails if `monitoring/lxc.yaml` stops defining `monitoring` at `192.168.0.202`, CT `202`, with 2 cores, 4096 MiB and 32 GB.
@@ -199,3 +199,88 @@ curl -fs http://192.168.0.202:9093/metrics | awk '/^alertmanager_notifications_f
 ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-alertmanager-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
 # 250000000 134217728 unless-stopped
 ```
+
+## Grafana
+
+Shows the metrics of Prometheus and the logs of Loki ([ADR-0047](../decisions/0047-monitoring-stack.md)). Its data sources and its dashboard folder come from files in Git, so a fresh deploy needs no clicks. It runs in the same Compose project as Prometheus.
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Image | `grafana/grafana`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| CPU, memory | 0.25 cores and 512 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
+| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
+| Web interface | `http://192.168.0.202:3000`, until the `network` domain adds Traefik. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
+| Users | One, named `GRAFANA_ADMIN_USER` (the owner's, `jsisques`), the Grafana server admin and an Admin of the main organization, with the password `GRAFANA_ADMIN_PASSWORD`. There is no `admin` user. Sign-up is off, the Grafana default | |
+| State | Users, preferences and the Grafana database, in the named volume `services_grafana-data`. No backup: everything else is in Git | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Usage reporting, update checks | Off | |
+| Provisioning | [`monitoring/monitoring/grafana/provisioning/`](../../monitoring/monitoring/grafana/provisioning/), mounted at `/etc/grafana/provisioning`. A change to the folder recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+
+### Data sources
+
+Created at every start by [`datasources.yaml`](../../monitoring/monitoring/grafana/provisioning/datasources/datasources.yaml). They cannot be edited in the web interface, and `prune: true` deletes a data source removed from the file.
+
+| Name | `uid` | URL | Notes |
+|------|-------|-----|-------|
+| Prometheus | `prometheus` | `http://prometheus:9090` | The default data source. Its minimum interval is 15 seconds, the scrape interval of [Prometheus](#prometheus) |
+| Loki | `loki` | `http://loki:3100` | |
+
+Both URLs are service names in the same Compose project, so the data sources work from the first start, with no address to change. Dashboards refer to a data source by its `uid`, which must not change.
+
+### Dashboards
+
+Every `*.json` file in [`monitoring/monitoring/grafana/dashboards/`](../../monitoring/monitoring/grafana/dashboards/) is a dashboard in the `Homelab` folder (`uid` `homelab`), loaded by [`dashboards.yaml`](../../monitoring/monitoring/grafana/provisioning/dashboards/dashboards.yaml). The folder exists even with no dashboard. A dashboard changed in the web interface cannot be saved: export its JSON, put it in the folder and open a pull request. A file deleted from the folder deletes its dashboard.
+
+The `Grafana provisioning` CI check starts Grafana from the pinned image with these files, and fails the pull request if Grafana stops on a provisioning file, if a data source or the folder is missing, or if a dashboard file cannot be loaded ([CI checks](../repository.md#ci-checks)).
+
+### Admin user
+
+`GRAFANA_ADMIN_USER`, the name of the admin user (the owner's, `jsisques`), and `GRAFANA_ADMIN_PASSWORD`, its password, are secrets of the `monitoring` LXC ([ADR-0034](../decisions/0034-per-lxc-secrets.md)), declared in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml). Compose passes them to the container with `env_file`, and `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD` read them with `$__env{GRAFANA_ADMIN_USER}` and `$__env{GRAFANA_ADMIN_PASSWORD}`, so each value is used as it is, `$`, `#` and quotes included. Like every service that reads `/opt/services/.secrets`, the container also receives the other secrets of the LXC.
+
+Both must be in the `.env` of the control LXC, `/etc/deploy-agent/.env`, before the deploy of the release that adds Grafana: a missing one fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)). Add them to your `.env`, to its backup ([ADR-0006](../decisions/0006-secrets-management.md)) and to the copy in the LXC, as for the [Telegram keys](#telegram).
+
+`GF_SECURITY_ADMIN_USER` renames the admin user Grafana creates on its first start, with an empty `services_grafana-data`, from `admin` to `GRAFANA_ADMIN_USER`: `admin` never exists, so there is no default user to disable. Grafana reads both keys only then: changing `GRAFANA_ADMIN_PASSWORD` later does not change the password, and changing `GRAFANA_ADMIN_USER` later neither renames the user nor creates one. Rename it in the web interface (Administration, Users) and set the new name in the `.env`. To change the password, set the new value in the `.env`, then:
+
+```bash
+ssh root@192.168.0.200 "pct exec 202 -- docker exec services-grafana-1 grafana cli admin reset-admin-password '<new password>'"
+```
+
+### Check the Grafana acceptance criteria
+
+After a deploy of the release that adds it, from any machine on the LAN or the VPN, with `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` loaded from the `.env`. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+set -a; . ./.env; set +a
+G=http://192.168.0.202:3000
+
+# GRAFANA_ADMIN_USER is the only user, and a Grafana server admin
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/users" | jq -r '.[] | "\(.login) \(.isAdmin)"'
+# jsisques true
+
+# Both data sources work, with no clicks
+for uid in prometheus loki; do curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/datasources/uid/$uid/health" | jq -r "\"$uid \(.status)\""; done
+# prometheus OK, loki OK
+
+# The dashboard folder
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/folders/homelab" | jq -r .title
+# Homelab
+
+# Explore can query metrics: up of every target
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+  -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"up","instant":true}]}' \
+  | jq -r '.results.A.frames[].schema.fields[1].labels.instance'
+# host, control, monitoring
+
+# Explore can query logs: a line pushed to Loki, read back through Grafana
+curl -fsS -H 'Content-Type: application/json' -X POST http://192.168.0.202:3100/loki/api/v1/push \
+  --data "{\"streams\":[{\"stream\":{\"job\":\"check\"},\"values\":[[\"$(date +%s%N)\",\"hello grafana\"]]}]}"
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+  -d '{"from":"now-1h","to":"now","queries":[{"refId":"A","datasource":{"uid":"loki"},"expr":"{job=\"check\"}","queryType":"range"}]}' \
+  | jq -r '.results.A.frames[0].data.values[2][]'
+# hello grafana
+
+# Limits and restart policy
+ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-grafana-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+# 250000000 536870912 unless-stopped
+```
+
+Then open `http://192.168.0.202:3000/explore`, sign in as `GRAFANA_ADMIN_USER`, and run `up` with Prometheus and `{job="check"}` with Loki.
