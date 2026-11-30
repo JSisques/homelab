@@ -1,6 +1,6 @@
 # ADR-0033: Hermes runs on fixed-cost subscriptions, with Opus only for orchestration and verification
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0058](0058-smith-agent-daemon-and-work-container.md): the Claude Code token lives only in the disposable work container
 - **Date:** 2026-11-28
 
 ## Decision
