@@ -51,9 +51,10 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0045](0045-agent-installed-by-ansible-runs-from-its-clone.md) | Ansible installs the agent, which runs from its own clone on a 5-minute timer | Accepted |
 | [0046](0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md) | The reboot window runs on the host, pauses the agent, and publishes its metric through the control LXC | Accepted (metric superseded by ADR-0048) |
 | [0047](0047-monitoring-stack.md) | The monitoring stack runs in one LXC, with Grafana Alloy as the only collector | Accepted |
-| [0048](0048-one-playbook-deploys-every-domain-compose-project.md) | One shared playbook deploys the Compose project of every LXC | Accepted |
+| [0048](0048-one-playbook-deploys-every-domain-compose-project.md) | One shared playbook deploys the Compose project of every LXC | Accepted (Compose run superseded by ADR-0050) |
 | [0049](0049-container-state-as-a-textfile-metric.md) | A timer in every LXC publishes container state as a textfile metric | Accepted |
 | [0048](0048-alloy-on-the-host-serves-host-reboot-required.md) | The Proxmox host runs Alloy, which serves the host's metrics and `host_reboot_required` | Accepted |
+| [0050](0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md) | A changed service folder recreates its service, Compose runs on every deploy, and removed files are deleted | Accepted |
 | [0051](0051-plan-guard-refuses-a-disk-shrink.md) | The plan guard also refuses a plan that shrinks the disk of an LXC | Accepted |
 | [0052](0052-every-compose-service-restarts-unless-stopped.md) | Every Compose service restarts unless stopped, and the deploy refuses one that does not | Accepted |
 

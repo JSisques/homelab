@@ -1,0 +1,8 @@
+# Handlers of the platform base role.
+
+# Stops every running container. Docker starts again the ones whose restart
+# policy asks for it; any other stays stopped, as after a reboot of the LXC.
+- name: Restart Docker
+  ansible.builtin.service:
+    name: docker
+    state: restarted

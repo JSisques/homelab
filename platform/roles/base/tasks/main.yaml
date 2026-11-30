@@ -83,11 +83,36 @@
       - containerd.io
       - docker-compose-plugin
 
+# Container logs go to the journal, where Alloy reads them without the Docker
+# socket (ADR-0047); `docker logs` still reads them. A container keeps the
+# driver it was created with, so one created before this change logs to
+# json-file until it is recreated. The directory comes with docker-ce.
+- name: Send container logs to the journal
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+    content: |
+      {
+        "log-driver": "journald"
+      }
+  notify: Restart Docker
+
 - name: Start Docker, now and at every boot
   ansible.builtin.service:
     name: docker
     state: started
     enabled: true
+
+- name: Apply a changed Docker configuration
+  ansible.builtin.meta: flush_handlers
+
+# A daemon.json Docker rejects stops the daemon, so the run checks the driver
+# Docker reports, not the file.
+- name: Check Docker sends container logs to the journal
+  ansible.builtin.command: docker info --format json
+  register: base_docker_info
+  changed_when: false
+  failed_when: (base_docker_info.stdout | from_json).LoggingDriver != "journald"
 
 # Grafana Alloy, the same on every LXC and on the host (ADR-0048).
 - name: Apply the Alloy role
