@@ -1,6 +1,6 @@
 # ADR-0045: Ansible installs the agent, which runs from its own clone on a 5-minute timer
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-29
 - **Extends:** [ADR-0020](0020-deploy-agent-in-python.md), which runs the agent on a systemd timer without saying how it is installed, and [ADR-0021](0021-agent-polling-and-health-check.md), which sets the 5-minute interval
 
