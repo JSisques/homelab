@@ -1,0 +1,88 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/disk.yaml, run by the
+# Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+#
+# Sizes are in bytes, small numbers for readability: 5 of 100 is 5% free.
+rule_files:
+  - ../monitoring/prometheus/rules/disk.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # The root filesystem of the monitoring LXC under 10% free fires after 15
+  # minutes, not before. The host's, at exactly 10%, never fires.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="alloy", instance="monitoring", device="/dev/mapper/pve-vm--202--disk--0", fstype="ext4", mountpoint="/"}'
+        values: "5x20"
+      - series: 'node_filesystem_size_bytes{job="alloy", instance="monitoring", device="/dev/mapper/pve-vm--202--disk--0", fstype="ext4", mountpoint="/"}'
+        values: "100x20"
+      - series: 'node_filesystem_avail_bytes{job="alloy", instance="host", device="/dev/mapper/pve-root", fstype="ext4", mountpoint="/"}'
+        values: "10x20"
+      - series: 'node_filesystem_size_bytes{job="alloy", instance="host", device="/dev/mapper/pve-root", fstype="ext4", mountpoint="/"}'
+        values: "100x20"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: FilesystemAlmostFull
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: FilesystemAlmostFull
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: monitoring
+              device: /dev/mapper/pve-vm--202--disk--0
+              fstype: ext4
+              mountpoint: /
+            exp_annotations:
+              summary: "/ on monitoring has 5% free"
+
+  # A filesystem of the host other than the root one, such as the NAS share,
+  # fires with its own mount point.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="alloy", instance="host", device="//192.168.0.111/homelab", fstype="cifs", mountpoint="/mnt/pve/nas"}'
+        values: "2x20"
+      - series: 'node_filesystem_size_bytes{job="alloy", instance="host", device="//192.168.0.111/homelab", fstype="cifs", mountpoint="/mnt/pve/nas"}'
+        values: "100x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: FilesystemAlmostFull
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: host
+              device: //192.168.0.111/homelab
+              fstype: cifs
+              mountpoint: /mnt/pve/nas
+            exp_annotations:
+              summary: "/mnt/pve/nas on host has 2% free"
+
+  # Space freed before 15 minutes: no alert.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="alloy", instance="control", device="/dev/mapper/pve-vm--201--disk--0", fstype="ext4", mountpoint="/"}'
+        values: "5x9 50x10"
+      - series: 'node_filesystem_size_bytes{job="alloy", instance="control", device="/dev/mapper/pve-vm--201--disk--0", fstype="ext4", mountpoint="/"}'
+        values: "100x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: FilesystemAlmostFull
+        exp_alerts: []
+
+  # Not disks: a full tmpfs is memory, and lxcfs reports a size and a free
+  # space of 0. Neither fires.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="alloy", instance="host", device="tmpfs", fstype="tmpfs", mountpoint="/run/lock"}'
+        values: "0x20"
+      - series: 'node_filesystem_size_bytes{job="alloy", instance="host", device="tmpfs", fstype="tmpfs", mountpoint="/run/lock"}'
+        values: "100x20"
+      - series: 'node_filesystem_avail_bytes{job="alloy", instance="host", device="lxcfs", fstype="fuse.lxcfs", mountpoint="/var/lib/lxcfs"}'
+        values: "0x20"
+      - series: 'node_filesystem_size_bytes{job="alloy", instance="host", device="lxcfs", fstype="fuse.lxcfs", mountpoint="/var/lib/lxcfs"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: FilesystemAlmostFull
+        exp_alerts: []

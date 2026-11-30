@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana, the blackbox exporter, the deploy alerts and the dead man's switch.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana, the blackbox exporter, the deploy alerts, the disk alert and the dead man's switch.
 
 ## Monitoring LXC
 
@@ -11,7 +11,7 @@ Defined in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml) and created, like 
 | Name | `monitoring`, so its OpenTofu address is `module.lxc["monitoring"]` | |
 | Address, VMID | `192.168.0.202`, CT `202` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
 | CPU, memory | 2 cores, 4096 MiB, shared by every service, each with its own limits in Docker Compose ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Disk | 32 GB, for 30 days of metrics and logs. Raised in `monitoring/lxc.yaml` if it is not enough; it cannot shrink ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Disk | 32 GB, for 30 days of metrics and logs. Raised in `monitoring/lxc.yaml` if it is not enough, which the [disk alert](#disk-alert) reports; it cannot shrink ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Tags | `lxc`, `monitoring` ([container settings](platform.md#container-settings)) | |
 | Secrets | `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID`, read by [Alertmanager](#alertmanager), and `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`, read by [Grafana](#grafana), and `ALERTMANAGER_HEALTHCHECKS_PING_URL`, read by Alertmanager for the [dead man's switch](#dead-mans-switch) | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
 | Alloy endpoint | `http://192.168.0.202:12345/api/v0/component/prometheus.exporter.unix.system/metrics`: the system metrics of the LXC | [Grafana Alloy](platform.md#grafana-alloy) |
@@ -44,7 +44,7 @@ Collects the metrics of every LXC and of the Proxmox host by scraping their Graf
 | Web interface and API | `http://192.168.0.202:9090`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
 | Scrape interval | 15 seconds | |
 | Alerts | Sent to [Alertmanager](#alertmanager), at `alertmanager:9093`, its service name in the same Compose project | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Alert rules | Every file in [`monitoring/monitoring/prometheus/rules/`](../../monitoring/monitoring/prometheus/rules/), such as [`availability.yaml`](#availability-alert) and [`deploy.yaml`](#deploy-alerts). Their `promtool` unit tests are in [`monitoring/tests/`](../../monitoring/tests/), which is not deployed | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Alert rules | Every file in [`monitoring/monitoring/prometheus/rules/`](../../monitoring/monitoring/prometheus/rules/), such as [`availability.yaml`](#availability-alert), [`deploy.yaml`](#deploy-alerts) and [`disk.yaml`](#disk-alert). Their `promtool` unit tests are in [`monitoring/tests/`](../../monitoring/tests/), which is not deployed | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Configuration | [`monitoring/monitoring/prometheus/prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), rendered with every `<domain>/lxc.yaml` at each deploy. The whole folder is mounted at `/etc/prometheus`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Scrape targets
@@ -382,6 +382,32 @@ curl -fs 'http://192.168.0.202:9090/api/v1/query?query=deploy_deployed_version_i
 # The same tag three times
 curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "deploy") | .rules[] | select(.name == "DeployDrift") | "\(.name) \(.health) \(.state)"'
 # DeployDrift ok inactive
+```
+
+## Disk alert
+
+Prometheus alerts when a filesystem of the host or of any LXC is almost full, such as the 32 GB of the [monitoring LXC](#monitoring-lxc) ([ADR-0047](../decisions/0047-monitoring-stack.md)), from the filesystem metrics Grafana Alloy collects ([Grafana Alloy](platform.md#grafana-alloy)). The rule is in [`rules/disk.yaml`](../../monitoring/monitoring/prometheus/rules/disk.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC's name or `host`, `mountpoint`, `device` and `fstype`, so each filesystem is its own message, and the message names the LXC and the mount point.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `FilesystemAlmostFull` | `node_filesystem_avail_bytes{job="alloy", fstype!="tmpfs"} / node_filesystem_size_bytes{job="alloy", fstype!="tmpfs"} < 0.10` | 15 minutes | A filesystem has had under 10% free for 15 minutes. Freeing space, or raising the `disk` of the LXC in its `lxc.yaml`, resolves it |
+
+A `tmpfs` is memory, not disk, so it is left out. Every other filesystem Alloy reports is watched, including the NAS share of the host, `/mnt/pve/nas`. `lxcfs` reports a size and a free space of `0`, and `0 / 0` never fires. The 15 minutes keep a short burst, such as a large download, from firing it.
+
+Its unit tests, [`monitoring/tests/disk.yaml`](../../monitoring/tests/disk.yaml), cover the root filesystem of an LXC under 10% for 15 minutes, a filesystem at exactly 10%, a mount point other than `/`, space freed before 15 minutes, and a full `tmpfs` and `lxcfs`.
+
+### Check the disk alert acceptance criteria
+
+After a deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# The rule is loaded and healthy, and none fires
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "disk") | .rules[] | "\(.name) \(.health) \(.state)"'
+# FilesystemAlmostFull ok inactive
+
+# Every watched filesystem, with its free space
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=node_filesystem_avail_bytes{job="alloy", fstype!="tmpfs"} / node_filesystem_size_bytes{job="alloy", fstype!="tmpfs"}' | jq -r '.data.result[] | "\(.metric.instance) \(.metric.mountpoint) \(.value[1])"'
+# host /, control /, monitoring / and the other mount points, each with a fraction
 ```
 
 ## Dead man's switch

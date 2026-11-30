@@ -311,3 +311,21 @@ Before the release is deployed, create the Healthchecks.io check and put its pin
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-dead-mans-switch-acceptance-criteria).
+
+### Disk alert ([#92](https://github.com/JSisques/homelab/issues/92))
+
+- [ ] `FilesystemAlmostFull` is loaded, healthy and inactive:
+
+  ```bash
+  curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "disk") | .rules[] | "\(.name) \(.health) \(.state)"'
+  # FilesystemAlmostFull ok inactive
+  ```
+
+- [ ] It watches the filesystems of the host and of every LXC, including `/` of `monitoring`:
+
+  ```bash
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=node_filesystem_avail_bytes{job="alloy", fstype!="tmpfs"} / node_filesystem_size_bytes{job="alloy", fstype!="tmpfs"}' | jq -r '.data.result[] | "\(.metric.instance) \(.metric.mountpoint) \(.value[1])"'
+  # host /, control /, monitoring / and the other mount points, each with a fraction
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-disk-alert-acceptance-criteria).

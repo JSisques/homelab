@@ -1,0 +1,20 @@
+# Disk alerts (ADR-0047), from the filesystem metrics Grafana Alloy collects
+# on the host and in every LXC. Tested by monitoring/tests/disk.yaml. See
+# docs/domains/monitoring.md.
+groups:
+  - name: disk
+    rules:
+      # Under 10% free for 15 minutes, on any filesystem of the host or of an
+      # LXC, such as the 32 GB of the monitoring LXC. One alert per instance
+      # and mount point. tmpfs is memory, not disk, so it is left out. lxcfs
+      # reports a size and a free space of 0: 0 / 0 is NaN, which never
+      # fires. The 15 minutes keep a short burst, such as a large download,
+      # from firing it.
+      - alert: FilesystemAlmostFull
+        expr: >-
+          node_filesystem_avail_bytes{job="alloy", fstype!="tmpfs"}
+          / node_filesystem_size_bytes{job="alloy", fstype!="tmpfs"}
+          < 0.10
+        for: 15m
+        annotations:
+          summary: "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} free"
