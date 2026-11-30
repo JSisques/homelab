@@ -1,0 +1,15 @@
+# Every minute, so a stopped container is seen within a minute plus the
+# scrape interval (ADR-0049). AccuracySec is lowered from its default of one
+# minute, which would let a run start up to a minute late. Installed by the
+# platform base role.
+[Unit]
+Description=Publish the state of the Docker containers, every minute
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/platform.md#container-state
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+Unit=container-metrics.service
+
+[Install]
+WantedBy=timers.target

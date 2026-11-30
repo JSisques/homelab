@@ -1,0 +1,11 @@
+# Publishes the state of every container in containers.prom, in the textfile
+# directory of the LXC's Alloy (ADR-0049). Started by container-metrics.timer;
+# installed by the platform base role.
+[Unit]
+Description=Publish the state of the Docker containers
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/platform.md#container-state
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/container-metrics
