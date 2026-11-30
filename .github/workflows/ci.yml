@@ -170,6 +170,59 @@ jobs:
           docker run --rm -v "$PWD/monitoring/monitoring/alertmanager:/config:ro" --entrypoint amtool "$image" \
             check-config /config/alertmanager.yaml
 
+  grafana:
+    name: Grafana provisioning
+    runs-on: ubuntu-latest
+    env:
+      # The admin password of this throwaway Grafana only.
+      GRAFANA_PASSWORD: check
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # Grafana of the image compose.yaml pins, with its provisioning folders
+      # mounted as compose.yaml mounts them. Grafana stops on a provisioning
+      # file it rejects; otherwise both data sources and the dashboard folder
+      # must exist. Prometheus and Loki are not started: the data sources are
+      # created without reaching them.
+      - name: Start Grafana with the provisioning files
+        run: |
+          image=$(yq '.services.grafana.image' monitoring/monitoring/compose.yaml)
+          docker run -d --name grafana -p 3000:3000 -e GF_SECURITY_ADMIN_PASSWORD="$GRAFANA_PASSWORD" \
+            -v "$PWD/monitoring/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro" \
+            -v "$PWD/monitoring/monitoring/grafana/dashboards:/etc/grafana/dashboards:ro" \
+            "$image"
+          for _ in $(seq 60); do
+            if [ "$(docker inspect -f '{{.State.Running}}' grafana)" != true ]; then
+              docker logs grafana 2>&1 | grep 'logger=provisioning' || docker logs grafana 2>&1 | tail -n 50
+              echo "::error::Grafana stopped: a provisioning file is invalid"
+              exit 1
+            fi
+            curl -fs -o /dev/null http://localhost:3000/api/health && exit 0
+            sleep 2
+          done
+          docker logs grafana
+          echo "::error::Grafana did not start in 2 minutes"
+          exit 1
+      - name: Check the data sources and the dashboard folder
+        run: |
+          status=0
+          datasources=$(curl -fsS -u "admin:$GRAFANA_PASSWORD" http://localhost:3000/api/datasources | jq -r '.[].uid')
+          for uid in prometheus loki; do
+            if ! grep -qx "$uid" <<<"$datasources"; then
+              echo "::error file=monitoring/monitoring/grafana/provisioning/datasources/datasources.yaml::No data source with uid $uid"
+              status=1
+            fi
+          done
+          if ! curl -fs -o /dev/null -u "admin:$GRAFANA_PASSWORD" http://localhost:3000/api/folders/homelab; then
+            echo "::error file=monitoring/monitoring/grafana/provisioning/dashboards/dashboards.yaml::No dashboard folder with uid homelab"
+            status=1
+          fi
+          # A dashboard file Grafana could not load is only logged.
+          if docker logs grafana 2>&1 | grep 'logger=provisioning.dashboard' | grep 'level=error'; then
+            echo "::error::Grafana could not load a dashboard of monitoring/monitoring/grafana/dashboards/"
+            status=1
+          fi
+          exit "$status"
+
   compose-restart:
     name: Compose restart policy
     runs-on: ubuntu-latest

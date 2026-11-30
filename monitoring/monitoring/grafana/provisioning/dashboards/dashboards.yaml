@@ -1,0 +1,16 @@
+# Every dashboard of the homelab is a JSON file in grafana/dashboards/,
+# loaded into the Homelab folder (ADR-0047). A change made in the web
+# interface cannot be saved: change the file in Git instead. See
+# docs/domains/monitoring.md#grafana.
+apiVersion: 1
+
+providers:
+  - name: homelab
+    folder: Homelab
+    folderUid: homelab
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/dashboards

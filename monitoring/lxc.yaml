@@ -9,7 +9,10 @@ all:
       cores: 2
       memory: 4096
       disk: 32
-      # Read by Alertmanager (docs/domains/monitoring.md#alertmanager).
+      # Read by Alertmanager (docs/domains/monitoring.md#alertmanager) and
+      # Grafana (docs/domains/monitoring.md#grafana).
       secrets:
         - ALERTMANAGER_TELEGRAM_BOT_TOKEN
         - ALERTMANAGER_TELEGRAM_CHAT_ID
+        - GRAFANA_ADMIN_USER
+        - GRAFANA_ADMIN_PASSWORD

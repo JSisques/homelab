@@ -1,0 +1,25 @@
+# The data sources of Grafana, created at every start (ADR-0047). Reached by
+# their service names in the same Compose project. prune deletes a provisioned
+# data source removed from this file. See docs/domains/monitoring.md#grafana.
+apiVersion: 1
+
+prune: true
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # The scrape interval of prometheus.yaml.j2.
+      timeInterval: 15s
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false

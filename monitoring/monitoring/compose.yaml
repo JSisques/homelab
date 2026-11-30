@@ -79,7 +79,37 @@ services:
           cpus: "0.25"
           memory: 128M
 
+  grafana:
+    image: grafana/grafana:13.3.2
+    restart: unless-stopped
+    # The name and password of the admin user, from the secrets of the LXC
+    # (ADR-0034), so no `admin` user is ever created. Grafana sets both only
+    # when it creates the user, on its first start.
+    env_file:
+      - path: .secrets
+        format: raw
+    environment:
+      GF_SECURITY_ADMIN_USER: $$__env{GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: $$__env{GRAFANA_ADMIN_PASSWORD}
+      GF_SERVER_ROOT_URL: http://192.168.0.202:3000
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      # Whole folders, not files alone, so a recreate reads the new files.
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 512M
+
 volumes:
   prometheus-data:
   loki-data:
   alertmanager-data:
+  grafana-data:

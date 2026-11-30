@@ -166,3 +166,61 @@ Before the release is deployed, `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANA
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-alertmanager-acceptance-criteria).
+
+### Grafana ([#88](https://github.com/JSisques/homelab/issues/88))
+
+Before the release is deployed, `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` must be in the `.env` of the control LXC, or the deploy fails ([Admin password](domains/monitoring.md#admin-user)). Run the commands with it loaded:
+
+```bash
+set -a; . ./.env; set +a
+G=http://192.168.0.202:3000
+```
+
+- [ ] `GRAFANA_ADMIN_USER` is the only user, and a Grafana server admin:
+
+  ```bash
+  curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/users" | jq -r '.[] | "\(.login) \(.isAdmin)"'
+  # jsisques true
+  ```
+
+- [ ] Both data sources work, with no clicks:
+
+  ```bash
+  for uid in prometheus loki; do curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/datasources/uid/$uid/health" | jq -r "\"$uid \(.status)\""; done
+  # prometheus OK, loki OK
+  ```
+
+- [ ] The `Homelab` dashboard folder exists:
+
+  ```bash
+  curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/folders/homelab" | jq -r .title   # Homelab
+  ```
+
+- [ ] Explore can query metrics:
+
+  ```bash
+  curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+    -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"up","instant":true}]}' \
+    | jq -r '.results.A.frames[].schema.fields[1].labels.instance'
+  # host, control, monitoring
+  ```
+
+- [ ] Explore can query logs:
+
+  ```bash
+  curl -fsS -H 'Content-Type: application/json' -X POST http://192.168.0.202:3100/loki/api/v1/push \
+    --data "{\"streams\":[{\"stream\":{\"job\":\"check\"},\"values\":[[\"$(date +%s%N)\",\"hello grafana\"]]}]}"
+  curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+    -d '{"from":"now-1h","to":"now","queries":[{"refId":"A","datasource":{"uid":"loki"},"expr":"{job=\"check\"}","queryType":"range"}]}' \
+    | jq -r '.results.A.frames[0].data.values[2][]'
+  # hello grafana
+  ```
+
+- [ ] Its limits and restart policy:
+
+  ```bash
+  ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-grafana-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+  # 250000000 536870912 unless-stopped
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-grafana-acceptance-criteria).
