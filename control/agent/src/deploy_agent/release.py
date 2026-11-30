@@ -21,6 +21,11 @@ TAG_PATTERN = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 # Written by the agent after a deploy; absent until the first one.
 DEPLOYED_VERSION_FILE = "deployed-version"
 
+# The latest release the agent read from GitHub, for the drift alert (ADR-0054):
+# written on every read, removed when no release is published, and kept as it
+# was when GitHub cannot be read.
+LATEST_VERSION_FILE = "latest-version"
+
 # Written while the latest release is held above DEPLOY_MAX_MAJOR (ADR-0008);
 # removed once it is not.
 PENDING_VERSION_FILE = "pending-version"
@@ -113,6 +118,37 @@ def record_deployed(state_dir: Path, version: Version) -> None:
         state_dir.mkdir(parents=True, exist_ok=True)
         temporary.write_text(f"{version}\n", encoding="utf-8")
         temporary.replace(path)
+    except OSError as error:
+        raise ReleaseError(f"cannot record {path}: {error.strerror}") from error
+
+
+def latest_version(state_dir: Path) -> Version | None:
+    """Return the latest release last read, or None if none was recorded."""
+    path = state_dir / LATEST_VERSION_FILE
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise ReleaseError(f"cannot read {path}: {error.strerror}") from error
+
+    version = Version.parse(text)
+    if version is None:
+        raise ReleaseError(f"{path} does not hold a vMAJOR.MINOR.PATCH version: {text!r}")
+    return version
+
+
+def record_latest(state_dir: Path, version: Version | None) -> None:
+    """Record the latest release just read, or remove the record when none is published."""
+    path = state_dir / LATEST_VERSION_FILE
+    temporary = path.with_name(f".{LATEST_VERSION_FILE}.tmp")
+    try:
+        if version is None:
+            path.unlink(missing_ok=True)
+        else:
+            state_dir.mkdir(parents=True, exist_ok=True)
+            temporary.write_text(f"{version}\n", encoding="utf-8")
+            temporary.replace(path)
     except OSError as error:
         raise ReleaseError(f"cannot record {path}: {error.strerror}") from error
 

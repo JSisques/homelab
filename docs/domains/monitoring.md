@@ -342,19 +342,20 @@ ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-blackbox-1 --for
 
 ## Deploy alerts
 
-Prometheus, not the agent, alerts on a failed deploy, a stale agent and a held release ([ADR-0005](../decisions/0005-deploy-observability.md)), from the metrics the deploy agent writes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../decisions/0044-deploy-metrics-file.md)). The rules are in [`rules/deploy.yaml`](../../monitoring/monitoring/prometheus/rules/deploy.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `control`, plus `version` for `DeployVersionHeld`.
+Prometheus, not the agent, alerts on a failed deploy, a stale agent, a held release and drift between the deployed version and the latest release ([ADR-0005](../decisions/0005-deploy-observability.md)), from the metrics the deploy agent writes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../decisions/0044-deploy-metrics-file.md)). The rules are in [`rules/deploy.yaml`](../../monitoring/monitoring/prometheus/rules/deploy.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `control`, plus `version` for `DeployVersionHeld` and `DeployDrift`.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
 | `DeployFailed` | `deploy_last_exit_code{job="alloy"} != 0` | None | The last run exited `1`: a deploy that failed, or a run that could not finish, such as GitHub unreachable. The next run that exits `0` resolves it, including one that skips the failed version ([ADR-0041](../decisions/0041-failed-versions-record.md)) |
 | `DeployAgentStale` | `time() - deploy_last_success_timestamp_seconds{job="alloy", instance="control"} > 70 * 60`, or `absent()` of the same series | 5 minutes | No run has exited `0` for over 70 minutes: the agent stopped running, or keeps failing. Also when the metric is missing, before the first success or while the control LXC is not scraped |
 | `DeployVersionHeld` | `max_over_time(deploy_pending_version_info{job="alloy"}[5m]) == 1` | 70 minutes | A release is held above `DEPLOY_MAX_MAJOR` ([ADR-0040](../decisions/0040-held-release-record.md)). Raising `DEPLOY_MAX_MAJOR` resolves it once the run that deploys it ends |
+| `DeployDrift` | `max_over_time(deploy_latest_version_info{job="alloy"}[5m]) unless on(instance, version) max_over_time(deploy_deployed_version_info{job="alloy"}[5m])` | 70 minutes | The latest release the agent read is not the deployed version ([ADR-0054](../decisions/0054-agent-publishes-the-latest-release-for-the-drift-alert.md)): a latest release that failed its deploy and is skipped by every later run ([ADR-0041](../decisions/0041-failed-versions-record.md)), a held release, a latest release older than the deployed one ([ADR-0039](../decisions/0039-deployed-version-record.md)), or a first deploy that never happens. Not while no release is published. The run that deploys the latest release resolves it |
 
-70 minutes is longer than a deploy takes. A run starts at most 5 minutes after the previous one ends ([`deploy-agent.timer`](control.md#install-the-agent)), and systemd stops a run that lasts an hour (`TimeoutStartSec=1h`). The metrics change only when a run ends, so a long but healthy deploy keeps the previous values for that long, and must not fire `DeployAgentStale`. For the same reason, `DeployVersionHeld` waits until the run that deploys the release could have ended. Its `max_over_time` keeps one missed scrape from restarting the 70 minutes.
+70 minutes is longer than a deploy takes. A run starts at most 5 minutes after the previous one ends ([`deploy-agent.timer`](control.md#install-the-agent)), and systemd stops a run that lasts an hour (`TimeoutStartSec=1h`). The metrics change only when a run ends, so a long but healthy deploy keeps the previous values for that long, and must not fire `DeployAgentStale`. For the same reason, `DeployVersionHeld` and `DeployDrift` wait until the run that deploys the release could have ended. Their `max_over_time` keeps one missed scrape from restarting the 70 minutes.
 
-The only drift these alerts see is a held release. A latest release that failed its deploy is skipped by every later run, which exits `0` ([ADR-0041](../decisions/0041-failed-versions-record.md)), so it fires `DeployFailed` once, for the run that failed, and nothing after: the agent does not publish the latest release, so Prometheus cannot compare it with `deploy_deployed_version_info`.
+A held release fires both `DeployVersionHeld` and `DeployDrift`; only `DeployVersionHeld` says what to do. While GitHub cannot be read, the agent keeps the last latest release it read, so an outage does not resolve `DeployDrift`; `DeployFailed` and `DeployAgentStale` report the outage itself.
 
-Their unit tests, [`monitoring/tests/deploy.yaml`](../../monitoring/tests/deploy.yaml), cover a failed run and its recovery, an aging and a missing last success, a deploy of almost an hour, a held release across a missed scrape, and a release held for less than 70 minutes.
+Their unit tests, [`monitoring/tests/deploy.yaml`](../../monitoring/tests/deploy.yaml), cover a failed run and its recovery, an aging and a missing last success, a deploy of almost an hour, a held release across a missed scrape, and a release held for less than 70 minutes. For `DeployDrift`: a latest release that is deployed, one that failed, a held one, one older than the deployed one, nothing deployed yet, no release published, a deploy that ends within 70 minutes, and a missed scrape.
 
 ### Check the deploy alerts acceptance criteria
 
@@ -370,4 +371,13 @@ curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.grou
 # Start it again, and the resolution arrives within 10 minutes
 ssh root@192.168.0.200 'pct exec 201 -- systemctl stop deploy-agent.timer'
 ssh root@192.168.0.200 'pct exec 201 -- systemctl start deploy-agent.timer'
+
+# DeployDrift: the latest release the agent read matches GitHub's, and the
+# alert is inactive while it is the deployed version
+curl -fs https://api.github.com/repos/JSisques/homelab/releases/latest | jq -r .tag_name
+curl -fs 'http://192.168.0.202:9090/api/v1/query?query=deploy_latest_version_info' | jq -r '.data.result[].metric.version'
+curl -fs 'http://192.168.0.202:9090/api/v1/query?query=deploy_deployed_version_info' | jq -r '.data.result[].metric.version'
+# The same tag three times
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "deploy") | .rules[] | select(.name == "DeployDrift") | "\(.name) \(.health) \(.state)"'
+# DeployDrift ok inactive
 ```

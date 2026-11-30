@@ -267,3 +267,23 @@ Details: [domains/monitoring.md](domains/monitoring.md#check-the-blackbox-export
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-deploy-alerts-acceptance-criteria).
+
+### Deploy drift alert ([#126](https://github.com/JSisques/homelab/issues/126))
+
+- [ ] `deploy_latest_version_info` matches the latest GitHub release, and the deployed version:
+
+  ```bash
+  curl -fs https://api.github.com/repos/JSisques/homelab/releases/latest | jq -r .tag_name
+  curl -fs 'http://192.168.0.202:9090/api/v1/query?query=deploy_latest_version_info' | jq -r '.data.result[].metric.version'
+  curl -fs 'http://192.168.0.202:9090/api/v1/query?query=deploy_deployed_version_info' | jq -r '.data.result[].metric.version'
+  # The same tag three times
+  ```
+
+- [ ] `DeployDrift` is loaded, healthy and inactive while they match:
+
+  ```bash
+  curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "deploy") | .rules[] | select(.name == "DeployDrift") | "\(.name) \(.health) \(.state)"'
+  # DeployDrift ok inactive
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-deploy-alerts-acceptance-criteria).

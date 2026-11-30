@@ -22,6 +22,7 @@ from deploy_agent.release import (
     latest_release,
     mark_failed,
     record_deployed,
+    record_latest,
     record_pending,
 )
 
@@ -89,6 +90,8 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         latest = latest_release()
+        # Before any other check, so a run that fails later still records it (ADR-0054).
+        record_latest(args.state_dir, latest)
         if latest is None:
             report("no release published yet, nothing to do")
             return 0

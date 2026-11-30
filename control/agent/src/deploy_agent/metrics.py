@@ -3,7 +3,13 @@
 import time
 from pathlib import Path
 
-from deploy_agent.release import ReleaseError, Version, deployed_version, pending_version
+from deploy_agent.release import (
+    ReleaseError,
+    Version,
+    deployed_version,
+    latest_version,
+    pending_version,
+)
 
 # Alloy serves every *.prom file of this directory on its endpoint (platform.md).
 METRICS_FILE = "deploy.prom"
@@ -46,7 +52,11 @@ def gauge(name: str, help_text: str, samples: list[str]) -> list[str]:
 
 
 def render(
-    deployed: Version | None, pending: Version | None, exit_code: int, success: int | None
+    deployed: Version | None,
+    pending: Version | None,
+    latest: Version | None,
+    exit_code: int,
+    success: int | None,
 ) -> str:
     lines = [
         *gauge(
@@ -58,6 +68,11 @@ def render(
             "deploy_pending_version_info",
             "The release held above DEPLOY_MAX_MAJOR.",
             [f'deploy_pending_version_info{{version="{pending}"}} 1'] if pending else [],
+        ),
+        *gauge(
+            "deploy_latest_version_info",
+            "The latest release the agent read from GitHub.",
+            [f'deploy_latest_version_info{{version="{latest}"}} 1'] if latest else [],
         ),
         *gauge(
             "deploy_last_exit_code",
@@ -76,8 +91,8 @@ def render(
 def publish(state_dir: Path, textfile_dir: Path, exit_code: int) -> None:
     """Write deploy.prom for a run that ended with exit_code.
 
-    An unreadable deployed-version or pending-version leaves its metric out:
-    the run already reported it, and its exit code says it failed.
+    An unreadable deployed-version, pending-version or latest-version leaves its
+    metric out: the run already reported it, and its exit code says it failed.
     """
     if exit_code == 0:
         success = now()
@@ -98,9 +113,15 @@ def publish(state_dir: Path, textfile_dir: Path, exit_code: int) -> None:
         pending = pending_version(state_dir)
     except ReleaseError:
         pending = None
+    try:
+        latest = latest_version(state_dir)
+    except ReleaseError:
+        latest = None
 
     try:
-        write_atomically(textfile_dir / METRICS_FILE, render(deployed, pending, exit_code, success))
+        write_atomically(
+            textfile_dir / METRICS_FILE, render(deployed, pending, latest, exit_code, success)
+        )
     except OSError as error:
         raise MetricsError(
             f"cannot write the metrics to {textfile_dir}: {error.strerror}"
