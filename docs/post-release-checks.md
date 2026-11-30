@@ -287,3 +287,27 @@ Details: [domains/monitoring.md](domains/monitoring.md#check-the-deploy-alerts-a
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-deploy-alerts-acceptance-criteria).
+
+### Dead man's switch ([#91](https://github.com/JSisques/homelab/issues/91))
+
+Before the release is deployed, create the Healthchecks.io check and put its ping URL in `ALERTMANAGER_HEALTHCHECKS_PING_URL` in the `.env` of the control LXC, or the deploy fails ([Create the Healthchecks.io check](domains/monitoring.md#create-the-healthchecksio-check)).
+
+- [ ] `Watchdog` fires, and Alertmanager pings Healthchecks.io with no failure:
+
+  ```bash
+  curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "watchdog") | .rules[] | "\(.name) \(.health) \(.state)"'
+  # Watchdog ok firing
+  curl -fs http://192.168.0.202:9093/metrics | awk '/^alertmanager_notifications(_failed)?_total\{integration="webhook"/ {print $1, $2}'
+  # failed 0, total 1 or more
+  ```
+
+- [ ] Healthchecks.io shows the `homelab watchdog` check as up.
+
+- [ ] Stopping Alertmanager makes Healthchecks.io alert on Telegram 10 to 11 minutes after the last ping, and starting it again sends the recovery within a minute:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 202 -- docker stop services-alertmanager-1'
+  ssh root@192.168.0.200 'pct exec 202 -- docker start services-alertmanager-1'
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-dead-mans-switch-acceptance-criteria).

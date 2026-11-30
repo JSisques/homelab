@@ -1,0 +1,14 @@
+# The dead man's switch (ADR-0005, ADR-0047): an alert that always fires, so
+# Alertmanager pings Healthchecks.io while Prometheus evaluates rules and
+# Alertmanager sends notifications. When the pings stop, Healthchecks.io
+# alerts on Telegram. Tested by monitoring/tests/watchdog.yaml. See
+# docs/domains/monitoring.md.
+groups:
+  - name: watchdog
+    rules:
+      # Never resolves while Prometheus runs. Routed only to Healthchecks.io
+      # by alertmanager/alertmanager.yaml, never to Telegram.
+      - alert: Watchdog
+        expr: vector(1)
+        annotations:
+          summary: "Always firing: the heartbeat of the dead man's switch"

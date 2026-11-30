@@ -43,14 +43,16 @@ services:
   alertmanager:
     image: prom/alertmanager:v0.35.1
     restart: unless-stopped
-    # The Telegram bot token and chat ID, from the secrets of the LXC
-    # (ADR-0034). Alertmanager reads them only from files, so the entrypoint
-    # writes them to files on a tmpfs, then starts Alertmanager.
+    # The Telegram bot token and chat ID, and the Healthchecks.io ping URL,
+    # from the secrets of the LXC (ADR-0034). Alertmanager reads them only
+    # from files, so the entrypoint writes them to files on a tmpfs, then
+    # starts Alertmanager.
     env_file:
       - path: .secrets
         format: raw
     tmpfs:
       - /run/telegram:uid=65534,gid=65534,mode=0700
+      - /run/healthchecks:uid=65534,gid=65534,mode=0700
     entrypoint:
       - /bin/sh
       - -c
@@ -58,7 +60,8 @@ services:
         umask 077 &&
         printf %s "$$ALERTMANAGER_TELEGRAM_BOT_TOKEN" > /run/telegram/bot-token &&
         printf %s "$$ALERTMANAGER_TELEGRAM_CHAT_ID" > /run/telegram/chat-id &&
-        unset ALERTMANAGER_TELEGRAM_BOT_TOKEN ALERTMANAGER_TELEGRAM_CHAT_ID &&
+        printf %s "$$ALERTMANAGER_HEALTHCHECKS_PING_URL" > /run/healthchecks/ping-url &&
+        unset ALERTMANAGER_TELEGRAM_BOT_TOKEN ALERTMANAGER_TELEGRAM_CHAT_ID ALERTMANAGER_HEALTHCHECKS_PING_URL &&
         exec /bin/alertmanager "$$@"
       - alertmanager
     # The image's default flags, with the config file of this folder, and no

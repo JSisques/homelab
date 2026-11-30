@@ -1,0 +1,24 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/watchdog.yaml, run by
+# the Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+rule_files:
+  - ../monitoring/prometheus/rules/watchdog.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # Watchdog: fires from the first evaluation, with no metric at all, and
+  # keeps firing.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_annotations:
+              summary: "Always firing: the heartbeat of the dead man's switch"
+      - eval_time: 1d
+        alertname: Watchdog
+        exp_alerts:
+          - exp_annotations:
+              summary: "Always firing: the heartbeat of the dead man's switch"

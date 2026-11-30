@@ -175,6 +175,17 @@ jobs:
           image=$(yq '.services.alertmanager.image' monitoring/monitoring/compose.yaml)
           docker run --rm -v "$PWD/monitoring/monitoring/alertmanager:/config:ro" --entrypoint amtool "$image" \
             check-config /config/alertmanager.yaml
+      # Watchdog goes only to Healthchecks.io, and every other alert only to
+      # Telegram.
+      - name: Test the Alertmanager routes
+        run: |
+          image=$(yq '.services.alertmanager.image' monitoring/monitoring/compose.yaml)
+          route() {
+            docker run --rm -v "$PWD/monitoring/monitoring/alertmanager:/config:ro" --entrypoint amtool "$image" \
+              config routes test --config.file=/config/alertmanager.yaml --verify.receivers="$1" "${@:2}"
+          }
+          route healthchecks alertname=Watchdog
+          route telegram alertname=ProbeFailed instance=https://192.168.0.200:8006/
 
   grafana:
     name: Grafana provisioning
