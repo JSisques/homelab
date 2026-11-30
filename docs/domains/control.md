@@ -108,7 +108,8 @@ flowchart TD
   F --> G["ansible-galaxy collection install"]
   G --> H["host.yaml: --check --diff, then for real"]
   H --> I["base.yaml: --check --diff, then for real"]
-  I --> W{"Changed containers<br/>healthy within 10 minutes?"}
+  I --> V["services.yaml: --check --diff, then for real"]
+  V --> W{"Changed containers<br/>healthy within 10 minutes?"}
   W -- "yes" --> J["Write deployed-version"]
   W -- "no" --> X["Version marked as failed"]
   E --> K["Remove the deploy lock"]
@@ -127,6 +128,7 @@ flowchart TD
 | Collections | `ansible-galaxy collection install -r platform/requirements.yaml` |
 | Host | `ansible-playbook -i platform/host/inventory.yaml platform/host/host.yaml`, first with `--check --diff` |
 | Every LXC | `ansible-playbook -i <domain>/lxc.yaml ... platform/base.yaml`, with every `<domain>/lxc.yaml` of the tag, first with `--check --diff` |
+| Services | `ansible-playbook -i <domain>/lxc.yaml ... platform/services.yaml`, with the same inventories, first with `--check --diff`: the Compose project of every LXC that has one ([ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md)) |
 | Health check | `platform/health.yaml` again, every 10 seconds, until the [changed containers are healthy](#health-check) |
 
 `platform/host/network.yaml` is never run by the agent: it cuts the agent's own network, so the owner applies it by hand ([Apply a bridge change](platform.md#apply-a-bridge-change)). The `--check --diff` runs only inform: a failing one is reported and the real run follows. The first release that installs a systemd unit always fails its check run, because check mode does not copy the unit file, so the task that starts it finds nothing: v0.1.0 logged `Could not find the requested service host-reboot-required.timer` and still deployed. The first release that installs Alloy on the host fails its check run of `host.yaml` the same way: check mode adds no Grafana repository, so the `alloy` package is not found ([ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). Only the real run decides.
