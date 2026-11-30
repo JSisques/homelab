@@ -9,8 +9,8 @@ modules:
     timeout: 5s
 
   # The same, for a server with a self-signed certificate, such as the
-  # Proxmox web interface, until internal TLS is decided
-  # (docs/open-questions.md). The certificate is not verified.
+  # Proxmox web interface, which keeps its own certificate (ADR-0056). The
+  # certificate is not verified.
   http_2xx_self_signed:
     prober: http
     timeout: 5s

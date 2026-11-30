@@ -8,8 +8,8 @@
 [global]
 keyboard = "es"
 country = "es"
-# home.arpa is reserved for home networks (RFC 8375). The internal domain for
-# services is still an open question.
+# home.arpa is reserved for home networks (RFC 8375). Services are named under
+# homelab.jsisques.net (ADR-0056).
 fqdn = "pve.home.arpa"
 mailto = "@PROXMOX_ROOT_EMAIL@"
 timezone = "Europe/Madrid"
