@@ -130,7 +130,7 @@ The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) ru
 | `No pull_request_target` | A workflow triggered by `pull_request_target` ([ADR-0027](decisions/0027-release-please-token.md)) |
 | `Docs links` | A broken relative link or anchor in `README.md` or `docs/`. External links are not checked |
 | `Python` | In the deploy agent ([`control/agent/`](../control/agent/)): a ruff `0.17.6` lint finding, a file `ruff format` would change, or a failing pytest test, including those of [`scripts/bootstrap.sh`](domains/control.md#bootstrap). Python 3.13 |
-| `OpenTofu` | `tofu fmt -check` finding unformatted `.tf` files, `tofu validate` finding invalid configuration, or a failing `tofu test`: an LXC inventory that breaks the addressing rules ([ADR-0025](decisions/0025-lxc-definitions-in-domain-inventories.md)), or the LXC base module, with a mocked provider. Runs with no backend and no credentials, and fails if `.terraform.lock.hcl` would change |
+| `OpenTofu` | `tofu fmt -check` finding unformatted `.tf` files, `tofu validate` finding invalid configuration, or a failing `tofu test`: an LXC inventory that breaks the addressing rules ([ADR-0025](decisions/0025-lxc-definitions-in-domain-inventories.md)) or declares a secret missing from `.env.example` ([ADR-0034](decisions/0034-per-lxc-secrets.md)), or the LXC base module, with a mocked provider. Runs with no backend and no credentials, and fails if `.terraform.lock.hcl` would change |
 
 Run the same checks locally before pushing:
 

@@ -31,6 +31,34 @@ locals {
     ]
   ])
 
+  # The keys of .env.example: every KEY= line, not a commented one (ADR-0006).
+  env_example_keys = [
+    for match in regexall("(?m)^([A-Za-z_][A-Za-z0-9_]*)=", try(file("${var.directory}/.env.example"), "")) : match[0]
+  ]
+
+  # The .env keys each LXC declares as secrets (ADR-0034). Optional; null
+  # when set to anything but a list. Kept out of local.hosts, which only holds
+  # what OpenTofu needs.
+  secrets = flatten([
+    for inventory in local.files : [
+      for name, host in yamldecode(file("${var.directory}/${inventory}")).all.hosts : {
+        label = "${name} (${inventory})"
+        keys  = try([for key in tolist(lookup(host, "secrets", [])) : tostring(key)], null)
+      }
+    ]
+  ])
+
+  invalid_secrets = [
+    for lxc in local.secrets : lxc.label
+    if try(anytrue([for key in lxc.keys : length(regexall("^[A-Za-z_][A-Za-z0-9_]*$", key)) == 0]), true)
+  ]
+
+  undeclared_secrets = flatten([
+    for lxc in local.secrets : [
+      for key in coalesce(lxc.keys, []) : "${lxc.label}: ${key}" if !contains(local.env_example_keys, key)
+    ]
+  ])
+
   incomplete = [
     for host in local.hosts : "${host.name} (${host.file})"
     if anytrue([for value in [host.vmid, host.ip, host.cores, host.memory] : value == null])
@@ -97,5 +125,15 @@ output "hosts" {
   precondition {
     condition     = length(local.vmid_mismatch) == 0
     error_message = "The VMID must equal the last octet of the address (ADR-0022): ${join("; ", local.vmid_mismatch)}."
+  }
+
+  precondition {
+    condition     = length(local.invalid_secrets) == 0
+    error_message = "The secrets of an LXC must be a list of .env keys: ${join("; ", local.invalid_secrets)}."
+  }
+
+  precondition {
+    condition     = length(local.undeclared_secrets) == 0
+    error_message = "Every secret an LXC declares must be in .env.example (ADR-0034): ${join("; ", local.undeclared_secrets)}."
   }
 }

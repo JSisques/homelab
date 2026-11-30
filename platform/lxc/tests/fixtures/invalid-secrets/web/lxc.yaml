@@ -1,0 +1,9 @@
+all:
+  hosts:
+    web:
+      vmid: 205
+      ip: 192.168.0.205
+      cores: 2
+      memory: 1024
+      # A single key, not a list.
+      secrets: WEB_TOKEN
