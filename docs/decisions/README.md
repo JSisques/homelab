@@ -55,6 +55,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0049](0049-container-state-as-a-textfile-metric.md) | A timer in every LXC publishes container state as a textfile metric | Accepted |
 | [0048](0048-alloy-on-the-host-serves-host-reboot-required.md) | The Proxmox host runs Alloy, which serves the host's metrics and `host_reboot_required` | Accepted |
 | [0051](0051-plan-guard-refuses-a-disk-shrink.md) | The plan guard also refuses a plan that shrinks the disk of an LXC | Accepted |
+| [0052](0052-every-compose-service-restarts-unless-stopped.md) | Every Compose service restarts unless stopped, and the deploy refuses one that does not | Accepted |
 
 ## Statuses
 
