@@ -1,0 +1,99 @@
+# The services of the adguard-home-2 LXC: the replica AdGuard Home, and
+# adguard-home-sync, which keeps it a copy of adguard-home-1 (ADR-0060).
+# Deployed to /opt/services/ by platform/services.yaml (ADR-0048), which
+# renders this template with the addresses of both LXC containers from
+# network/lxc.yaml. Their limits fit inside the 1 core and 512 MiB of the LXC
+# (ADR-0002), and both restart unless stopped (ADR-0052). See
+# docs/domains/network.md.
+services:
+  adguard-home:
+    image: adguard/adguardhome:v1.0.0
+    restart: unless-stopped
+    # The LXC's own network, so DNS answers on {{ hostvars['adguard-home-2'].ip }}:53 and the query
+    # log shows the real address of each client.
+    network_mode: host
+    # The admin password and its hash, from the secrets of the LXC (ADR-0034).
+    env_file:
+      - path: .secrets
+        format: raw
+    # The configuration from Git is copied, with the hash in place of its
+    # placeholder, only when there is none yet: adguard-home-sync owns it from
+    # then on (ADR-0060). On every start, the password is written for
+    # adguard-home-sync, which reads it only from a file and runs as UID 1001.
+    # Then AdGuard Home starts with the image's default flags.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        umask 077 &&
+        if [ ! -e /opt/adguardhome/conf/AdGuardHome.yaml ]; then
+        sed "s|@ADGUARD_ADMIN_PASSWORD_HASH@|$$ADGUARD_ADMIN_PASSWORD_HASH|"
+        /etc/adguard-home/AdGuardHome.yaml > /opt/adguardhome/conf/AdGuardHome.yaml; fi &&
+        printf %s "$$ADGUARD_ADMIN_PASSWORD" > /run/adguard-home-sync/password &&
+        chown 1001 /run/adguard-home-sync/password &&
+        unset ADGUARD_ADMIN_PASSWORD ADGUARD_ADMIN_PASSWORD_HASH &&
+        exec /opt/adguardhome/AdGuardHome "$$@"
+      - adguard-home
+    command:
+      - --no-check-update
+      - -c
+      - /opt/adguardhome/conf/AdGuardHome.yaml
+      - -w
+      - /opt/adguardhome/work
+    volumes:
+      # The whole folder, not the file alone, so a recreate reads the new file.
+      - ./adguard-home:/etc/adguard-home:ro
+      - adguard-home-conf:/opt/adguardhome/conf
+      # The query log, statistics and downloaded filters.
+      - adguard-home-work:/opt/adguardhome/work
+      - sync-password:/run/adguard-home-sync
+    # The image defines none. Healthy once the password for adguard-home-sync
+    # is written and the web interface answers, which AdGuard Home serves only
+    # after reading its configuration.
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /run/adguard-home-sync/password && wget -q --spider http://127.0.0.1/login.html"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 2s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 256M
+
+  adguard-home-sync:
+    image: ghcr.io/bakito/adguardhome-sync:v0.10.1
+    restart: unless-stopped
+    # Started once the password file exists, so it never starts without it.
+    depends_on:
+      adguard-home:
+        condition: service_healthy
+    environment:
+      ORIGIN_URL: http://{{ hostvars['adguard-home-1'].ip }}
+      ORIGIN_USERNAME: admin
+      ORIGIN_PASSWORD_FILE: /run/adguard-home-sync/password
+      REPLICA1_URL: http://{{ hostvars['adguard-home-2'].ip }}
+      REPLICA1_USERNAME: admin
+      REPLICA1_PASSWORD_FILE: /run/adguard-home-sync/password
+      # At start, then every 5 minutes.
+      RUN_ON_START: "true"
+      CRON: "*/5 * * * *"
+      # No API or web interface of its own.
+      API_PORT: "0"
+      # DHCP is off on both replicas: the router serves it.
+      FEATURES_DHCP_SERVER_CONFIG: "false"
+      FEATURES_DHCP_STATIC_LEASES: "false"
+    volumes:
+      - sync-password:/run/adguard-home-sync:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+volumes:
+  adguard-home-conf:
+  adguard-home-work:
+  # Holds only the admin password, written by adguard-home at every start.
+  sync-password:

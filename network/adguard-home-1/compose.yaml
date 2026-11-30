@@ -1,0 +1,58 @@
+# The services of the adguard-home-1 LXC, the primary AdGuard Home (ADR-0060),
+# deployed to /opt/services/ by platform/services.yaml (ADR-0048). Its limits
+# fit inside the 1 core and 512 MiB of the LXC (ADR-0002), and it restarts
+# unless stopped (ADR-0052). See docs/domains/network.md.
+services:
+  adguard-home:
+    image: adguard/adguardhome:v1.0.0
+    restart: unless-stopped
+    # The LXC's own network, so DNS answers on 192.168.0.203:53 and the query
+    # log shows the real address of each client.
+    network_mode: host
+    # The hash of the admin password, from the secrets of the LXC (ADR-0034).
+    env_file:
+      - path: .secrets
+        format: raw
+    # On every start, the configuration from Git replaces the one AdGuard Home
+    # writes, with the hash in place of its placeholder, so a change made in
+    # the web interface lasts only until the next restart (ADR-0060). Then
+    # AdGuard Home starts with the image's default flags.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        umask 077 &&
+        sed "s|@ADGUARD_ADMIN_PASSWORD_HASH@|$$ADGUARD_ADMIN_PASSWORD_HASH|"
+        /etc/adguard-home/AdGuardHome.yaml > /opt/adguardhome/conf/AdGuardHome.yaml &&
+        unset ADGUARD_ADMIN_PASSWORD_HASH &&
+        exec /opt/adguardhome/AdGuardHome "$$@"
+      - adguard-home
+    command:
+      - --no-check-update
+      - -c
+      - /opt/adguardhome/conf/AdGuardHome.yaml
+      - -w
+      - /opt/adguardhome/work
+    volumes:
+      # The whole folder, not the file alone, so a recreate reads the new file.
+      - ./adguard-home:/etc/adguard-home:ro
+      - adguard-home-conf:/opt/adguardhome/conf
+      # The query log, statistics and downloaded filters.
+      - adguard-home-work:/opt/adguardhome/work
+    # The image defines none. Healthy once the web interface answers, which
+    # AdGuard Home serves only after reading its configuration.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/login.html"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 2s
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 256M
+
+volumes:
+  adguard-home-conf:
+  adguard-home-work:
