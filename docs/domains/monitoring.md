@@ -54,7 +54,7 @@ One job, `alloy`, with the path of the Alloy endpoint, `/api/v0/component/promet
 | `192.168.0.200:12345`, the Proxmox host | `host` |
 | `<ip>:12345` of every LXC in every `<domain>/lxc.yaml` | The LXC's name, such as `control` or `monitoring` |
 
-A new LXC needs no change here: the next deploy renders the template with its inventory, and Prometheus scrapes it. Every metric an LXC or the host writes to its textfile directory is in the same job, such as `deploy_last_exit_code{instance="control"}` ([Metrics](control.md#metrics)) and `host_reboot_required{instance="host"}`.
+A new LXC needs no change here: the next deploy renders the template with its inventory, and Prometheus scrapes it. The `Prometheus config` CI check renders the template the same way and fails the pull request if `promtool check config` rejects the result ([CI checks](../repository.md#ci-checks)). Every metric an LXC or the host writes to its textfile directory is in the same job, such as `deploy_last_exit_code{instance="control"}` ([Metrics](control.md#metrics)) and `host_reboot_required{instance="host"}`.
 
 ### Check the Prometheus acceptance criteria
 

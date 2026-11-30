@@ -117,6 +117,33 @@ jobs:
       - name: Test
         run: tofu test -test-directory=platform/lxc/tests
 
+  prometheus:
+    name: Prometheus config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # Rendered as platform/services.yaml renders it, with every inventory and
+      # the ansible-core of Debian 13, the one the deploy agent runs (ADR-0045).
+      - name: Render the services
+        run: |
+          mkdir "$RUNNER_TEMP/rendered"
+          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/rendered:/rendered" -w /repo \
+            debian:trixie bash -s <<'EOF'
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq ansible-core >/dev/null
+          inventories=()
+          for f in */lxc.yaml; do inventories+=(-i "$f"); done
+          ansible-playbook "${inventories[@]}" -e services_render_dest=/rendered platform/services-render.yaml
+          EOF
+      # promtool of the image compose.yaml pins, so a Renovate update of
+      # Prometheus is checked with its own version.
+      - name: Check the Prometheus configuration
+        run: |
+          image=$(yq '.services.prometheus.image' monitoring/monitoring/compose.yaml)
+          docker run --rm -v "$RUNNER_TEMP/rendered:/rendered:ro" --entrypoint promtool "$image" \
+            check config /rendered/monitoring/prometheus/prometheus.yaml
+
   python:
     name: Python
     runs-on: ubuntu-latest

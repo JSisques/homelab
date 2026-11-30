@@ -1,0 +1,46 @@
+# Renders the templates of every LXC's services as platform/services.yaml
+# does, with every <domain>/lxc.yaml as inventory, to a local directory
+# instead of /opt/services/. It reaches no LXC and needs no .env. CI runs it
+# to check the rendered files (ADR-0023); see docs/repository.md.
+#
+# Each <domain>/<lxc>/<path>.j2 is written to
+# <services_render_dest>/<lxc>/<path>. services_render_dest is required:
+#   ansible-playbook -i <domain>/lxc.yaml ... -e services_render_dest=<dir> platform/services-render.yaml
+- name: Render the services of every LXC
+  hosts: all
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    services_src: "{{ inventory_dir }}/{{ inventory_hostname }}"
+    services_out: "{{ services_render_dest }}/{{ inventory_hostname }}"
+  tasks:
+    - name: List the templates of <domain>/<lxc>/
+      ansible.builtin.find:
+        paths: "{{ services_src }}"
+        patterns: "*.j2"
+        recurse: true
+        hidden: true
+      register: services_templates
+      when: services_src is directory
+
+    - name: Create the directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: >-
+        {{ services_templates.files | default([]) | map(attribute='path')
+           | map('ansible.builtin.relpath', services_src) | map('dirname')
+           | map('regex_replace', '^', services_out ~ '/') | unique | sort }}
+
+    # The same templating as platform/services.yaml: the LXC is the current
+    # host, and groups['all'] and hostvars hold every LXC of every inventory.
+    - name: Render the templates
+      ansible.builtin.template:
+        src: "{{ item.path }}"
+        dest: "{{ services_out }}/{{ item.path | ansible.builtin.relpath(services_src) | regex_replace('\\.j2$', '') }}"
+        mode: "0644"
+      loop: "{{ services_templates.files | default([]) }}"
+      loop_control:
+        label: "{{ item.path | ansible.builtin.relpath(services_src) }}"
