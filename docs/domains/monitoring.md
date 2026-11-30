@@ -20,7 +20,7 @@ The `monitoring_lxc` run of the `OpenTofu` CI check fails if `monitoring/lxc.yam
 
 ### Check the acceptance criteria
 
-After a deploy of the release that adds it, from any machine on the LAN or the VPN:
+After a deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
 
 ```bash
 ssh root@192.168.0.200 'pct config 202' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
