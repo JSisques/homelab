@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and the blackbox exporter.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana, the blackbox exporter and the deploy alerts.
 
 ## Monitoring LXC
 
@@ -44,7 +44,7 @@ Collects the metrics of every LXC and of the Proxmox host by scraping their Graf
 | Web interface and API | `http://192.168.0.202:9090`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
 | Scrape interval | 15 seconds | |
 | Alerts | Sent to [Alertmanager](#alertmanager), at `alertmanager:9093`, its service name in the same Compose project | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Alert rules | Every file in [`monitoring/monitoring/prometheus/rules/`](../../monitoring/monitoring/prometheus/rules/), such as [`availability.yaml`](#availability-alert). Their `promtool` unit tests are in [`monitoring/tests/`](../../monitoring/tests/), which is not deployed | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Alert rules | Every file in [`monitoring/monitoring/prometheus/rules/`](../../monitoring/monitoring/prometheus/rules/), such as [`availability.yaml`](#availability-alert) and [`deploy.yaml`](#deploy-alerts). Their `promtool` unit tests are in [`monitoring/tests/`](../../monitoring/tests/), which is not deployed | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Configuration | [`monitoring/monitoring/prometheus/prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), rendered with every `<domain>/lxc.yaml` at each deploy. The whole folder is mounted at `/etc/prometheus`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Scrape targets
@@ -338,4 +338,36 @@ ssh root@192.168.0.200 'pct exec 202 -- docker start services-grafana-1'
 # Limits and restart policy
 ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-blackbox-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
 # 100000000 67108864 unless-stopped
+```
+
+## Deploy alerts
+
+Prometheus, not the agent, alerts on a failed deploy, a stale agent and a held release ([ADR-0005](../decisions/0005-deploy-observability.md)), from the metrics the deploy agent writes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../decisions/0044-deploy-metrics-file.md)). The rules are in [`rules/deploy.yaml`](../../monitoring/monitoring/prometheus/rules/deploy.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `control`, plus `version` for `DeployVersionHeld`.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `DeployFailed` | `deploy_last_exit_code{job="alloy"} != 0` | None | The last run exited `1`: a deploy that failed, or a run that could not finish, such as GitHub unreachable. The next run that exits `0` resolves it, including one that skips the failed version ([ADR-0041](../decisions/0041-failed-versions-record.md)) |
+| `DeployAgentStale` | `time() - deploy_last_success_timestamp_seconds{job="alloy", instance="control"} > 70 * 60`, or `absent()` of the same series | 5 minutes | No run has exited `0` for over 70 minutes: the agent stopped running, or keeps failing. Also when the metric is missing, before the first success or while the control LXC is not scraped |
+| `DeployVersionHeld` | `max_over_time(deploy_pending_version_info{job="alloy"}[5m]) == 1` | 70 minutes | A release is held above `DEPLOY_MAX_MAJOR` ([ADR-0040](../decisions/0040-held-release-record.md)). Raising `DEPLOY_MAX_MAJOR` resolves it once the run that deploys it ends |
+
+70 minutes is longer than a deploy takes. A run starts at most 5 minutes after the previous one ends ([`deploy-agent.timer`](control.md#install-the-agent)), and systemd stops a run that lasts an hour (`TimeoutStartSec=1h`). The metrics change only when a run ends, so a long but healthy deploy keeps the previous values for that long, and must not fire `DeployAgentStale`. For the same reason, `DeployVersionHeld` waits until the run that deploys the release could have ended. Its `max_over_time` keeps one missed scrape from restarting the 70 minutes.
+
+The only drift these alerts see is a held release. A latest release that failed its deploy is skipped by every later run, which exits `0` ([ADR-0041](../decisions/0041-failed-versions-record.md)), so it fires `DeployFailed` once, for the run that failed, and nothing after: the agent does not publish the latest release, so Prometheus cannot compare it with `deploy_deployed_version_info`.
+
+Their unit tests, [`monitoring/tests/deploy.yaml`](../../monitoring/tests/deploy.yaml), cover a failed run and its recovery, an aging and a missing last success, a deploy of almost an hour, a held release across a missed scrape, and a release held for less than 70 minutes.
+
+### Check the deploy alerts acceptance criteria
+
+After a deploy of the release that adds them, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# The three rules are loaded and healthy, and none fires
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "deploy") | .rules[] | "\(.name) \(.health) \(.state)"'
+# DeployFailed ok inactive, DeployAgentStale ok inactive, DeployVersionHeld ok inactive
+
+# Stopping the agent timer fires DeployAgentStale on Telegram about 75
+# minutes after the last successful run: 70 minutes of age, plus 5 of for.
+# Start it again, and the resolution arrives within 10 minutes
+ssh root@192.168.0.200 'pct exec 201 -- systemctl stop deploy-agent.timer'
+ssh root@192.168.0.200 'pct exec 201 -- systemctl start deploy-agent.timer'
 ```

@@ -249,3 +249,21 @@ Details: [domains/monitoring.md](domains/monitoring.md#check-the-grafana-accepta
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-blackbox-exporter-acceptance-criteria).
+
+### Deploy alerts ([#90](https://github.com/JSisques/homelab/issues/90))
+
+- [ ] The three rules are loaded and healthy, and none fires:
+
+  ```bash
+  curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "deploy") | .rules[] | "\(.name) \(.health) \(.state)"'
+  # DeployFailed ok inactive, DeployAgentStale ok inactive, DeployVersionHeld ok inactive
+  ```
+
+- [ ] Stopping the agent timer fires `DeployAgentStale` on Telegram about 75 minutes after the last successful run, and starting it again sends the resolution within 10 minutes:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 201 -- systemctl stop deploy-agent.timer'
+  ssh root@192.168.0.200 'pct exec 201 -- systemctl start deploy-agent.timer'
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-deploy-alerts-acceptance-criteria).

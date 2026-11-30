@@ -1,0 +1,39 @@
+# Deploy alerts (ADR-0005), from the metrics the deploy agent writes at the
+# end of every run (ADR-0044). Tested by monitoring/tests/deploy.yaml. See
+# docs/domains/monitoring.md.
+#
+# 70 minutes is longer than a deploy takes: a run starts at most 5 minutes
+# after the previous one ended (deploy-agent.timer), and systemd stops one
+# that lasts an hour (TimeoutStartSec=1h). The metrics change only when a run
+# ends, so they can stay as they were for that long.
+groups:
+  - name: deploy
+    rules:
+      # The last run exited 1: a failed deploy or a run that could not
+      # finish. A version that failed is skipped by the next run, which exits
+      # 0 and resolves the alert (ADR-0041).
+      - alert: DeployFailed
+        expr: deploy_last_exit_code{job="alloy"} != 0
+        annotations:
+          summary: "The last run of the deploy agent on {{ $labels.instance }} exited {{ $value }}"
+
+      # No run has exited 0 for 70 minutes: the agent stopped running, or
+      # keeps failing. Also fires when the metric is missing, before the first
+      # success or while the control LXC is not scraped. The 5 minutes keep
+      # one missed scrape from firing it.
+      - alert: DeployAgentStale
+        expr: >-
+          time() - deploy_last_success_timestamp_seconds{job="alloy", instance="control"} > 70 * 60
+          or absent(deploy_last_success_timestamp_seconds{job="alloy", instance="control"})
+        for: 5m
+        annotations:
+          summary: "The deploy agent on {{ $labels.instance }} has not finished a successful run for over 70 minutes, or its metric is missing"
+
+      # Drift: a release is held above DEPLOY_MAX_MAJOR (ADR-0040) for longer
+      # than a deploy takes. max_over_time bridges a missed scrape, which
+      # would otherwise restart the 70 minutes.
+      - alert: DeployVersionHeld
+        expr: max_over_time(deploy_pending_version_info{job="alloy"}[5m]) == 1
+        for: 70m
+        annotations:
+          summary: "Release {{ $labels.version }} has been held on {{ $labels.instance }} for over 70 minutes; raise DEPLOY_MAX_MAJOR to deploy it"
