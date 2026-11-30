@@ -118,3 +118,40 @@
 - name: Apply the Alloy role
   ansible.builtin.include_role:
     name: alloy
+
+# The state of every container as a textfile metric (ADR-0049), after Alloy,
+# which creates the textfile directory. Alloy still has no access to the
+# Docker socket: the script runs as root.
+- name: Install the container metrics script
+  ansible.builtin.copy:
+    src: container-metrics.sh
+    dest: /usr/local/sbin/container-metrics
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the container metrics units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - container-metrics.service
+    - container-metrics.timer
+
+# Only the timer is started: it starts the service every minute.
+- name: Start the container metrics timer, now and at every boot
+  ansible.builtin.systemd_service:
+    name: container-metrics.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+
+# One run now, as root like the service, so the run fails if the script does,
+# as on an LXC whose Docker cannot be read. It only rewrites containers.prom
+# with the current state.
+- name: Check the container metrics are written
+  ansible.builtin.command: /usr/local/sbin/container-metrics
+  changed_when: false

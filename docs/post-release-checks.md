@@ -329,3 +329,32 @@ Details: [domains/monitoring.md](domains/monitoring.md#check-the-dead-mans-switc
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-disk-alert-acceptance-criteria).
+
+### Container state metrics ([#98](https://github.com/JSisques/homelab/issues/98))
+
+- [ ] The timer runs in every LXC, and the one with no containers serves an empty set:
+
+  ```bash
+  ssh root@192.168.0.200 'for ct in $(pct list | awk "NR>1 {print \$1}"); do pct exec $ct -- systemctl is-active container-metrics.timer container-metrics.service; done'
+  # active, then inactive (not failed), for each LXC
+  curl -fs http://192.168.0.201:12345/api/v0/component/prometheus.exporter.unix.system/metrics | grep -c '^container_'
+  # 0
+  ```
+
+- [ ] `monitoring` serves the three metrics for its containers:
+
+  ```bash
+  curl -fs http://192.168.0.202:12345/api/v0/component/prometheus.exporter.unix.system/metrics | grep '^container_'
+  # container_running, container_restart_count and, for an image with a health check, container_healthy, per container
+  ```
+
+- [ ] Stopping a container sets its running metric to `0` within a minute:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 202 -- docker stop services-blackbox-1'; sleep 70
+  curl -fs http://192.168.0.202:12345/api/v0/component/prometheus.exporter.unix.system/metrics | grep '^container_running{name="services-blackbox-1"}'
+  # container_running{name="services-blackbox-1"} 0
+  ssh root@192.168.0.200 'pct exec 202 -- docker start services-blackbox-1'
+  ```
+
+Details: [domains/platform.md](domains/platform.md#container-state).

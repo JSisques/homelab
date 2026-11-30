@@ -518,6 +518,8 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 | [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml` |
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
 | [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Docker when `daemon.json` changes |
+| [`platform/roles/base/files/container-metrics.sh`](../../platform/roles/base/files/container-metrics.sh) | Writes the [container state](#container-state) to `containers.prom`, installed as `/usr/local/sbin/container-metrics` |
+| [`platform/roles/base/files/container-metrics.timer`](../../platform/roles/base/files/container-metrics.timer) | Runs [`container-metrics.service`](../../platform/roles/base/files/container-metrics.service) every minute |
 | [`platform/roles/alloy/tasks/main.yaml`](../../platform/roles/alloy/tasks/main.yaml) | The [Alloy role](#grafana-alloy), included by the base role and by [`host.yaml`](#proxmox-host-configuration) |
 | [`platform/roles/alloy/defaults/main.yaml`](../../platform/roles/alloy/defaults/main.yaml) | The instance label of the logs: the LXC's inventory name, unless the caller sets another |
 | [`platform/roles/alloy/handlers/main.yaml`](../../platform/roles/alloy/handlers/main.yaml) | Restarts Alloy when its configuration, flags, instance label or groups change |
@@ -536,7 +538,8 @@ Ansible reaches each container through the host ([ADR-0038](../decisions/0038-an
 | Package updates | `apt dist-upgrade`, keeping the current configuration files, Docker and Alloy included. The container never reboots here |
 | Docker | `docker-ce`, `docker-ce-cli`, `containerd.io` and `docker-compose-plugin`, started now and at every boot |
 | Container logs | `/etc/docker/daemon.json` sets the `journald` log driver, so every container logs to the systemd journal, where Alloy reads it without the Docker socket ([ADR-0047](../decisions/0047-monitoring-stack.md)); `docker logs` still works. The run fails unless `docker info` reports `journald`. When the file changes, Docker restarts and stops every running container; only those with a restart policy start again |
-| Grafana Alloy | The [Alloy role](#grafana-alloy), last. The run fails unless the endpoint serves system metrics |
+| Grafana Alloy | The [Alloy role](#grafana-alloy). The run fails unless the endpoint serves system metrics |
+| Container state | The script and timer of the [container state](#container-state), last, since Alloy creates the textfile directory. Only the timer is started. The run executes the script once and fails if it does |
 
 Docker Compose files set CPU and memory limits per container ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) under `deploy.resources.limits`; Docker applies them inside the LXC, as the check below shows.
 
@@ -570,6 +573,24 @@ A component writes its metrics to a temporary file in the directory and renames 
 printf 'deploy_last_success_timestamp_seconds %s\n' "$(date +%s)" > /var/lib/alloy/textfile/.deploy.prom.tmp
 mv /var/lib/alloy/textfile/.deploy.prom.tmp /var/lib/alloy/textfile/deploy.prom
 ```
+
+### Container state
+
+Every LXC publishes the state of its Docker containers in `containers.prom`, in the [textfile directory](#grafana-alloy), so Alloy serves it without access to the Docker socket ([ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)). `container-metrics.timer` runs `container-metrics.service` every minute, as `root`; the service runs `/usr/local/sbin/container-metrics`, which reads `docker ps -a` and `docker inspect`. A stopped container is seen within a minute plus the scrape interval.
+
+| Metric | Value, per container, labelled `name` with its name |
+|--------|------------------------------------------------------|
+| `container_running` | `1` while it runs; `0` when it is stopped, restarting, paused or only created |
+| `container_restart_count` | The times Docker restarted it since it was created; recreating it starts again at `0` |
+| `container_healthy` | `1` while its health check passes; `0` while it is `starting` or `unhealthy`. Only for a container whose image, or Compose file, defines a health check |
+
+| Case | Result |
+|------|--------|
+| No containers | An empty `containers.prom`, and the service succeeds |
+| Docker cannot be read | `containers.prom` is removed, so no old state is served, and the service fails with `container-metrics: cannot read the containers from Docker; /var/lib/alloy/textfile/containers.prom removed` |
+| The file cannot be written | `container-metrics: cannot write /var/lib/alloy/textfile/containers.prom`, and the service fails |
+
+A container that was never created is not in the file: a deploy that cannot create it already fails ([ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). There is no CPU or memory per container; the LXC's own metrics cover them.
 
 ### Configure every LXC
 
@@ -629,6 +650,25 @@ curl -fs "$url" | grep '^node_load1'   # node_load1 and a value
 pct exec 2NN -- sh -c 'echo "homelab_check 1" > /var/lib/alloy/textfile/check.prom'
 curl -fs "$url" | grep '^homelab_check'   # homelab_check 1
 pct exec 2NN -- rm /var/lib/alloy/textfile/check.prom
+```
+
+Check the [container state](#container-state). On the host, as `root`, with `url` set as above:
+
+```bash
+pct exec 2NN -- systemctl is-active container-metrics.timer   # active
+pct exec 2NN -- systemctl start container-metrics.service      # no output: an LXC with no containers succeeds too
+
+pct exec 2NN -- docker run -d --name state-check --health-cmd true --health-interval 2s busybox:1.37 sleep 600
+sleep 70
+curl -fs "$url" | grep 'name="state-check"'
+# container_healthy{name="state-check"} 1
+# container_restart_count{name="state-check"} 0
+# container_running{name="state-check"} 1
+
+pct exec 2NN -- docker stop state-check
+sleep 70
+curl -fs "$url" | grep '^container_running{name="state-check"}'   # container_running{name="state-check"} 0
+pct exec 2NN -- docker rm state-check
 ```
 
 ## Domain services
