@@ -520,6 +520,12 @@ Before the deploy, the `.env` of the control LXC needs `ADGUARD_ADMIN_PASSWORD` 
   # /services-adguard-home-sync-1 250000000 67108864 unless-stopped
   ```
 
-- [ ] The router hands out both replicas as DNS servers ([Point the LAN at the replicas](domains/network.md#point-the-lan-at-the-replicas)), and a client of the LAN resolves `engram.homelab.jsisques.net` to `192.168.0.205` without naming a server.
+- [ ] On the router, set the DHCP DNS servers to `192.168.0.203` (first) and `192.168.0.204` (second), instead of its own address ([Point the LAN at the replicas](domains/network.md#point-the-lan-at-the-replicas)). Then reconnect a client to the LAN, so it renews its lease, and check it uses both replicas and resolves without naming a server:
+
+  ```bash
+  resolvectl status | grep 'DNS Servers'        # Linux: 192.168.0.203 192.168.0.204
+  ipconfig /all | findstr /C:"DNS"              # Windows: 192.168.0.203 and 192.168.0.204
+  nslookup engram.homelab.jsisques.net          # Address: 192.168.0.205
+  ```
 
 Details: [domains/network.md](domains/network.md#check-the-dns-acceptance-criteria).
