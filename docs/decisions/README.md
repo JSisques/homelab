@@ -34,7 +34,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0028](0028-bpg-provider-and-debian-13.md) | `bpg/proxmox` provider pinned to an exact version, and Debian 13 in every LXC | Accepted |
 | [0029](0029-renovate-app-and-commit-types.md) | Renovate runs as the hosted app, and its commit type follows what reaches the server | Accepted |
 | [0030](0030-hermes-issue-to-pull-request-agent.md) | Hermes turns labelled issues into pull requests, and only the owner merges | Accepted |
-| [0031](0031-hermes-engram-memory-scope.md) | Hermes shares Engram memory only for the projects it works on | Accepted |
+| [0031](0031-hermes-engram-memory-scope.md) | Hermes shares Engram memory only for the projects it works on | Amended by ADR-0057 |
 | [0032](0032-hermes-network-egress.md) | Hermes cannot reach the LAN, and reaches the internet only through an allowlist proxy | Accepted |
 | [0033](0033-hermes-models-and-budget.md) | Hermes runs on fixed-cost subscriptions, with Opus only for orchestration and verification | Accepted |
 | [0034](0034-per-lxc-secrets.md) | Each LXC receives only the secrets it declares | Accepted |
@@ -60,6 +60,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0053](0053-ci-checks-the-compose-restart-policy.md) | CI also checks that every Compose service restarts unless stopped | Accepted |
 | [0054](0054-agent-publishes-the-latest-release-for-the-drift-alert.md) | The agent publishes the latest release it read, and Prometheus compares it with the deployed version | Accepted |
 | [0055](0055-agent-applies-a-release-with-its-own-code.md) | The agent applies a release with the code of that release | Accepted |
+| [0057](0057-engram-cloud-lxc-tls-and-backup.md) | Engram Cloud runs alone in its LXC behind a Traefik of its own, and its database is dumped daily to S3 | Accepted |
 
 ## Statuses
 
@@ -67,6 +68,7 @@ Each file records one decision: what was decided, why, and what it costs.
 |--------|---------|
 | Proposed | Recommended, not yet confirmed by the owner |
 | Accepted | Confirmed. Never edited again |
+| Amended by ADR-NNNN | Partly replaced: the newer ADR names what it changes. Only this status line changes |
 | Superseded by ADR-NNNN | Replaced. Only this status line changes |
 
 ## Template
@@ -74,7 +76,7 @@ Each file records one decision: what was decided, why, and what it costs.
 ```markdown
 # ADR-NNNN: <Decision as a statement>
 
-- **Status:** Proposed | Accepted | Superseded by ADR-NNNN
+- **Status:** Proposed | Accepted | Amended by ADR-NNNN | Superseded by ADR-NNNN
 - **Date:** YYYY-MM-DD
 
 ## Decision
