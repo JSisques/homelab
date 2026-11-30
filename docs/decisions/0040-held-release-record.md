@@ -1,6 +1,6 @@
 # ADR-0040: The agent records a held release in a file, and holds it without failing
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-29
 - **Extends:** [ADR-0008](0008-release-versioning.md), which holds a release above `DEPLOY_MAX_MAJOR` without saying where it is recorded or how the run ends
 
