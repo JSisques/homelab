@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana, the blackbox exporter, the deploy alerts, the disk alert, the container alerts and the dead man's switch.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and its LXC overview dashboard, the blackbox exporter, the deploy alerts, the disk alert, the container alerts and the dead man's switch.
 
 ## Monitoring LXC
 
@@ -233,7 +233,48 @@ Both URLs are service names in the same Compose project, so the data sources wor
 
 Every `*.json` file in [`monitoring/monitoring/grafana/dashboards/`](../../monitoring/monitoring/grafana/dashboards/) is a dashboard in the `Homelab` folder (`uid` `homelab`), loaded by [`dashboards.yaml`](../../monitoring/monitoring/grafana/provisioning/dashboards/dashboards.yaml). The folder exists even with no dashboard. A dashboard changed in the web interface cannot be saved: export its JSON, put it in the folder and open a pull request. A file deleted from the folder deletes its dashboard.
 
-The `Grafana provisioning` CI check starts Grafana from the pinned image with these files, and fails the pull request if Grafana stops on a provisioning file, if a data source or the folder is missing, or if a dashboard file cannot be loaded ([CI checks](../repository.md#ci-checks)).
+The `Grafana provisioning` CI check starts Grafana from the pinned image with these files, and fails the pull request if Grafana stops on a provisioning file, if a data source or the folder is missing, or if a dashboard file cannot be loaded, has no `uid`, is not in the `Homelab` folder, or refers to a data source `uid` that is not provisioned ([CI checks](../repository.md#ci-checks)).
+
+| Dashboard | File | `uid` |
+|-----------|------|-------|
+| [LXC overview](#lxc-overview-dashboard) | [`lxc-overview.json`](../../monitoring/monitoring/grafana/dashboards/lxc-overview.json) | `lxc-overview` |
+
+### LXC overview dashboard
+
+CPU, memory, disk and network of every LXC and of the Proxmox host, at `http://192.168.0.202:3000/d/lxc-overview`. It reads the system metrics Grafana Alloy collects ([Grafana Alloy](platform.md#grafana-alloy)) from the `alloy` job of [Prometheus](#scrape-targets), so a new LXC appears in it after the deploy that creates it, with no change to the dashboard.
+
+The `LXC` variable picks the LXCs to show, one or several, by the `instance` label: the LXC's name, or `host`. Its values are the instances with system metrics; `All`, the default, shows every one.
+
+| Panel | What it shows |
+|-------|---------------|
+| Summary | A row per LXC: its CPUs, CPU used, memory, memory used, the size of `/` and the share of it used, over the last 5 minutes |
+| CPU used | The share of the CPUs not idle |
+| Memory used | The share of the memory not available (`MemAvailable`), so the page cache counts as free |
+| Disk used | The share used of each filesystem the [disk alert](#disk-alert) watches, with a line at its 90% |
+| Network | Bytes per second received, up, and transmitted, down, by the network cards. Loopback, bridges, and the virtual interfaces of LXCs and containers are left out, so no traffic is counted twice |
+
+Inside an LXC, `lxcfs` limits the CPUs and the memory Alloy sees to the LXC's own `cores` and `memory`, so the shares are of the LXC, not of the host. Disk I/O is not shown: inside an LXC, Alloy sees the I/O of the host's disks.
+
+### Check the LXC overview dashboard acceptance criteria
+
+After a deploy of the release that adds it, from any machine on the LAN or the VPN, with `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` loaded from the `.env`. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+set -a; . ./.env; set +a
+G=http://192.168.0.202:3000
+
+# The dashboard is in the Homelab folder, from Git
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/dashboards/uid/lxc-overview" | jq -r '"\(.dashboard.title) \(.meta.folderUid) \(.meta.provisioned)"'
+# LXC overview homelab true
+
+# The LXC variable offers every LXC and the host
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+  -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"group by (instance) (node_cpu_seconds_total{job=\"alloy\"})","instant":true}]}' \
+  | jq -r '.results.A.frames[].schema.fields[1].labels.instance'
+# control, host, monitoring
+```
+
+Then open `http://192.168.0.202:3000/d/lxc-overview`, pick `monitoring` in `LXC`, and check that every panel shows only `monitoring`, with data in each.
 
 ### Admin user
 
