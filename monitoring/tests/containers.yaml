@@ -1,0 +1,90 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/containers.yaml, run by
+# the Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+rule_files:
+  - ../monitoring/prometheus/rules/containers.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A stopped container fires after 5 minutes, not before, naming the LXC
+  # and the container. One that keeps running never fires.
+  - interval: 1m
+    input_series:
+      - series: 'container_running{job="alloy", instance="monitoring", name="services-alertmanager-1"}'
+        values: "1x2 0x10"
+      - series: 'container_running{job="alloy", instance="monitoring", name="services-grafana-1"}'
+        values: "1x12"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: ContainerDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: ContainerDown
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: monitoring
+              name: services-alertmanager-1
+            exp_annotations:
+              summary: "services-alertmanager-1 on monitoring is down"
+
+  # A container that is running again within 5 minutes, such as one a
+  # restart or a deploy replaces: no alert.
+  - interval: 1m
+    input_series:
+      - series: 'container_running{job="alloy", instance="control", name="agent"}'
+        values: "1 0x3 1x10"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ContainerDown
+        exp_alerts: []
+
+  # Three restarts within 15 minutes fire at once, naming the LXC and the
+  # container, and resolve after 15 minutes without restarts.
+  - interval: 1m
+    input_series:
+      - series: 'container_restart_count{job="alloy", instance="monitoring", name="services-loki-1"}'
+        values: "0 1 2 3x20"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ContainerRestarting
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ContainerRestarting
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: monitoring
+              name: services-loki-1
+            exp_annotations:
+              summary: "services-loki-1 on monitoring restarted 3 times in the last 15 minutes"
+      - eval_time: 18m
+        alertname: ContainerRestarting
+        exp_alerts: []
+
+  # Two restarts, such as an application started before its database, are
+  # tolerated, and so are restarts spread over more than 15 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'container_restart_count{job="alloy", instance="monitoring", name="services-prometheus-1"}'
+        values: "0 1 2x20"
+      - series: 'container_restart_count{job="alloy", instance="monitoring", name="services-blackbox-1"}'
+        values: "0x9 1x10 2x10 3x10 4x10"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ContainerRestarting
+        exp_alerts: []
+      - eval_time: 43m
+        alertname: ContainerRestarting
+        exp_alerts: []
+
+  # A container recreated by a deploy starts again at 0: not a restart.
+  - interval: 1m
+    input_series:
+      - series: 'container_restart_count{job="alloy", instance="control", name="agent"}'
+        values: "5x5 0x15"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ContainerRestarting
+        exp_alerts: []

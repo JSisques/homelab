@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana, the blackbox exporter, the deploy alerts, the disk alert and the dead man's switch.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana, the blackbox exporter, the deploy alerts, the disk alert, the container alerts and the dead man's switch.
 
 ## Monitoring LXC
 
@@ -44,7 +44,7 @@ Collects the metrics of every LXC and of the Proxmox host by scraping their Graf
 | Web interface and API | `http://192.168.0.202:9090`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
 | Scrape interval | 15 seconds | |
 | Alerts | Sent to [Alertmanager](#alertmanager), at `alertmanager:9093`, its service name in the same Compose project | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Alert rules | Every file in [`monitoring/monitoring/prometheus/rules/`](../../monitoring/monitoring/prometheus/rules/), such as [`availability.yaml`](#availability-alert), [`deploy.yaml`](#deploy-alerts) and [`disk.yaml`](#disk-alert). Their `promtool` unit tests are in [`monitoring/tests/`](../../monitoring/tests/), which is not deployed | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Alert rules | Every file in [`monitoring/monitoring/prometheus/rules/`](../../monitoring/monitoring/prometheus/rules/), such as [`availability.yaml`](#availability-alert), [`deploy.yaml`](#deploy-alerts), [`disk.yaml`](#disk-alert) and [`containers.yaml`](#container-alerts). Their `promtool` unit tests are in [`monitoring/tests/`](../../monitoring/tests/), which is not deployed | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Configuration | [`monitoring/monitoring/prometheus/prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), rendered with every `<domain>/lxc.yaml` at each deploy. The whole folder is mounted at `/etc/prometheus`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Scrape targets
@@ -408,6 +408,37 @@ curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.grou
 # Every watched filesystem, with its free space
 curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=node_filesystem_avail_bytes{job="alloy", fstype!="tmpfs"} / node_filesystem_size_bytes{job="alloy", fstype!="tmpfs"}' | jq -r '.data.result[] | "\(.metric.instance) \(.metric.mountpoint) \(.value[1])"'
 # host /, control /, monitoring / and the other mount points, each with a fraction
+```
+
+## Container alerts
+
+Prometheus alerts when a Docker container of any LXC stops or keeps restarting, the failures after a deploy that the deploy agent leaves to monitoring ([ADR-0021](../decisions/0021-agent-polling-and-health-check.md), [ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). They come from the container state every LXC publishes in `containers.prom` ([Container state](platform.md#container-state), [ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)), rewritten every minute. The rules are in [`rules/containers.yaml`](../../monitoring/monitoring/prometheus/rules/containers.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job`, `instance`, the LXC's name, and `name`, the container's, so each container is its own alert, and the message names the LXC and the container: `services-loki-1 on monitoring is down`.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `ContainerDown` | `container_running{job="alloy"} == 0` | 5 minutes | A container has not been running for 5 minutes: stopped, paused, or created and never started. Starting it resolves it |
+| `ContainerRestarting` | `increase(container_restart_count{job="alloy"}[15m]) >= 3` | None | Docker restarted a container 3 or more times in 15 minutes, the restart loop of the deploy health check ([ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). It resolves after 15 minutes without a restart |
+
+Between restarts a container in a loop is running, so `ContainerDown` alone would miss it. The 5 minutes keep a container that a deploy or a reboot replaces from firing `ContainerDown`. A container recreated by a deploy starts its restart count again at `0`, which is not a restart. A container that was removed, such as by `docker compose down`, leaves `containers.prom` and fires neither.
+
+Their unit tests, [`monitoring/tests/containers.yaml`](../../monitoring/tests/containers.yaml), cover a container stopped for 5 minutes and not 4, one running again within 5 minutes, 3 restarts within 15 minutes and the resolution after them, 2 restarts, restarts spread over more than 15 minutes, and a container recreated with its count back at `0`.
+
+### Check the container alerts acceptance criteria
+
+After a deploy of the release that adds them and of the [container state](platform.md#container-state) timer, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# The rules are loaded and healthy, and none fires
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "containers") | .rules[] | "\(.name) \(.health) \(.state)"'
+# ContainerDown ok inactive
+# ContainerRestarting ok inactive
+
+# Stopping a container fires ContainerDown on Telegram after about 6 minutes.
+# Loki is not probed by the blackbox exporter, so no other alert fires.
+ssh root@192.168.0.200 'pct exec 202 -- docker stop services-loki-1'
+# Telegram: services-loki-1 on monitoring is down
+ssh root@192.168.0.200 'pct exec 202 -- docker start services-loki-1'
+# Telegram: the resolution, within about 5 minutes
 ```
 
 ## Dead man's switch

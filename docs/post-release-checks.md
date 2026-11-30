@@ -358,3 +358,26 @@ Details: [domains/monitoring.md](domains/monitoring.md#check-the-disk-alert-acce
   ```
 
 Details: [domains/platform.md](domains/platform.md#container-state).
+
+### Container alerts ([#93](https://github.com/JSisques/homelab/issues/93))
+
+After the container state metrics above are checked.
+
+- [ ] `ContainerDown` and `ContainerRestarting` are loaded, healthy and inactive:
+
+  ```bash
+  curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "containers") | .rules[] | "\(.name) \(.health) \(.state)"'
+  # ContainerDown ok inactive
+  # ContainerRestarting ok inactive
+  ```
+
+- [ ] Stopping a container fires the alert on Telegram, naming the LXC and the container, and starting it resolves it:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 202 -- docker stop services-loki-1'
+  # Telegram, after about 6 minutes: services-loki-1 on monitoring is down
+  ssh root@192.168.0.200 'pct exec 202 -- docker start services-loki-1'
+  # Telegram, within about 5 minutes: the resolution
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-container-alerts-acceptance-criteria).
