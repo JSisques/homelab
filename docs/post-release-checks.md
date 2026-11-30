@@ -72,3 +72,30 @@ Details: [domains/monitoring.md](domains/monitoring.md#check-the-acceptance-crit
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-prometheus-acceptance-criteria).
+
+### Loki ([#85](https://github.com/JSisques/homelab/issues/85))
+
+- [ ] A push from the LAN is accepted, and can be read back:
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' -X POST http://192.168.0.202:3100/loki/api/v1/push \
+    --data "{\"streams\":[{\"stream\":{\"job\":\"check\"},\"values\":[[\"$(date +%s%N)\",\"hello loki\"]]}]}"
+  # 204
+  curl -fsG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={job="check"}' | jq -r '.data.result[].values[][1]'
+  # hello loki
+  ```
+
+- [ ] Retention is 30 days, applied by the compactor:
+
+  ```bash
+  curl -fs http://192.168.0.202:3100/config | yq '.compactor.retention_enabled, .limits_config.retention_period'   # true, 30d
+  ```
+
+- [ ] Its limits and restart policy:
+
+  ```bash
+  ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-loki-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+  # 500000000 1073741824 unless-stopped
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-loki-acceptance-criteria).
