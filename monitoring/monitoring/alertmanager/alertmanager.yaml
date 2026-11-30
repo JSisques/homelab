@@ -1,0 +1,14 @@
+# Alertmanager in the monitoring LXC (ADR-0047): every alert goes to the
+# owner on Telegram (ADR-0005), and so does its resolution. The bot token and
+# chat ID are secrets of the LXC (ADR-0034), written to these files by the
+# entrypoint in compose.yaml. See docs/domains/monitoring.md.
+route:
+  receiver: telegram
+  group_by: [alertname, instance]
+
+receivers:
+  - name: telegram
+    telegram_configs:
+      - bot_token_file: /run/telegram/bot-token
+        chat_id_file: /run/telegram/chat-id
+        send_resolved: true

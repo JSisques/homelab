@@ -157,6 +157,19 @@ jobs:
           docker run --rm -v "$PWD/monitoring/monitoring/loki:/etc/loki:ro" "$image" \
             -config.file=/etc/loki/loki.yaml -verify-config
 
+  alertmanager:
+    name: Alertmanager config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # amtool of the image compose.yaml pins, so a Renovate update of
+      # Alertmanager is checked with its own version.
+      - name: Check the Alertmanager configuration
+        run: |
+          image=$(yq '.services.alertmanager.image' monitoring/monitoring/compose.yaml)
+          docker run --rm -v "$PWD/monitoring/monitoring/alertmanager:/config:ro" --entrypoint amtool "$image" \
+            check-config /config/alertmanager.yaml
+
   python:
     name: Python
     runs-on: ubuntu-latest
