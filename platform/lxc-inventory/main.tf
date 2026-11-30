@@ -22,6 +22,9 @@ locals {
         ip     = try(tostring(host.ip), null)
         cores  = try(tonumber(host.cores), null)
         memory = try(tonumber(host.memory), null)
+        # Optional, in GB; 8 when unset, the size of every LXC before it
+        # could be set. Null when set to anything but a number.
+        disk = try(tonumber(lookup(host, "disk", 8)), null)
         # Last octet, when the address is in 192.168.0.0/24.
         octet = try(tonumber(regex("^192\\.168\\.0\\.([0-9]{1,3})$", tostring(host.ip))[0]), null)
       }
@@ -31,6 +34,11 @@ locals {
   incomplete = [
     for host in local.hosts : "${host.name} (${host.file})"
     if anytrue([for value in [host.vmid, host.ip, host.cores, host.memory] : value == null])
+  ]
+
+  invalid_disk = [
+    for host in local.hosts : "${host.name} (${host.file})"
+    if try(host.disk < 1 || floor(host.disk) != host.disk, true)
   ]
 
   by_name = { for host in local.hosts : host.name => host... }
@@ -53,12 +61,17 @@ locals {
 }
 
 output "hosts" {
-  description = "Every LXC, by name, with its domain, vmid, ip, cores and memory."
+  description = "Every LXC, by name, with its domain, vmid, ip, cores, memory and disk."
   value       = { for name, hosts in local.by_name : name => hosts[0] }
 
   precondition {
     condition     = length(local.incomplete) == 0
     error_message = "Every LXC must set vmid, ip, cores and memory: ${join("; ", local.incomplete)}."
+  }
+
+  precondition {
+    condition     = length(local.invalid_disk) == 0
+    error_message = "The disk of an LXC must be a whole number of GB: ${join("; ", local.invalid_disk)}."
   }
 
   precondition {

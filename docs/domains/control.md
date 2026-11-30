@@ -73,7 +73,7 @@ Each run compares the latest GitHub release with the deployed version ([ADR-0004
 |--------|------------------------|
 | Latest release | `GET https://api.github.com/repos/JSisques/homelab/releases/latest`, unauthenticated ([ADR-0021](../decisions/0021-agent-polling-and-health-check.md)). GitHub never returns drafts or pre-releases there. Its tag must be `vMAJOR.MINOR.PATCH`, as release-please writes it ([ADR-0008](../decisions/0008-release-versioning.md)) |
 | Deployed version | The file `deployed-version` in the state directory, holding one tag such as `v0.1.0` ([ADR-0039](../decisions/0039-deployed-version-record.md)). It is absent until the first deploy, and then any release counts as newer |
-| Failed versions | The file `failed-versions` in the state directory, one tag per line ([ADR-0041](../decisions/0041-failed-versions-record.md)). A version is added when its plan destroys or replaces a resource ([ADR-0024](../decisions/0024-plan-guard-before-apply.md)) or its deploy fails the health check, and is never retried ([ADR-0009](../decisions/0009-roll-forward.md)). It is absent until the first failure |
+| Failed versions | The file `failed-versions` in the state directory, one tag per line ([ADR-0041](../decisions/0041-failed-versions-record.md)). A version is added when its plan destroys or replaces a resource ([ADR-0024](../decisions/0024-plan-guard-before-apply.md)) or shrinks the disk of an LXC ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)), or its deploy fails the health check, and is never retried ([ADR-0009](../decisions/0009-roll-forward.md)). It is absent until the first failure |
 
 Versions compare as numbers: `v0.10.0` is newer than `v0.9.0`. A newer release is selected only if its tag's commit is an ancestor of `origin/main` ([ADR-0027](../decisions/0027-release-please-token.md)); the agent runs `git fetch --force --tags origin` in the clone, then `git merge-base --is-ancestor refs/tags/<tag> refs/remotes/origin/main`.
 
@@ -123,7 +123,7 @@ flowchart TD
 | Snapshot | `ansible-playbook -i <domain>/lxc.yaml ... -e health_dir=<temporary directory> platform/health.yaml`: every container of every LXC, before anything changes ([Health check](#health-check)) |
 | Initialise | `tofu init -input=false -lockfile=readonly` |
 | Plan | `tofu plan -input=false -out=<state dir>/release.tfplan`, then `tofu show -json` of that file. The plan is removed once applied or refused |
-| Plan guard | Any resource change whose actions include `delete`, a destroy or a replace, stops the deploy before `tofu apply` |
+| Plan guard | Any resource change whose actions include `delete`, a destroy or a replace, stops the deploy before `tofu apply`. So does a `proxmox_virtual_environment_container` change whose `disk[0].size` is smaller after than before, which Proxmox cannot apply ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) |
 | Apply | `tofu apply -input=false <state dir>/release.tfplan`: only the saved plan |
 | Collections | `ansible-galaxy collection install -r platform/requirements.yaml` |
 | Host | `ansible-playbook -i platform/host/inventory.yaml platform/host/host.yaml`, first with `--check --diff` |
@@ -138,6 +138,7 @@ flowchart TD
 | Every step succeeds | stdout: `deploying v0.2.0 (deployed: v0.1.0)`, then `changed containers healthy: web/web-app-1, ...` or `no container changed`, then `v0.2.0 deployed`. `deployed-version` now holds `v0.2.0` | `0` |
 | The health check fails | stderr: `release v0.2.0 failed its health check: <reason>; marked as failed` ([Health check](#health-check)). `v0.2.0` is added to `failed-versions` and never retried; `deployed-version` is unchanged | `1` |
 | The plan destroys or replaces a resource | stderr: `release v0.2.0 is not applied: the plan destroys or replaces module.lxc["web"]...; marked as failed`, naming every such resource. `v0.2.0` is added to `failed-versions` and never retried | `1` |
+| The plan shrinks the disk of an LXC | stderr: `release v0.2.0 is not applied: the plan shrinks the disk of module.lxc["web"]...; marked as failed`, naming every such LXC. With a destroy or replace in the same plan: `the plan destroys or replaces ... and shrinks the disk of ...`. `v0.2.0` is added to `failed-versions` and never retried | `1` |
 | A step fails, such as `tofu apply` | stderr: `release v0.2.0 is not deployed: tofu apply failed with exit status 1`. No later step runs: a failing `tofu apply` stops before Ansible. The version is not marked as failed, and the next run tries it again | `1` |
 | A tool is not installed | stderr: `release v0.2.0 is not deployed: cannot run tofu init: <reason>`, or `cannot run ansible-playbook: <reason>` when the snapshot cannot run | `1` |
 | `ansible-playbook --check --diff` fails | stderr: `ansible-playbook --check --diff platform/host/host.yaml exited with status 2; it does not block, running it for real` | as the real run |

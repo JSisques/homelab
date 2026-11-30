@@ -16,4 +16,5 @@ module "lxc" {
   ip     = each.value.ip
   cores  = each.value.cores
   memory = each.value.memory
+  disk   = each.value.disk
 }

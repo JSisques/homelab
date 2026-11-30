@@ -55,6 +55,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0049](0049-container-state-as-a-textfile-metric.md) | A timer in every LXC publishes container state as a textfile metric | Accepted |
 | [0048](0048-alloy-on-the-host-serves-host-reboot-required.md) | The Proxmox host runs Alloy, which serves the host's metrics and `host_reboot_required` | Accepted |
 | [0050](0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md) | A changed service folder recreates its service, Compose runs on every deploy, and removed files are deleted | Accepted |
+| [0051](0051-plan-guard-refuses-a-disk-shrink.md) | The plan guard also refuses a plan that shrinks the disk of an LXC | Accepted |
 
 ## Statuses
 

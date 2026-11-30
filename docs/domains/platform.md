@@ -437,10 +437,12 @@ all:
       ip: 192.168.0.205
       cores: 2
       memory: 4096   # MiB
+      disk: 32       # GB, optional: 8 when unset
 ```
 
-OpenTofu reads only these four keys, which are all required; any other host variable is for Ansible. Every plan, and the `OpenTofu` CI check, fails when:
+OpenTofu reads only these five keys; all but `disk` are required, and any other host variable is for Ansible. Every plan, and the `OpenTofu` CI check, fails when:
 
+- a required key is missing, or `disk` is not a whole number of GB;
 - a name, IP address or VMID is used twice, in one file or across files;
 - an address is outside `192.168.0.201` – `192.168.0.250` ([ADR-0022](../decisions/0022-ip-addressing-plan.md));
 - the VMID is not the last octet of the address.
@@ -451,7 +453,7 @@ OpenTofu reads only these four keys, which are all required; any other host vari
 |---------|-------|------------|
 | Template | `local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst`, the latest Debian 13 template on 2026-11-29, downloaded by [Configure the host](#configure-the-host) | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md) |
 | Network | `eth0` on `vmbr0`, the address from `lxc.yaml` with `/24`, gateway `192.168.0.1` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
-| Disk | 8 GB on `local-lvm` | |
+| Disk | `disk` GB from `lxc.yaml`, 8 when unset, on `local-lvm`. A larger value grows the disk in place. A smaller one is also planned in place, but Proxmox cannot shrink a disk, so the deploy agent refuses the plan and marks the release as failed ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | |
 | Privileges | Unprivileged | |
 | Features | `nesting`, which Docker needs in an unprivileged container. The only feature flag a token other than `root@pam` may set, and only through `VM.Allocate` | |
 | Start | Started when created, and at every host boot | |
@@ -480,6 +482,11 @@ ssh root@192.168.0.200 'pct list; pct config 2NN'   # CT 2NN, hostname <name>, n
 tofu plan    # module.lxc["<name>"] ... will be updated in-place; no "must be replaced"
 tofu apply
 ssh root@192.168.0.200 'pct config 2NN | grep memory'   # the new value, same container
+
+# Raise its disk in lxc.yaml, then:
+tofu plan    # disk { size = <old> -> <new> } ... 0 to destroy
+tofu apply
+ssh root@192.168.0.200 'pct config 2NN | grep rootfs'   # size=<new>G, same container
 ```
 
 The CI test runs the same rules locally:
@@ -497,6 +504,7 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 |------|----------|
 | [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml` |
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
+| [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Docker when `daemon.json` changes |
 | [`platform/roles/alloy/tasks/main.yaml`](../../platform/roles/alloy/tasks/main.yaml) | The [Alloy role](#grafana-alloy), included by the base role and by [`host.yaml`](#proxmox-host-configuration) |
 | [`platform/roles/alloy/handlers/main.yaml`](../../platform/roles/alloy/handlers/main.yaml) | Restarts Alloy when its configuration or flags change |
 | [`platform/roles/alloy/files/config.alloy`](../../platform/roles/alloy/files/config.alloy) | The Alloy configuration, the same on every LXC and on the host |
@@ -513,9 +521,17 @@ Ansible reaches each container through the host ([ADR-0038](../decisions/0038-an
 | Docker repository | `https://download.docker.com/linux/debian`, `trixie`, `stable`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`. If Docker replaces the key, the run fails until the checksum in the role is updated |
 | Package updates | `apt dist-upgrade`, keeping the current configuration files, Docker and Alloy included. The container never reboots here |
 | Docker | `docker-ce`, `docker-ce-cli`, `containerd.io` and `docker-compose-plugin`, started now and at every boot |
+| Container logs | `/etc/docker/daemon.json` sets the `journald` log driver, so every container logs to the systemd journal, where Alloy reads it without the Docker socket ([ADR-0047](../decisions/0047-monitoring-stack.md)); `docker logs` still works. The run fails unless `docker info` reports `journald`. When the file changes, Docker restarts and stops every running container; only those with a restart policy start again |
 | Grafana Alloy | The [Alloy role](#grafana-alloy), last. The run fails unless the endpoint serves system metrics |
 
 Docker Compose files set CPU and memory limits per container ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) under `deploy.resources.limits`; Docker applies them inside the LXC, as the check below shows.
+
+A container keeps the log driver it was created with. One created before the `journald` driver keeps logging to `json-file`, and Alloy does not see its logs, until it is recreated. Inside the LXC, in the folder of its Compose project:
+
+```bash
+docker inspect --format '{{.Name}} {{.HostConfig.LogConfig.Type}}' $(docker ps -aq)   # json-file marks the old ones
+docker compose up -d --force-recreate
+```
 
 ### Grafana Alloy
 
@@ -575,6 +591,16 @@ docker compose run --rm limits   # 50000 100000, then 67108864: half a CPU and 6
 docker compose down
 cd / && rm -r /tmp/limits
 exit
+```
+
+Check that container logs reach the journal and `docker logs`. On the host, as `root`:
+
+```bash
+pct exec 2NN -- docker info --format '{{.LoggingDriver}}'   # journald
+pct exec 2NN -- docker run --name journald-check busybox:1.37 echo journald-check
+pct exec 2NN -- journalctl CONTAINER_NAME=journald-check -o cat   # journald-check
+pct exec 2NN -- docker logs journald-check                     # journald-check
+pct exec 2NN -- docker rm journald-check
 ```
 
 Check that Alloy serves system metrics, and a file dropped in the textfile directory. On the host, as `root`:
