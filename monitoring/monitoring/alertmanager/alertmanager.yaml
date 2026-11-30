@@ -1,10 +1,23 @@
 # Alertmanager in the monitoring LXC (ADR-0047): every alert goes to the
-# owner on Telegram (ADR-0005), and so does its resolution. The bot token and
-# chat ID are secrets of the LXC (ADR-0034), written to these files by the
-# entrypoint in compose.yaml. See docs/domains/monitoring.md.
+# owner on Telegram (ADR-0005), and so does its resolution, except Watchdog,
+# the heartbeat of the dead man's switch, which goes only to Healthchecks.io.
+# The bot token, the chat ID and the ping URL are secrets of the LXC
+# (ADR-0034), written to these files by the entrypoint in compose.yaml. See
+# docs/domains/monitoring.md.
 route:
   receiver: telegram
   group_by: [alertname, instance]
+  routes:
+    # A ping every 4 to 5 minutes: repeat_interval is checked at every
+    # group_interval, so a ping can wait one more. That stays within the
+    # 5-minute period of the Healthchecks.io check, which alerts when none
+    # arrives for its period plus its grace time, 5 and 5 minutes.
+    - receiver: healthchecks
+      matchers:
+        - alertname = Watchdog
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 4m
 
 receivers:
   - name: telegram
@@ -12,3 +25,9 @@ receivers:
       - bot_token_file: /run/telegram/bot-token
         chat_id_file: /run/telegram/chat-id
         send_resolved: true
+  # Off: a resolution, sent when Prometheus stops, would be one more
+  # successful ping.
+  - name: healthchecks
+    webhook_configs:
+      - url_file: /run/healthchecks/ping-url
+        send_resolved: false

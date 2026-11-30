@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana, the blackbox exporter and the deploy alerts.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana, the blackbox exporter, the deploy alerts and the dead man's switch.
 
 ## Monitoring LXC
 
@@ -13,7 +13,7 @@ Defined in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml) and created, like 
 | CPU, memory | 2 cores, 4096 MiB, shared by every service, each with its own limits in Docker Compose ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Disk | 32 GB, for 30 days of metrics and logs. Raised in `monitoring/lxc.yaml` if it is not enough; it cannot shrink ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Tags | `lxc`, `monitoring` ([container settings](platform.md#container-settings)) | |
-| Secrets | `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID`, read by [Alertmanager](#alertmanager), and `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`, read by [Grafana](#grafana). The Healthchecks.io ping URL arrives with the dead man's switch | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
+| Secrets | `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID`, read by [Alertmanager](#alertmanager), and `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`, read by [Grafana](#grafana), and `ALERTMANAGER_HEALTHCHECKS_PING_URL`, read by Alertmanager for the [dead man's switch](#dead-mans-switch) | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
 | Alloy endpoint | `http://192.168.0.202:12345/api/v0/component/prometheus.exporter.unix.system/metrics`: the system metrics of the LXC | [Grafana Alloy](platform.md#grafana-alloy) |
 
 The `monitoring_lxc` run of the `OpenTofu` CI check fails if `monitoring/lxc.yaml` stops defining `monitoring` at `192.168.0.202`, CT `202`, with 2 cores, 4096 MiB and 32 GB.
@@ -153,13 +153,15 @@ Receives the alerts of Prometheus and sends every one to the owner on Telegram, 
 
 ### Routing
 
-One receiver, `telegram`, for every alert. Alerts are grouped by `alertname` and `instance`, with the default timings of Alertmanager:
+Two receivers: `healthchecks`, only for `Watchdog`, the heartbeat of the [dead man's switch](#dead-mans-switch), and `telegram` for every other alert. Alerts are grouped by `alertname` and `instance`. Alerts to `telegram` use the default timings of Alertmanager:
 
 | Timing | Value | Effect |
 |--------|-------|--------|
 | `group_wait` | 30 seconds | The first message of a new group |
 | `group_interval` | 5 minutes | A new alert in a group, or a resolution, waits up to this long |
 | `repeat_interval` | 4 hours | An alert still firing is sent again |
+
+`Watchdog` has its own route, with the timings of the [heartbeat](#heartbeat). The `Alertmanager config` CI check fails the pull request if `Watchdog` does not go only to `healthchecks`, or another alert only to `telegram` ([CI checks](../repository.md#ci-checks)).
 
 ### Telegram
 
@@ -380,4 +382,63 @@ curl -fs 'http://192.168.0.202:9090/api/v1/query?query=deploy_deployed_version_i
 # The same tag three times
 curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "deploy") | .rules[] | select(.name == "DeployDrift") | "\(.name) \(.health) \(.state)"'
 # DeployDrift ok inactive
+```
+
+## Dead man's switch
+
+Alerts when the homelab cannot alert: the monitoring LXC, Prometheus, Alertmanager, the host, the power or the internet connection is down ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0047](../decisions/0047-monitoring-stack.md)). Prometheus has an alert that always fires, `Watchdog`, and Alertmanager sends it to the ping URL of a [Healthchecks.io](https://healthchecks.io) check at a fixed interval. When the pings stop, Healthchecks.io alerts the owner on Telegram, without going through the homelab.
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Provider | Healthchecks.io, free plan. Telegram is its only channel on that plan | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Rule | `Watchdog`, `expr: vector(1)`, in [`rules/watchdog.yaml`](../../monitoring/monitoring/prometheus/rules/watchdog.yaml). Its unit test, [`monitoring/tests/watchdog.yaml`](../../monitoring/tests/watchdog.yaml), checks that it fires from the first evaluation with no metric at all | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Receiver | `healthchecks`, a webhook to the ping URL, which Healthchecks.io accepts as a `POST`. `send_resolved` is off: when Prometheus stops, `Watchdog` resolves, and that notification would be one more successful ping | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Ping URL | `ALERTMANAGER_HEALTHCHECKS_PING_URL`, a secret of the `monitoring` LXC, declared in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml). The entrypoint in `compose.yaml` writes it to `/run/healthchecks/ping-url`, on a `tmpfs`, as for the [Telegram keys](#telegram), and Alertmanager reads it with `url_file` | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
+
+### Heartbeat
+
+The `Watchdog` route of [`alertmanager.yaml`](../../monitoring/monitoring/alertmanager/alertmanager.yaml) and the check in Healthchecks.io must agree:
+
+| Setting | Value | Effect |
+|---------|-------|--------|
+| `group_wait` | 0 seconds | The first ping is sent as soon as Alertmanager receives `Watchdog` |
+| `group_interval` | 1 minute | How often Alertmanager decides whether to ping again |
+| `repeat_interval` | 4 minutes | A ping every 4 to 5 minutes: once 4 minutes have passed, the next decision pings, and Alertmanager logs a ping slightly after its decision, so it can wait one more |
+| Period, in Healthchecks.io | 5 minutes | The interval Healthchecks.io expects between pings. Longer than the slowest ping, so the check is never shown as late |
+| Grace time, in Healthchecks.io | 5 minutes | How long after a missed ping Healthchecks.io waits before it alerts |
+
+So Healthchecks.io alerts between 10 and 11 minutes after the last ping, and a ping that arrives a few minutes late never alerts. A change to the period needs `repeat_interval` to stay at least a minute shorter.
+
+### Create the Healthchecks.io check
+
+Done once, by hand: Healthchecks.io is outside the homelab and has no configuration in Git.
+
+1. Sign up at [healthchecks.io](https://healthchecks.io) with the owner's account, on the free plan.
+2. In **Integrations**, add **Telegram** and follow its steps to connect the owner's chat.
+3. Add a check named `homelab watchdog`. In **Schedule**, choose **Simple**, with a **Period** of 5 minutes and a **Grace Time** of 5 minutes ([Heartbeat](#heartbeat)). In its **Notification Methods**, turn on the Telegram integration.
+4. Copy its ping URL, `https://hc-ping.com/<uuid>`, to `ALERTMANAGER_HEALTHCHECKS_PING_URL` in your `.env`, its backup ([ADR-0006](../decisions/0006-secrets-management.md)) and the `.env` of the control LXC, `/etc/deploy-agent/.env`, as for the [Telegram keys](#telegram). It must be there before the deploy of the release that adds the dead man's switch: a missing key fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)).
+
+Check the URL first: `curl -fsS -m 10 <ping URL>` prints `OK`, and the check shows its first ping. The check stays **new** until then, and does not alert.
+
+### Check the dead man's switch acceptance criteria
+
+After a deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# Watchdog fires in Prometheus
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "watchdog") | .rules[] | "\(.name) \(.health) \(.state)"'
+# Watchdog ok firing
+
+# Alertmanager pings Healthchecks.io, and no ping failed
+curl -fs http://192.168.0.202:9093/metrics | awk '/^alertmanager_notifications(_failed)?_total\{integration="webhook"/ {print $1, $2}'
+# alertmanager_notifications_failed_total{...} 0, alertmanager_notifications_total{...} 1 or more
+
+# Healthchecks.io shows the check as up, with a ping every 4 to 5 minutes:
+# open https://healthchecks.io/projects/ and the homelab watchdog check
+
+# Stopping Alertmanager makes Healthchecks.io alert on Telegram 10 to 11
+# minutes after the last ping. Start it again: its next ping, within a
+# minute, sends the recovery to Telegram
+ssh root@192.168.0.200 'pct exec 202 -- docker stop services-alertmanager-1'
+ssh root@192.168.0.200 'pct exec 202 -- docker start services-alertmanager-1'
 ```
