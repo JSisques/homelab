@@ -44,11 +44,11 @@ git config branch.main.merge refs/heads/main
 
 ### Branch protection
 
-Applied to `main` on 2026-11-29, after the first CI run on `main` (`a2fefd8`), and verified through the GitHub API. Extended the same day with `OpenTofu`, after its first run on `main` (`eeefa40`), and with `shellcheck` and `ansible-lint`, after the first run of both on `main` (`1d7ccc1`), and with `Python`, after its first run on `main` (`9bcf5a5`). Extended on 2026-11-30 with `Prometheus config`, after its first run on `main` (`69f7fe1`).
+Applied to `main` on 2026-11-29, after the first CI run on `main` (`a2fefd8`), and verified through the GitHub API. Extended the same day with `OpenTofu`, after its first run on `main` (`eeefa40`), and with `shellcheck` and `ansible-lint`, after the first run of both on `main` (`1d7ccc1`), and with `Python`, after its first run on `main` (`9bcf5a5`). Extended on 2026-11-30 with `Prometheus config`, after its first run on `main` (`69f7fe1`), and with `Loki config`, after its first run on `main` (`c59e678`).
 
 | Setting | Value |
 |---------|-------|
-| Required checks | `PR title`, `gitleaks`, `actionlint`, `No pull_request_target`, `Docs links`, `OpenTofu`, `shellcheck`, `ansible-lint`, `Python`, `Prometheus config`, all from the GitHub Actions app (`app_id` 15368) |
+| Required checks | `PR title`, `gitleaks`, `actionlint`, `No pull_request_target`, `Docs links`, `OpenTofu`, `shellcheck`, `ansible-lint`, `Python`, `Prometheus config`, `Loki config`, all from the GitHub Actions app (`app_id` 15368) |
 | Branch up to date before merging (`strict`) | `true` |
 | Pull request before merging | Required, 0 approvals |
 | Admin enforcement (`enforce_admins`) | `true`, no bypass |
@@ -81,7 +81,8 @@ cat > protection.json <<'EOF'
       { "context": "shellcheck", "app_id": 15368 },
       { "context": "ansible-lint", "app_id": 15368 },
       { "context": "Python", "app_id": 15368 },
-      { "context": "Prometheus config", "app_id": 15368 }
+      { "context": "Prometheus config", "app_id": 15368 },
+      { "context": "Loki config", "app_id": 15368 }
     ]
   },
   "enforce_admins": true,
@@ -129,6 +130,7 @@ The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) ru
 | `shellcheck` | A finding of shellcheck `v0.11.0` in any tracked `*.sh` file |
 | `ansible-lint` | A finding of ansible-lint `v26.11.1` in any playbook or inventory, with every rule enabled |
 | `Prometheus config` | A Prometheus configuration that `promtool check config` rejects. The templates of every LXC are first rendered with every `<domain>/lxc.yaml`, as the deploy renders them, by [`platform/services-render.yaml`](../platform/services-render.yaml), with the `ansible-core` of Debian 13. `promtool` comes from the Prometheus image pinned in [`monitoring/monitoring/compose.yaml`](../monitoring/monitoring/compose.yaml) |
+| `Loki config` | A Loki configuration, [`monitoring/monitoring/loki/loki.yaml`](../monitoring/monitoring/loki/loki.yaml), that `loki -verify-config` rejects. Loki comes from the image pinned in [`monitoring/monitoring/compose.yaml`](../monitoring/monitoring/compose.yaml) |
 | `Alertmanager config` | An Alertmanager configuration, [`monitoring/monitoring/alertmanager/alertmanager.yaml`](../monitoring/monitoring/alertmanager/alertmanager.yaml), that `amtool check-config` rejects. `amtool` comes from the Alertmanager image pinned in [`monitoring/monitoring/compose.yaml`](../monitoring/monitoring/compose.yaml) |
 | `No pull_request_target` | A workflow triggered by `pull_request_target` ([ADR-0027](decisions/0027-release-please-token.md)) |
 | `Docs links` | A broken relative link or anchor in `README.md` or `docs/`. External links are not checked |
@@ -147,6 +149,7 @@ docker run --rm -v "$PWD:/repo" -w /repo python:3.14-slim bash -c 'pip install -
 docker run --rm -v "$PWD:/repo" -w /repo/control/agent python:3.13-slim bash -c 'pip install -q -r requirements-dev.txt && ruff check --no-cache && ruff format --check --no-cache && pytest -p no:cacheprovider'
 mkdir -p /tmp/rendered && docker run --rm -v "$PWD:/repo:ro" -v /tmp/rendered:/rendered -w /repo debian:trixie bash -c 'apt-get update -qq && apt-get install -y -qq ansible-core >/dev/null && inventories=() && for f in */lxc.yaml; do inventories+=(-i "$f"); done && ansible-playbook "${inventories[@]}" -e services_render_dest=/rendered platform/services-render.yaml'
 docker run --rm -v /tmp/rendered:/rendered:ro --entrypoint promtool "$(yq '.services.prometheus.image' monitoring/monitoring/compose.yaml)" check config /rendered/monitoring/prometheus/prometheus.yaml
+docker run --rm -v "$PWD/monitoring/monitoring/loki:/etc/loki:ro" "$(yq '.services.loki.image' monitoring/monitoring/compose.yaml)" -config.file=/etc/loki/loki.yaml -verify-config
 docker run --rm -v "$PWD/monitoring/monitoring/alertmanager:/config:ro" --entrypoint amtool "$(yq '.services.alertmanager.image' monitoring/monitoring/compose.yaml)" check-config /config/alertmanager.yaml
 gitleaks git . --redact
 lychee --offline --no-progress --include-fragments README.md 'docs/**/*.md'

@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus and Alertmanager.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki and Alertmanager.
 
 ## Monitoring LXC
 
@@ -77,6 +77,44 @@ curl -fs http://192.168.0.202:9090/api/v1/status/runtimeinfo | jq -r .data.stora
 # Limits and restart policy
 ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-prometheus-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
 # 1000000000 1073741824 unless-stopped
+```
+
+## Loki
+
+Stores the logs of every LXC and of the Proxmox host, which Grafana Alloy reads from the journal and pushes to it ([ADR-0047](../decisions/0047-monitoring-stack.md)). It runs in the Compose project of the `monitoring` LXC, [`monitoring/monitoring/compose.yaml`](../../monitoring/monitoring/compose.yaml), which the deploy agent deploys like every domain's services ([Domain services](platform.md#domain-services)).
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Image | `grafana/loki`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| CPU, memory | 0.5 cores and 1024 MiB, out of the 2 cores and 4096 MiB of the LXC. The rest is left for Prometheus, Alertmanager, Grafana and the blackbox exporter | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
+| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
+| Mode | One process with every component, and one tenant: `auth_enabled: false`, so a push or a query needs no `X-Scope-OrgID` header | |
+| Storage | Chunks and a TSDB index on the filesystem, in the named volume `services_loki-data` on the disk of the LXC. No backup | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Retention | 30 days (`limits_config.retention_period: 30d`). The compactor deletes older logs, and only because `compactor.retention_enabled` is `true`: without it, `retention_period` deletes nothing | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Push and query API | `http://192.168.0.202:3100`, with no authentication. Reachable only from the LAN and the VPN. Pushes go to `/loki/api/v1/push` | [ADR-0010](../decisions/0010-vpn-only-access.md) |
+| Configuration | [`monitoring/monitoring/loki/loki.yaml`](../../monitoring/monitoring/loki/loki.yaml). The whole folder is mounted at `/etc/loki`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+
+The `Loki config` CI check fails the pull request if `loki -verify-config`, from the pinned image, rejects the configuration ([CI checks](../repository.md#ci-checks)).
+
+### Check the Loki acceptance criteria
+
+After a deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# A push from the LAN is accepted, and can be read back
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' -X POST http://192.168.0.202:3100/loki/api/v1/push \
+  --data "{\"streams\":[{\"stream\":{\"job\":\"check\"},\"values\":[[\"$(date +%s%N)\",\"hello loki\"]]}]}"
+# 204
+curl -fsG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={job="check"}' | jq -r '.data.result[].values[][1]'
+# hello loki
+
+# Retention: the compactor deletes logs older than 30 days
+curl -fs http://192.168.0.202:3100/config | yq '.compactor.retention_enabled, .limits_config.retention_period'
+# true, 30d
+
+# Limits and restart policy
+ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-loki-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+# 500000000 1073741824 unless-stopped
 ```
 
 ## Alertmanager

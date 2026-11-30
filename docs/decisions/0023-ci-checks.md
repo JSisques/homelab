@@ -13,6 +13,7 @@
 | `tofu fmt -check` + `tofu validate` | OpenTofu code |
 | ansible-lint | Ansible code |
 | promtool check config, on the configuration rendered from the inventories | The Prometheus configuration |
+| `loki -verify-config` | The Loki configuration |
 | amtool check-config | The Alertmanager configuration |
 | shellcheck | The bootstrap script |
 | actionlint | The GitHub Actions workflows |

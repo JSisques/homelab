@@ -1,0 +1,45 @@
+# Loki in the monitoring LXC (ADR-0047): one process, one tenant, its chunks
+# and index on the disk of the LXC, in the named volume mounted at /loki.
+# Logs are kept for 30 days. See docs/domains/monitoring.md.
+
+# No tenants: every push and query goes to the same one. Loki is reachable
+# only from the LAN and the VPN (ADR-0010).
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+schema_config:
+  configs:
+    - from: "2026-11-30"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+# Retention is applied by the compactor, and only when it is enabled here:
+# without retention_enabled, retention_period deletes nothing.
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+limits_config:
+  retention_period: 30d
+
+analytics:
+  reporting_enabled: false

@@ -144,6 +144,19 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP/rendered:/rendered:ro" --entrypoint promtool "$image" \
             check config /rendered/monitoring/prometheus/prometheus.yaml
 
+  loki:
+    name: Loki config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # Loki of the image compose.yaml pins, so a Renovate update of Loki is
+      # checked with its own version.
+      - name: Check the Loki configuration
+        run: |
+          image=$(yq '.services.loki.image' monitoring/monitoring/compose.yaml)
+          docker run --rm -v "$PWD/monitoring/monitoring/loki:/etc/loki:ro" "$image" \
+            -config.file=/etc/loki/loki.yaml -verify-config
+
   alertmanager:
     name: Alertmanager config
     runs-on: ubuntu-latest
