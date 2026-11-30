@@ -504,6 +504,7 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 |------|----------|
 | [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml` |
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
+| [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Docker when `daemon.json` changes |
 | [`platform/roles/alloy/tasks/main.yaml`](../../platform/roles/alloy/tasks/main.yaml) | The [Alloy role](#grafana-alloy), included by the base role and by [`host.yaml`](#proxmox-host-configuration) |
 | [`platform/roles/alloy/handlers/main.yaml`](../../platform/roles/alloy/handlers/main.yaml) | Restarts Alloy when its configuration or flags change |
 | [`platform/roles/alloy/files/config.alloy`](../../platform/roles/alloy/files/config.alloy) | The Alloy configuration, the same on every LXC and on the host |
@@ -520,9 +521,17 @@ Ansible reaches each container through the host ([ADR-0038](../decisions/0038-an
 | Docker repository | `https://download.docker.com/linux/debian`, `trixie`, `stable`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`. If Docker replaces the key, the run fails until the checksum in the role is updated |
 | Package updates | `apt dist-upgrade`, keeping the current configuration files, Docker and Alloy included. The container never reboots here |
 | Docker | `docker-ce`, `docker-ce-cli`, `containerd.io` and `docker-compose-plugin`, started now and at every boot |
+| Container logs | `/etc/docker/daemon.json` sets the `journald` log driver, so every container logs to the systemd journal, where Alloy reads it without the Docker socket ([ADR-0047](../decisions/0047-monitoring-stack.md)); `docker logs` still works. The run fails unless `docker info` reports `journald`. When the file changes, Docker restarts and stops every running container; only those with a restart policy start again |
 | Grafana Alloy | The [Alloy role](#grafana-alloy), last. The run fails unless the endpoint serves system metrics |
 
 Docker Compose files set CPU and memory limits per container ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) under `deploy.resources.limits`; Docker applies them inside the LXC, as the check below shows.
+
+A container keeps the log driver it was created with. One created before the `journald` driver keeps logging to `json-file`, and Alloy does not see its logs, until it is recreated. Inside the LXC, in the folder of its Compose project:
+
+```bash
+docker inspect --format '{{.Name}} {{.HostConfig.LogConfig.Type}}' $(docker ps -aq)   # json-file marks the old ones
+docker compose up -d --force-recreate
+```
 
 ### Grafana Alloy
 
@@ -582,6 +591,16 @@ docker compose run --rm limits   # 50000 100000, then 67108864: half a CPU and 6
 docker compose down
 cd / && rm -r /tmp/limits
 exit
+```
+
+Check that container logs reach the journal and `docker logs`. On the host, as `root`:
+
+```bash
+pct exec 2NN -- docker info --format '{{.LoggingDriver}}'   # journald
+pct exec 2NN -- docker run --name journald-check busybox:1.37 echo journald-check
+pct exec 2NN -- journalctl CONTAINER_NAME=journald-check -o cat   # journald-check
+pct exec 2NN -- docker logs journald-check                     # journald-check
+pct exec 2NN -- docker rm journald-check
 ```
 
 Check that Alloy serves system metrics, and a file dropped in the textfile directory. On the host, as `root`:
