@@ -40,6 +40,11 @@ variable "memory" {
   type        = number
 }
 
+variable "disk" {
+  description = "Root disk size, in GB."
+  type        = number
+}
+
 locals {
   # Downloaded to the host's `local` storage by platform/host/host.yaml, which
   # names the same file.
@@ -79,9 +84,11 @@ resource "proxmox_virtual_environment_container" "this" {
     dedicated = var.memory
   }
 
+  # A larger size grows the disk in place. A smaller one is also planned in
+  # place, but Proxmox cannot shrink a disk, so the apply fails.
   disk {
     datastore_id = "local-lvm"
-    size         = 8
+    size         = var.disk
   }
 
   network_interface {

@@ -437,10 +437,12 @@ all:
       ip: 192.168.0.205
       cores: 2
       memory: 4096   # MiB
+      disk: 32       # GB, optional: 8 when unset
 ```
 
-OpenTofu reads only these four keys, which are all required; any other host variable is for Ansible. Every plan, and the `OpenTofu` CI check, fails when:
+OpenTofu reads only these five keys; all but `disk` are required, and any other host variable is for Ansible. Every plan, and the `OpenTofu` CI check, fails when:
 
+- a required key is missing, or `disk` is not a whole number of GB;
 - a name, IP address or VMID is used twice, in one file or across files;
 - an address is outside `192.168.0.201` – `192.168.0.250` ([ADR-0022](../decisions/0022-ip-addressing-plan.md));
 - the VMID is not the last octet of the address.
@@ -451,7 +453,7 @@ OpenTofu reads only these four keys, which are all required; any other host vari
 |---------|-------|------------|
 | Template | `local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst`, the latest Debian 13 template on 2026-11-29, downloaded by [Configure the host](#configure-the-host) | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md) |
 | Network | `eth0` on `vmbr0`, the address from `lxc.yaml` with `/24`, gateway `192.168.0.1` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
-| Disk | 8 GB on `local-lvm` | |
+| Disk | `disk` GB from `lxc.yaml`, 8 when unset, on `local-lvm`. A larger value grows the disk in place. A smaller one is also planned in place, but Proxmox cannot shrink a disk, so `tofu apply` fails | |
 | Privileges | Unprivileged | |
 | Features | `nesting`, which Docker needs in an unprivileged container. The only feature flag a token other than `root@pam` may set, and only through `VM.Allocate` | |
 | Start | Started when created, and at every host boot | |
@@ -480,6 +482,11 @@ ssh root@192.168.0.200 'pct list; pct config 2NN'   # CT 2NN, hostname <name>, n
 tofu plan    # module.lxc["<name>"] ... will be updated in-place; no "must be replaced"
 tofu apply
 ssh root@192.168.0.200 'pct config 2NN | grep memory'   # the new value, same container
+
+# Raise its disk in lxc.yaml, then:
+tofu plan    # disk { size = <old> -> <new> } ... 0 to destroy
+tofu apply
+ssh root@192.168.0.200 'pct config 2NN | grep rootfs'   # size=<new>G, same container
 ```
 
 The CI test runs the same rules locally:
