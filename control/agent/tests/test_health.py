@@ -47,6 +47,7 @@ def test_healthy_deploy_is_ok_without_waiting_for_the_timeout(github, run, tools
     assert status == 0
     assert out == (
         "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+        "deploy-agent: starting the agent of v0.2.0\n"
         "deploy-agent: changed containers healthy: web/web-app-1\n"
         "deploy-agent: v0.2.0 deployed\n"
     )
@@ -102,7 +103,10 @@ def test_restart_loop_marks_the_version_as_failed_at_once(github, run, tools, tm
     status, out, err = run(deployed="v0.1.0\n")
 
     assert status == 1
-    assert out == "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+    assert (
+        out == "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+        "deploy-agent: starting the agent of v0.2.0\n"
+    )
     assert err == (
         "deploy-agent: release v0.2.0 failed its health check: "
         "web/web-app-1 is in a restart loop (3 restarts); marked as failed\n"

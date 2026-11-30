@@ -4,11 +4,14 @@ import argparse
 import sys
 from pathlib import Path
 
+from deploy_agent import deploy
 from deploy_agent.config import ConfigError, load_config
 from deploy_agent.deploy import (
     DeployError,
     PlanRefused,
+    adopt_lock,
     apply_release,
+    check_out,
     deploy_lock,
     exit_on_sigterm,
 )
@@ -16,6 +19,7 @@ from deploy_agent.health import Unhealthy
 from deploy_agent.metrics import MetricsError, publish
 from deploy_agent.release import (
     ReleaseError,
+    Version,
     deployed_version,
     failed_versions,
     is_on_main,
@@ -71,6 +75,14 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("/var/lib/alloy/textfile"),
         help="where the agent writes deploy.prom for Alloy (default: /var/lib/alloy/textfile)",
     )
+    parser.add_argument(
+        "--deploy",
+        metavar="TAG",
+        help=(
+            "apply TAG, already checked out under a deploy lock that holds it; "
+            "the agent passes it to the agent of the release it starts (ADR-0055)"
+        ),
+    )
     args = parser.parse_args(argv)
 
     status = run(args)
@@ -83,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def run(args: argparse.Namespace) -> int:
+    if args.deploy is not None:
+        return apply(args)
     try:
         config = load_config(args.env_file)
     except ConfigError as error:
@@ -137,7 +151,47 @@ def run(args: argparse.Namespace) -> int:
     exit_on_sigterm()
     try:
         with deploy_lock(args.lock_file, latest):
-            changed = apply_release(args.repo_dir, args.state_dir, latest, config.env)
+            check_out(args.repo_dir, latest)
+            # The release is applied by its own code, so a step it adds runs now (ADR-0055).
+            report(f"starting the agent of {latest}")
+            deploy.relaunch([*_options(args), "--deploy", str(latest)])
+    except DeployError as error:
+        return fail(f"release {latest} is not deployed: {error}")
+    except OSError as error:
+        reason = error.strerror or error
+        return fail(
+            f"release {latest} is not deployed: cannot start the agent of {latest}: {reason}"
+        )
+
+
+def _options(args: argparse.Namespace) -> list[str]:
+    """The options of this run, for the agent of the release."""
+    return [
+        "--env-file",
+        str(args.env_file),
+        "--repo-dir",
+        str(args.repo_dir),
+        "--state-dir",
+        str(args.state_dir),
+        "--lock-file",
+        str(args.lock_file),
+        "--textfile-dir",
+        str(args.textfile_dir),
+    ]
+
+
+def apply(args: argparse.Namespace) -> int:
+    """Apply the release the agent that started this one checked out (ADR-0055)."""
+    latest = Version.parse(args.deploy)
+    if latest is None:
+        return fail(f"--deploy {args.deploy!r} is not a vMAJOR.MINOR.PATCH tag")
+    exit_on_sigterm()
+    try:
+        # The configuration is read under the lock, so a .env this release cannot use
+        # still ends the deploy and removes the lock.
+        with adopt_lock(args.lock_file, latest):
+            env = load_config(args.env_file).env
+            changed = apply_release(args.repo_dir, args.state_dir, env)
             # Recorded only once healthy: a version that fails is not the deployed one.
             record_deployed(args.state_dir, latest)
     except (PlanRefused, Unhealthy) as error:
@@ -147,7 +201,7 @@ def run(args: argparse.Namespace) -> int:
         except ReleaseError as mark_error:
             return fail(f"release {latest} {outcome}: {error}; {mark_error}")
         return fail(f"release {latest} {outcome}: {error}; marked as failed")
-    except DeployError as error:
+    except (DeployError, ConfigError) as error:
         return fail(f"release {latest} is not deployed: {error}")
     except ReleaseError as error:
         return fail(str(error))

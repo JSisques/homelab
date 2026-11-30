@@ -102,7 +102,8 @@ A selected release is applied in these steps, in the clone, with every setting o
 ```mermaid
 flowchart TD
   A["Create the deploy lock"] --> B["git checkout --detach<br/>of the release tag"]
-  B --> S["health.yaml: snapshot<br/>of every container"]
+  B --> R["Start the agent of the tag<br/>with --deploy, which takes over the lock"]
+  R --> S["health.yaml: snapshot<br/>of every container"]
   S --> C["tofu init, then tofu plan -out"]
   C --> D{"Plan destroys or<br/>replaces anything?"}
   D -- "yes" --> E["Not applied<br/>version marked as failed"]
@@ -122,6 +123,7 @@ flowchart TD
 | Step | Command |
 |------|---------|
 | Checkout | `git checkout --quiet --detach refs/tags/<tag>`. Local changes to tracked files make it fail |
+| Agent of the release | The agent replaces itself with `python -m deploy_agent <same options> --deploy <tag>`, which loads the code of the tag just checked out, so every later step is the release's own ([ADR-0055](../decisions/0055-agent-applies-a-release-with-its-own-code.md)). The new process takes over the deploy lock only if it holds `<tag>` |
 | Snapshot | `ansible-playbook -i <domain>/lxc.yaml ... -e health_dir=<temporary directory> platform/health.yaml`: every container of every LXC, before anything changes ([Health check](#health-check)) |
 | Initialise | `tofu init -input=false -lockfile=readonly` |
 | Plan | `tofu plan -input=false -out=<state dir>/release.tfplan`, then `tofu show -json` of that file. The plan is removed once applied or refused |
@@ -137,7 +139,10 @@ flowchart TD
 
 | Situation | Output | Exit status |
 |-----------|--------|-------------|
-| Every step succeeds | stdout: `deploying v0.2.0 (deployed: v0.1.0)`, then `changed containers healthy: web/web-app-1, ...` or `no container changed`, then `v0.2.0 deployed`. `deployed-version` now holds `v0.2.0` | `0` |
+| Every step succeeds | stdout: `deploying v0.2.0 (deployed: v0.1.0)`, `starting the agent of v0.2.0`, then `changed containers healthy: web/web-app-1, ...` or `no container changed`, then `v0.2.0 deployed`. `deployed-version` now holds `v0.2.0` | `0` |
+| The agent of the release cannot start | stderr: `release v0.2.0 is not deployed: cannot start the agent of v0.2.0: <reason>`. The lock is removed; the version is not marked as failed, and the next run tries it again | `1` |
+| `--deploy v0.2.0` without a deploy lock that holds `v0.2.0`, such as a run started by hand | stderr: `release v0.2.0 is not deployed: the deploy lock /run/deploy-agent/deploy.lock does not hold v0.2.0`. No step runs, GitHub is not contacted, and the lock is left as it was. The run still writes its [metrics](#metrics) | `1` |
+| The agent of the release cannot read the `.env`, or a setting it requires is missing | stderr: `release v0.2.0 is not deployed: <the configuration error>`. The lock is removed; the version is not marked as failed, and the next run tries it again | `1` |
 | The health check fails | stderr: `release v0.2.0 failed its health check: <reason>; marked as failed` ([Health check](#health-check)). `v0.2.0` is added to `failed-versions` and never retried; `deployed-version` is unchanged | `1` |
 | The plan destroys or replaces a resource | stderr: `release v0.2.0 is not applied: the plan destroys or replaces module.lxc["web"]...; marked as failed`, naming every such resource. `v0.2.0` is added to `failed-versions` and never retried | `1` |
 | The plan shrinks the disk of an LXC | stderr: `release v0.2.0 is not applied: the plan shrinks the disk of module.lxc["web"]...; marked as failed`, naming every such LXC. With a destroy or replace in the same plan: `the plan destroys or replaces ... and shrinks the disk of ...`. `v0.2.0` is added to `failed-versions` and never retried | `1` |
@@ -219,7 +224,7 @@ curl -s http://192.168.0.201:12345/api/v0/component/prometheus.exporter.unix.sys
 | Installed | Where |
 |-----------|-------|
 | Tools | `git`, `ansible-core`, `python3-paramiko` and `sshpass` from Debian; `tofu` from the OpenTofu apt repository, `https://packages.opentofu.org/opentofu/tofu/any/`, whose keys are checked against pinned SHA-256 checksums; fingerprints `E3E6 E43D 84CB 852E ADB0 051D 0C0A F313 E5FD 9F80` and `F4AF 70F6 6EAC 4337 EEEC C974 07D3 DFCD 4C61 499F`. The base role's package updates upgrade them |
-| Clone | `/opt/homelab`, cloned once from `main`. The agent runs from it and checks out each release tag in it, so each release also updates the agent. Never work in it |
+| Clone | `/opt/homelab`, cloned once from `main`. The agent runs from it and checks out each release tag in it, and the agent of that tag applies the release ([ADR-0055](../decisions/0055-agent-applies-a-release-with-its-own-code.md)). Never work in it |
 | `.env` | `/etc/deploy-agent/.env`, mode `0600`: a copy of the `.env` of the machine that runs the playbook. Running it again overwrites the LXC's copy |
 | Host key | The ed25519 key of `192.168.0.200`, read from the host, in `/root/.ssh/known_hosts` |
 | [`deploy-agent.service`](../../control/files/deploy-agent.service) | One run, as `root`: `python3 -m deploy_agent --env-file /etc/deploy-agent/.env --repo-dir /opt/homelab`, with the default state, lock and textfile paths. `Type=oneshot`, `RuntimeDirectory=deploy-agent`, `StateDirectory=deploy-agent`, `TimeoutStartSec=1h`: a run stuck for an hour gets `SIGTERM` |
