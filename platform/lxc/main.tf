@@ -85,7 +85,8 @@ resource "proxmox_virtual_environment_container" "this" {
   }
 
   # A larger size grows the disk in place. A smaller one is also planned in
-  # place, but Proxmox cannot shrink a disk, so the apply fails.
+  # place, but Proxmox cannot shrink a disk, so the deploy agent refuses that
+  # plan (ADR-0051).
   disk {
     datastore_id = "local-lvm"
     size         = var.disk

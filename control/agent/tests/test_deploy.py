@@ -1,3 +1,4 @@
+import json
 import os
 import signal
 import subprocess
@@ -280,6 +281,84 @@ def test_plan_without_destroy_or_replace_is_applied(github, run, tools, tmp_path
 
     assert status == 0
     assert "tofu apply" in tools.steps()
+    assert failed_versions(tmp_path) == ""
+
+
+WEB_LXC = 'module.lxc["web"].proxmox_virtual_environment_container.this'
+CONTROL_LXC = 'module.lxc["control"].proxmox_virtual_environment_container.this'
+
+
+def container(address: str, before: int | None, after: int, *actions: str) -> dict:
+    """A change of an LXC whose root disk goes from `before` GB to `after` GB."""
+    return {
+        "address": address,
+        "type": "proxmox_virtual_environment_container",
+        "change": {
+            "actions": list(actions or ("update",)),
+            "before": None if before is None else {"disk": [{"size": before}]},
+            "after": {"disk": [{"size": after}]},
+        },
+    }
+
+
+def test_plan_that_shrinks_a_disk_is_not_applied(github, run, tools, tmp_path):
+    tools.behave(changes=[container(WEB_LXC, 8, 4), container(CONTROL_LXC, 8, 16)])
+    github.latest("v0.2.0")
+
+    status, out, err = run(deployed="v0.1.0\n")
+
+    assert status == 1
+    assert out == "deploy-agent: deploying v0.2.0 (deployed: v0.1.0)\n"
+    assert err == (
+        "deploy-agent: release v0.2.0 is not applied: the plan shrinks the disk of "
+        f"{WEB_LXC}; marked as failed\n"
+    )
+    assert tools.steps() == [HEALTH, "tofu init", "tofu plan", "tofu show"]
+    assert failed_versions(tmp_path) == "v0.2.0\n"
+    assert (tmp_path / "state" / "deployed-version").read_text(encoding="utf-8") == "v0.1.0\n"
+    assert not (tmp_path / "state" / "release.tfplan").exists()
+    assert not tools.lock_file.exists()
+
+
+def test_refused_plan_names_destroyed_resources_and_shrunk_disks(github, run, tools):
+    tools.behave(changes=[change("a.first", "delete"), container(WEB_LXC, 8, 4)])
+    github.latest("v0.2.0")
+
+    status, _, err = run(deployed="v0.1.0\n")
+
+    assert status == 1
+    assert (
+        f"the plan destroys or replaces a.first and shrinks the disk of {WEB_LXC}; marked as failed"
+        in err
+    )
+
+
+def test_disk_size_unknown_until_apply_or_of_another_type_is_not_a_shrink():
+    unknown = container(WEB_LXC, 8, 4)
+    unknown["change"]["after"] = {"disk": [{"size": None}]}
+    other = container("a.volume", 8, 4)
+    other["type"] = "proxmox_virtual_environment_vm"
+    plan = json.dumps({"resource_changes": [unknown, other]})
+
+    assert deploy.shrunk_disks(plan) == []
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "actions"),
+    [(8, 16, ("update",)), (8, 8, ("update",)), (8, 8, ("no-op",)), (None, 4, ("create",))],
+    ids=["grow", "unchanged", "no-op", "create"],
+)
+def test_plan_that_grows_keeps_or_creates_a_disk_is_applied(
+    github, run, tools, tmp_path, before, after, actions
+):
+    tools.behave(changes=[container(WEB_LXC, before, after, *actions)])
+    github.latest("v0.2.0")
+
+    status, _, err = run(deployed="v0.1.0\n")
+
+    assert status == 0
+    assert err == ""
+    assert tools.steps() == DEPLOY_STEPS
     assert failed_versions(tmp_path) == ""
 
 
