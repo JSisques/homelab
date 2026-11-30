@@ -72,3 +72,44 @@ Details: [domains/monitoring.md](domains/monitoring.md#check-the-acceptance-crit
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#check-the-prometheus-acceptance-criteria).
+
+### Alertmanager ([#87](https://github.com/JSisques/homelab/issues/87))
+
+Before the release is deployed, `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID` must be in the `.env` of the control LXC, or the deploy fails ([Telegram](domains/monitoring.md#telegram)).
+
+- [ ] Prometheus sends its alerts to Alertmanager:
+
+  ```bash
+  curl -fs http://192.168.0.202:9090/api/v1/alertmanagers | jq -r '.data.activeAlertmanagers[].url'
+  # http://alertmanager:9093/api/v2/alerts
+  ```
+
+- [ ] A test alert reaches the owner on Telegram within 30 seconds:
+
+  ```bash
+  curl -fsS -X POST -H 'Content-Type: application/json' http://192.168.0.202:9093/api/v2/alerts \
+    -d '[{"labels":{"alertname":"TelegramTest","instance":"test"}}]'
+  ```
+
+- [ ] Its resolution reaches the owner within 5 minutes. Send it only after the first message arrives:
+
+  ```bash
+  curl -fsS -X POST -H 'Content-Type: application/json' http://192.168.0.202:9093/api/v2/alerts \
+    -d "[{\"labels\":{\"alertname\":\"TelegramTest\",\"instance\":\"test\"},\"endsAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]"
+  ```
+
+- [ ] No notification to Telegram failed:
+
+  ```bash
+  curl -fs http://192.168.0.202:9093/metrics | awk '/^alertmanager_notifications_failed_total\{integration="telegram"/ {s += $2} END {print s + 0}'
+  # 0
+  ```
+
+- [ ] Its limits and restart policy:
+
+  ```bash
+  ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-alertmanager-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+  # 250000000 134217728 unless-stopped
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#check-the-alertmanager-acceptance-criteria).

@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC and Prometheus.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus and Alertmanager.
 
 ## Monitoring LXC
 
@@ -13,7 +13,7 @@ Defined in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml) and created, like 
 | CPU, memory | 2 cores, 4096 MiB, shared by every service, each with its own limits in Docker Compose ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Disk | 32 GB, for 30 days of metrics and logs. Raised in `monitoring/lxc.yaml` if it is not enough; it cannot shrink ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Tags | `lxc`, `monitoring` ([container settings](platform.md#container-settings)) | |
-| Secrets | None yet. The Healthchecks.io ping URL arrives with Alertmanager ([ADR-0034](../decisions/0034-per-lxc-secrets.md)) | |
+| Secrets | `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID`, read by [Alertmanager](#alertmanager). The Healthchecks.io ping URL arrives with the dead man's switch | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
 | Alloy endpoint | `http://192.168.0.202:12345/api/v0/component/prometheus.exporter.unix.system/metrics`: the system metrics of the LXC | [Grafana Alloy](platform.md#grafana-alloy) |
 
 The `monitoring_lxc` run of the `OpenTofu` CI check fails if `monitoring/lxc.yaml` stops defining `monitoring` at `192.168.0.202`, CT `202`, with 2 cores, 4096 MiB and 32 GB.
@@ -43,6 +43,7 @@ Collects the metrics of every LXC and of the Proxmox host by scraping their Graf
 | Retention | 30 days (`--storage.tsdb.retention.time=30d`), in the named volume `services_prometheus-data` on the disk of the LXC. No backup | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Web interface and API | `http://192.168.0.202:9090`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
 | Scrape interval | 15 seconds | |
+| Alerts | Sent to [Alertmanager](#alertmanager), at `alertmanager:9093`, its service name in the same Compose project | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Configuration | [`monitoring/monitoring/prometheus/prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), rendered with every `<domain>/lxc.yaml` at each deploy. The whole folder is mounted at `/etc/prometheus`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Scrape targets
@@ -76,4 +77,68 @@ curl -fs http://192.168.0.202:9090/api/v1/status/runtimeinfo | jq -r .data.stora
 # Limits and restart policy
 ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-prometheus-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
 # 1000000000 1073741824 unless-stopped
+```
+
+## Alertmanager
+
+Receives the alerts of Prometheus and sends every one to the owner on Telegram, and its resolution too ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0047](../decisions/0047-monitoring-stack.md)). It runs in the same Compose project as Prometheus.
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Image | `prom/alertmanager`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| CPU, memory | 0.25 cores and 128 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
+| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
+| Web interface and API | `http://192.168.0.202:9093`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
+| Cluster | None: a single Alertmanager, started with `--cluster.listen-address=` | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| State | Silences and the notification log, in the named volume `services_alertmanager-data`. No backup | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Configuration | [`monitoring/monitoring/alertmanager/alertmanager.yaml`](../../monitoring/monitoring/alertmanager/alertmanager.yaml). The whole folder is mounted at `/etc/alertmanager`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Alertmanager config` CI check fails the pull request if `amtool check-config` rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+
+### Routing
+
+One receiver, `telegram`, for every alert. Alerts are grouped by `alertname` and `instance`, with the default timings of Alertmanager:
+
+| Timing | Value | Effect |
+|--------|-------|--------|
+| `group_wait` | 30 seconds | The first message of a new group |
+| `group_interval` | 5 minutes | A new alert in a group, or a resolution, waits up to this long |
+| `repeat_interval` | 4 hours | An alert still firing is sent again |
+
+### Telegram
+
+`send_resolved` is on, so a resolved alert sends a second message. The bot token and the chat ID are secrets of the `monitoring` LXC ([ADR-0034](../decisions/0034-per-lxc-secrets.md)), declared in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml):
+
+| `.env` key | Value |
+|------------|-------|
+| `ALERTMANAGER_TELEGRAM_BOT_TOKEN` | The token of a bot created with [@BotFather](https://t.me/BotFather) |
+| `ALERTMANAGER_TELEGRAM_CHAT_ID` | The ID of the owner's chat with that bot. Send the bot any message, then read `message.chat.id` from `https://api.telegram.org/bot<token>/getUpdates` |
+
+The deploy writes both to `/opt/services/.secrets`, and Compose passes them to the container as environment variables. Alertmanager reads a token and a chat ID only from its configuration or from files, so the entrypoint in `compose.yaml` writes them to `/run/telegram/`, a `tmpfs` owned by the `nobody` user Alertmanager runs as, with mode `0600`, removes them from its environment, and starts Alertmanager. Only those files are on a `tmpfs`: the values are also in `/opt/services/.secrets` (`0600`, `root`) and in the container's configuration (`docker inspect`), both readable only by `root` in the LXC, as for every secret of an LXC.
+
+Both keys must be in the `.env` of the control LXC before the deploy of the release that adds Alertmanager: a missing one fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)).
+
+### Check the Alertmanager acceptance criteria
+
+After a deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# Prometheus sends its alerts to Alertmanager
+curl -fs http://192.168.0.202:9090/api/v1/alertmanagers | jq -r '.data.activeAlertmanagers[].url'
+# http://alertmanager:9093/api/v2/alerts
+
+# A test alert reaches the owner on Telegram within 30 seconds
+curl -fsS -X POST -H 'Content-Type: application/json' http://192.168.0.202:9093/api/v2/alerts \
+  -d '[{"labels":{"alertname":"TelegramTest","instance":"test"}}]'
+
+# Its resolution reaches the owner within 5 minutes. Send it only after the
+# first message arrives: a resolution inside group_wait suppresses both
+curl -fsS -X POST -H 'Content-Type: application/json' http://192.168.0.202:9093/api/v2/alerts \
+  -d "[{\"labels\":{\"alertname\":\"TelegramTest\",\"instance\":\"test\"},\"endsAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]"
+
+# No failed notification
+curl -fs http://192.168.0.202:9093/metrics | awk '/^alertmanager_notifications_failed_total\{integration="telegram"/ {s += $2} END {print s + 0}'
+# 0
+
+# Limits and restart policy
+ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-alertmanager-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
+# 250000000 134217728 unless-stopped
 ```

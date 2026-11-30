@@ -5,6 +5,12 @@
 global:
   scrape_interval: 15s
 
+# Alertmanager of the same Compose project, by its service name.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 scrape_configs:
   # Grafana Alloy on the Proxmox host and in every LXC: system metrics plus
   # the textfile directory (docs/domains/platform.md#grafana-alloy). The

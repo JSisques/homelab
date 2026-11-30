@@ -9,3 +9,7 @@ all:
       cores: 2
       memory: 4096
       disk: 32
+      # Read by Alertmanager (docs/domains/monitoring.md#alertmanager).
+      secrets:
+        - ALERTMANAGER_TELEGRAM_BOT_TOKEN
+        - ALERTMANAGER_TELEGRAM_CHAT_ID
