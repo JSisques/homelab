@@ -155,5 +155,11 @@ Before the deploy, the `.env` of the control LXC needs `ENGRAM_CLOUD_TOKEN`, `EN
 
 - [ ] smith's token pulls `skills` with `200` and `homelab` with `403`.
 - [ ] The owner's PC pushes a memory of `homelab`, and a second PC pulls it.
+- [ ] Once every check above passes, delete the copy of the `.env` saved before the Engram keys were added to the control LXC:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 201 -- rm /etc/deploy-agent/.env.bak-engram'
+  ssh root@192.168.0.200 'pct exec 201 -- ls /etc/deploy-agent/'   # no .env.bak-engram
+  ```
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-acceptance-criteria).
