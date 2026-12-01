@@ -13,7 +13,7 @@
 platform/host/answer.toml
 *.iso
 
-# Python caches of the deploy agent
+# Python caches of the deploy agent and the approval bot
 __pycache__/
 .pytest_cache/
 .ruff_cache/

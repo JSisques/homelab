@@ -1,0 +1,283 @@
+import logging
+
+import pytest
+
+from approval_bot.bot import Bot
+
+OWNER = 1001
+STRANGER = 2002
+DAY = 24 * 60 * 60
+
+
+class FakeTelegram:
+    def __init__(self):
+        self.sent = []
+        self.edited = []
+        self.answered = []
+        self.fail_sends = False
+
+    def send_message(self, chat_id, text, buttons):
+        if self.fail_sends:
+            raise OSError("Telegram is unreachable")
+        self.sent.append({"chat_id": chat_id, "text": text, "buttons": buttons})
+        return len(self.sent)
+
+    def edit_message(self, chat_id, message_id, text):
+        self.edited.append({"chat_id": chat_id, "message_id": message_id, "text": text})
+
+    def answer_callback(self, callback_id, text):
+        self.answered.append({"id": callback_id, "text": text})
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1_764_590_000.0
+
+    def __call__(self):
+        return self.now
+
+
+class Squid:
+    def __init__(self):
+        self.reconfigures = 0
+        self.fail = False
+
+    def reconfigure(self):
+        if self.fail:
+            raise OSError("squid -k reconfigure failed")
+        self.reconfigures += 1
+
+
+@pytest.fixture
+def env(tmp_path):
+    class Env:
+        telegram = FakeTelegram()
+        clock = Clock()
+        squid = Squid()
+        state = tmp_path / "state.json"
+        allowlist = tmp_path / "temporary.txt"
+
+        def bot(self):
+            return Bot(
+                telegram=self.telegram,
+                owner_chat_id=OWNER,
+                state_path=self.state,
+                list_path=self.allowlist,
+                reconfigure=self.squid.reconfigure,
+                clock=self.clock,
+            )
+
+        def listed(self):
+            return self.allowlist.read_text().split()
+
+    e = Env()
+    e.allowlist.write_text("")
+    return e
+
+
+def callback(chat_id, data, update_id=1, message_id=1, callback_id="cb"):
+    return {
+        "update_id": update_id,
+        "callback_query": {
+            "id": callback_id,
+            "from": {"id": chat_id},
+            "message": {"message_id": message_id, "chat": {"id": chat_id}},
+            "data": data,
+        },
+    }
+
+
+def approve_button(telegram, index=-1):
+    return telegram.sent[index]["buttons"][0]["callback_data"]
+
+
+def deny_button(telegram, index=-1):
+    return telegram.sent[index]["buttons"][1]["callback_data"]
+
+
+def test_a_denial_sends_the_owner_the_domain_once(env):
+    bot = env.bot()
+    bot.on_denial("example.com")
+    bot.on_denial("example.com")
+
+    assert len(env.telegram.sent) == 1
+    sent = env.telegram.sent[0]
+    assert sent["chat_id"] == OWNER
+    assert "example.com" in sent["text"]
+    assert [b["text"] for b in sent["buttons"]] == ["Allow for 24 hours", "Deny"]
+    assert env.listed() == []
+
+
+def test_approval_from_the_owner_allows_the_domain_for_24_hours(env, caplog):
+    caplog.set_level(logging.INFO)
+    bot = env.bot()
+    bot.on_denial("example.com")
+    bot.on_update(callback(OWNER, approve_button(env.telegram), callback_id="yes"))
+
+    assert env.listed() == ["example.com"]
+    assert env.squid.reconfigures == 1
+    assert env.telegram.answered == [{"id": "yes", "text": "Allowed for 24 hours"}]
+    assert "example.com" in env.telegram.edited[0]["text"]
+    assert "approved domain=example.com expires=2025-12-02T11:53:20Z" in caplog.text
+
+
+@pytest.mark.parametrize("button", [approve_button, deny_button])
+def test_a_reply_from_another_chat_changes_nothing(env, caplog, button):
+    caplog.set_level(logging.INFO)
+    bot = env.bot()
+    bot.on_denial("example.com")
+
+    bot.on_update(callback(STRANGER, button(env.telegram)))
+
+    assert env.listed() == []
+    assert env.squid.reconfigures == 0
+    assert env.telegram.edited == []
+    assert env.telegram.answered == []
+    assert "ignored update from chat=2002" in caplog.text
+    # The request is still open: the owner can still answer it.
+    bot.on_update(callback(OWNER, approve_button(env.telegram), update_id=2))
+    assert env.listed() == ["example.com"]
+
+
+def test_a_message_from_another_chat_changes_nothing(env, caplog):
+    caplog.set_level(logging.INFO)
+    bot = env.bot()
+    bot.on_denial("example.com")
+    bot.on_update({"update_id": 5, "message": {"chat": {"id": STRANGER}, "text": "approve"}})
+
+    assert env.listed() == []
+    assert env.squid.reconfigures == 0
+    assert len(env.telegram.sent) == 1
+    assert "ignored update from chat=2002" in caplog.text
+
+
+def test_a_denial_from_the_owner_closes_the_request(env, caplog):
+    caplog.set_level(logging.INFO)
+    bot = env.bot()
+    bot.on_denial("example.com")
+    bot.on_update(callback(OWNER, deny_button(env.telegram)))
+
+    assert env.listed() == []
+    assert env.squid.reconfigures == 0
+    assert env.telegram.answered[0]["text"] == "Denied"
+    assert "refused domain=example.com" in caplog.text
+    # A later denial asks again.
+    bot.on_denial("example.com")
+    assert len(env.telegram.sent) == 2
+
+
+def test_an_answer_to_a_closed_request_changes_nothing(env):
+    bot = env.bot()
+    bot.on_denial("example.com")
+    data = approve_button(env.telegram)
+    bot.on_update(callback(OWNER, data, update_id=1))
+    bot.on_update(callback(OWNER, data, update_id=2, callback_id="again"))
+    bot.on_update(callback(OWNER, "approve:999", update_id=3, callback_id="unknown"))
+    bot.on_update(callback(OWNER, "nonsense", update_id=4, callback_id="nonsense"))
+
+    assert env.squid.reconfigures == 1
+    assert env.telegram.answered[1:] == [
+        {"id": "again", "text": "This request is no longer open"},
+        {"id": "unknown", "text": "This request is no longer open"},
+        {"id": "nonsense", "text": "This request is no longer open"},
+    ]
+
+
+def test_an_approved_domain_expires_after_24_hours(env, caplog):
+    caplog.set_level(logging.INFO)
+    bot = env.bot()
+    bot.on_denial("example.com")
+    bot.on_update(callback(OWNER, approve_button(env.telegram)))
+
+    env.clock.now += DAY - 1
+    bot.tick()
+    assert env.listed() == ["example.com"]
+    assert env.squid.reconfigures == 1
+
+    env.clock.now += 1
+    bot.tick()
+    assert env.listed() == []
+    assert env.squid.reconfigures == 2
+    assert "expired domain=example.com" in caplog.text
+    # Denied again, so the owner is asked again.
+    bot.on_denial("example.com")
+    assert len(env.telegram.sent) == 2
+
+
+def test_each_domain_expires_on_its_own(env):
+    bot = env.bot()
+    bot.on_denial("example.com")
+    bot.on_update(callback(OWNER, approve_button(env.telegram)))
+    env.clock.now += DAY - 10
+    bot.on_denial("example.org")
+    bot.on_update(callback(OWNER, approve_button(env.telegram), update_id=2))
+    env.clock.now += 10
+    bot.tick()
+    assert env.listed() == ["example.org"]
+
+
+def test_a_denial_of_an_approved_domain_asks_nothing(env):
+    bot = env.bot()
+    bot.on_denial("example.com")
+    bot.on_update(callback(OWNER, approve_button(env.telegram)))
+    # A request Squid denied just before the reconfigure.
+    bot.on_denial("example.com")
+    assert len(env.telegram.sent) == 1
+
+
+def test_an_unanswered_request_is_dropped_after_24_hours(env):
+    bot = env.bot()
+    bot.on_denial("example.com")
+    env.clock.now += DAY
+    bot.tick()
+    bot.on_denial("example.com")
+    assert len(env.telegram.sent) == 2
+
+
+def test_a_failed_message_is_sent_again_on_the_next_denial(env):
+    bot = env.bot()
+    env.telegram.fail_sends = True
+    bot.on_denial("example.com")
+    env.telegram.fail_sends = False
+    bot.on_denial("example.com")
+    assert len(env.telegram.sent) == 1
+
+
+def test_approvals_and_the_update_offset_survive_a_restart(env):
+    bot = env.bot()
+    bot.on_denial("example.com")
+    bot.on_update(callback(OWNER, approve_button(env.telegram), update_id=41))
+    assert bot.offset == 42
+
+    restarted = env.bot()
+    assert restarted.offset == 42
+    env.clock.now += DAY
+    restarted.tick()
+    assert env.listed() == []
+
+
+def test_the_list_holds_only_approved_domains_from_the_start(env):
+    # An entry the bot did not approve, such as one written by hand, has no
+    # expiry, so it is removed.
+    env.allowlist.write_text("by-hand.example\n")
+    bot = env.bot()
+    bot.tick()
+    assert env.listed() == []
+    assert env.squid.reconfigures == 1
+    bot.tick()
+    assert env.squid.reconfigures == 1
+
+
+def test_a_failed_reconfigure_is_retried(env):
+    bot = env.bot()
+    bot.on_denial("example.com")
+    env.squid.fail = True
+    bot.on_update(callback(OWNER, approve_button(env.telegram)))
+    assert env.listed() == ["example.com"]
+    assert env.squid.reconfigures == 0
+
+    env.squid.fail = False
+    bot.tick()
+    assert env.squid.reconfigures == 1
+    bot.tick()
+    assert env.squid.reconfigures == 1
