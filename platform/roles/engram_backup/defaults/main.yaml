@@ -1,0 +1,16 @@
+# Defaults of the engram_backup role, the daily encrypted dump of the Engram
+# database (ADR-0064). The recipient comes from the inventory of the LXC that
+# lists the role.
+
+# The public age key every dump is encrypted for: age1... The identity that
+# decrypts it never reaches the LXC.
+engram_backup_recipient: ""
+
+# The bucket and its region, made by hand with ai/backup-bucket/
+# (docs/domains/ai.md#create-the-backup-bucket).
+engram_backup_bucket: jsisques-homelab-engram-backup
+engram_backup_region: eu-south-2
+
+# When the timer starts a backup, as a systemd calendar event, in the time
+# zone of the LXC (Europe/Madrid). At night, when nobody syncs memories.
+engram_backup_schedule: "*-*-* 03:30:00"

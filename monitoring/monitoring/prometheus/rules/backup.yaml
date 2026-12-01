@@ -1,0 +1,18 @@
+# Backup alerts (ADR-0005), from the metric the engram-backup script writes
+# in the engram LXC once a dump is uploaded (ADR-0064). Tested by
+# monitoring/tests/backup.yaml. See docs/domains/monitoring.md.
+groups:
+  - name: backup
+    rules:
+      # The backup runs once a day, so the last success is never older than
+      # 24 hours plus the time a dump takes; 26 hours leaves two for it. Also
+      # fires when the metric is missing: before the first backup, or while
+      # the engram LXC is not scraped. The 5 minutes keep a Prometheus restart
+      # or one missed scrape from firing it.
+      - alert: EngramBackupStale
+        expr: >-
+          time() - engram_backup_last_success_timestamp_seconds{job="alloy", instance="engram"} > 26 * 3600
+          or absent(engram_backup_last_success_timestamp_seconds{job="alloy", instance="engram"})
+        for: 5m
+        annotations:
+          summary: "The last backup of the Engram database is over 26 hours old, or its metric is missing"

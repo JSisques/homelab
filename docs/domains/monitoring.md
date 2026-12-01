@@ -495,6 +495,18 @@ curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.grou
 # DeployDrift ok inactive
 ```
 
+## Backup alert
+
+Prometheus alerts when the Engram database has not been backed up for over a day ([ADR-0064](../decisions/0064-engram-backup-with-age-to-its-own-bucket.md)), from the metric `engram-backup` writes in the `engram` LXC once a dump is uploaded ([Backup](ai.md#backup)). The rule is in [`rules/backup.yaml`](../../monitoring/monitoring/prometheus/rules/backup.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `engram`.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `EngramBackupStale` | `time() - engram_backup_last_success_timestamp_seconds{job="alloy", instance="engram"} > 26 * 3600`, or `absent()` of the same series | 5 minutes | No backup has been uploaded for over 26 hours: the timer stopped, or every run fails. Also when the metric is missing, before the [first backup](ai.md#first-backup) or while the `engram` LXC is not scraped. The next backup resolves it |
+
+The backup runs once a day, so a healthy last success is never older than 24 hours plus the time a dump takes; 26 hours leave two for it. A run missed while the LXC was off starts at its next boot.
+
+Its unit tests, [`monitoring/tests/backup.yaml`](../../monitoring/tests/backup.yaml), cover a backup that ages past 26 hours, firing only 5 minutes after, a daily backup and one 25 hours late that never fire, a late backup that resolves it, and a missing metric.
+
 ## Disk alert
 
 Prometheus alerts when a filesystem of the host or of any LXC is almost full, such as the 32 GB of the [monitoring LXC](#monitoring-lxc) ([ADR-0047](../decisions/0047-monitoring-stack.md)), from the filesystem metrics Grafana Alloy collects ([Grafana Alloy](platform.md#grafana-alloy)). The rule is in [`rules/disk.yaml`](../../monitoring/monitoring/prometheus/rules/disk.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC's name or `host`, `mountpoint`, `device` and `fstype`, so each filesystem is its own message, and the message names the LXC and the mount point.

@@ -1,0 +1,84 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/backup.yaml, run by the
+# Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+#
+# time() starts at 0 in every test, so a timestamp of 0 means "the last
+# backup was uploaded when the test began". 26 hours are 1560 minutes.
+rule_files:
+  - ../monitoring/prometheus/rules/backup.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A backup that is never refreshed fires once it is over 26 hours old and
+  # has been for 5 more minutes, and not before.
+  - interval: 1m
+    input_series:
+      - series: 'engram_backup_last_success_timestamp_seconds{job="alloy", instance="engram"}'
+        values: "0x1600"
+    alert_rule_test:
+      - eval_time: 1560m
+        alertname: EngramBackupStale
+        exp_alerts: []
+      - eval_time: 1565m
+        alertname: EngramBackupStale
+        exp_alerts: []
+      - eval_time: 1566m
+        alertname: EngramBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: engram
+            exp_annotations:
+              summary: The last backup of the Engram database is over 26 hours old, or its metric is missing
+
+  # A backup every 24 hours never fires, nor one that ends 25 hours after the
+  # previous one, as a run after a boot that missed its slot.
+  - interval: 1m
+    input_series:
+      - series: 'engram_backup_last_success_timestamp_seconds{job="alloy", instance="engram"}'
+        values: "0x1439 86400x59 90000x1500"
+    alert_rule_test:
+      - eval_time: 1500m
+        alertname: EngramBackupStale
+        exp_alerts: []
+      - eval_time: 2900m
+        alertname: EngramBackupStale
+        exp_alerts: []
+
+  # A late backup resolves the alert at once.
+  - interval: 1m
+    input_series:
+      - series: 'engram_backup_last_success_timestamp_seconds{job="alloy", instance="engram"}'
+        values: "0x1579 96000x20"
+    alert_rule_test:
+      - eval_time: 1579m
+        alertname: EngramBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: engram
+            exp_annotations:
+              summary: The last backup of the Engram database is over 26 hours old, or its metric is missing
+      - eval_time: 1580m
+        alertname: EngramBackupStale
+        exp_alerts: []
+
+  # The metric is missing, as before the first backup or while the engram LXC
+  # is not scraped, for 5 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="alloy", instance="engram"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: EngramBackupStale
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: EngramBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: engram
+            exp_annotations:
+              summary: The last backup of the Engram database is over 26 hours old, or its metric is missing

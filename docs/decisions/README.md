@@ -61,13 +61,14 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0054](0054-agent-publishes-the-latest-release-for-the-drift-alert.md) | The agent publishes the latest release it read, and Prometheus compares it with the deployed version | Accepted |
 | [0055](0055-agent-applies-a-release-with-its-own-code.md) | The agent applies a release with the code of that release | Accepted |
 | [0056](0056-internal-domain-and-tls.md) | Services are named under `homelab.jsisques.net`, resolved only by AdGuard, with Let's Encrypt certificates from the DNS-01 challenge | Accepted |
-| [0057](0057-engram-cloud-lxc-tls-and-backup.md) | Engram Cloud runs alone in its LXC behind a Traefik of its own, and its database is dumped daily to S3 | Accepted |
+| [0057](0057-engram-cloud-lxc-tls-and-backup.md) | Engram Cloud runs alone in its LXC behind a Traefik of its own, and its database is dumped daily to S3 | Amended by ADR-0064 |
 | [0058](0058-smith-agent-daemon-and-work-container.md) | The issue-to-pull-request agent is smith, written in this repository, with a daemon and a disposable work container | Accepted |
 | [0059](0059-release-3-builds-only-the-network-pieces-ai-needs.md) | Release 3 ships `ai` with only the pieces of `network` it needs | Accepted |
 | [0060](0060-adguard-home-replicas-configured-from-git.md) | The primary AdGuard Home reads its configuration from Git on every start, and adguard-home-sync copies it to the replica | Accepted |
 | [0061](0061-egress-proxy-squid-from-debian-packages.md) | The egress proxy is Squid installed with apt in its own LXC, by a role the inventory lists, and only smith may use it | Accepted |
 | [0062](0062-approval-bot-systemd-service-with-buttons.md) | The approval bot is a stdlib Python service in the egress-proxy LXC, answered with Telegram buttons | Accepted |
 | [0063](0063-engram-lxc-compose-and-managed-users.md) | The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand | Accepted |
+| [0064](0064-engram-backup-with-age-to-its-own-bucket.md) | The Engram database is dumped daily, encrypted with age for a public recipient, to a bucket of its own made by hand | Accepted |
 
 ## Statuses
 

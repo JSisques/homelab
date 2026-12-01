@@ -769,6 +769,12 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NAME: engram.homelab.jsisques.net
+    # A local S3 for the backup step, in place of the bucket on AWS.
+    services:
+      s3:
+        image: adobe/s3mock:5.2.3
+        ports:
+          - 9090:9090
     steps:
       - uses: actions/checkout@v7.0.1
       # Traefik, with the configuration from Git and no network, asks its
@@ -797,8 +803,9 @@ jobs:
       # configuration from Git and a .secrets file as platform/services.yaml
       # writes it, with throwaway values made for this run, as
       # docs/domains/ai.md#secrets makes them. Only the certificate changes:
-      # CI has no Cloudflare token, so Traefik serves its default certificate
-      # instead of requesting one from Let's Encrypt.
+      # CI has no Cloudflare token, so Traefik serves a self-signed
+      # certificate for the name, made for this run, instead of requesting one
+      # from Let's Encrypt. The Engram client of the backup step trusts it.
       - name: Start Engram Cloud, Postgres and Traefik
         run: |
           dir=$RUNNER_TEMP/engram
@@ -806,8 +813,16 @@ jobs:
           for key in ENGRAM_CLOUD_TOKEN ENGRAM_JWT_SECRET ENGRAM_CLOUD_TOKEN_PEPPER ENGRAM_POSTGRES_PASSWORD; do
             echo "$key=$(openssl rand -hex 32)"
           done > "$dir/.secrets"
-          echo CLOUDFLARE_DNS_API_TOKEN=none >> "$dir/.secrets"
+          {
+            echo CLOUDFLARE_DNS_API_TOKEN=none
+            echo ENGRAM_BACKUP_AWS_ACCESS_KEY_ID=ci
+            echo ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY=ci
+          } >> "$dir/.secrets"
           yq -i 'del(.certificatesResolvers) | del(.entryPoints.websecure.http.tls.certResolver)' "$dir/traefik/traefik.yaml"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj "/CN=$NAME" \
+            -addext "subjectAltName=DNS:$NAME" -keyout "$dir/traefik/ci.key" -out "$dir/traefik/ci.crt" 2>/dev/null
+          yq -i '.tls.stores.default.defaultCertificate = {"certFile": "/etc/traefik/ci.crt", "keyFile": "/etc/traefik/ci.key"}' \
+            "$dir/traefik/dynamic.yaml"
           if ! docker compose --project-directory "$dir" -p engram up -d --wait --wait-timeout 180; then
             docker compose -p engram logs
             echo "::error file=ai/engram/compose.yaml::a service of the engram LXC did not become healthy in 3 minutes"
@@ -862,6 +877,8 @@ jobs:
             api "$admin" -H 'Content-Type: application/json' -d "{\"project\":\"$project\"}" "https://$NAME/admin/users/$smith/grants" >/dev/null
           done
           token=$(api "$admin" -H 'Content-Type: application/json' -d '{"name":"smith"}' "https://$NAME/admin/users/$smith/tokens" | jq -r .raw_token)
+          # For the backup step, which pushes a memory as smith.
+          echo "$token" > "$RUNNER_TEMP/smith-token"
           expect() {
             code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$NAME:443:127.0.0.1" -H "Authorization: Bearer $2" "https://$NAME/sync/pull?project=$3")
             if [ "$code" != "$4" ]; then
@@ -874,6 +891,135 @@ jobs:
           expect owner "$owner_token" homelab 200 ai/engram/compose.yaml
           expect owner "$owner_token" other 403 ai/engram/compose.yaml
           exit "$status"
+      # The access key of the backup reaches its bucket and nothing else:
+      # every statement allows, so whatever no statement names is denied, and
+      # each one names only the bucket of the engram_backup role or its
+      # objects, with only the actions of ADR-0064 (S8 of #148).
+      - name: Check the IAM policy of the backup reaches only its bucket
+        run: |
+          bucket=$(yq '.engram_backup_bucket' platform/roles/engram_backup/defaults/main.yaml)
+          wrong=$(jq -r --arg arn "arn:aws:s3:::$bucket" '
+            .Statement[]
+            | select(.Effect != "Allow"
+                or ([.Resource] | flatten | any(. != $arn and . != ($arn + "/*")))
+                or ([.Action] | flatten | any(IN("s3:ListBucket", "s3:GetObject", "s3:PutObject") | not))
+                or has("NotAction") or has("NotResource"))
+            | .Sid' ai/backup-bucket/iam-policy.json)
+          if [ -n "$wrong" ]; then
+            echo "::error file=ai/backup-bucket/iam-policy.json::statements that reach beyond s3://$bucket or allow more than list, read and write: $wrong"
+            exit 1
+          fi
+      # The backup of ADR-0064, with the script the engram_backup role
+      # installs, against the local S3 instead of AWS. smith first pushes a
+      # memory with the Engram client, so the database holds an observation
+      # and who wrote it. The object in the bucket must be age's, without the
+      # memory in it, and readable only with the identity. Then the restore of
+      # docs/domains/ai.md#restore into an empty database must give back the
+      # same data, and smith must pull its memory again.
+      - name: Check the backup and its restore
+        env:
+          ENGRAM_BACKUP_BUCKET: engram-backup
+          AWS_DEFAULT_REGION: eu-south-2
+          AWS_ENDPOINT_URL: http://127.0.0.1:9090
+        run: |
+          dir=$RUNNER_TEMP/engram
+          backup=$RUNNER_TEMP/backup
+          mkdir "$backup"
+          compose() { docker compose --project-directory "$dir" -p engram "$@"; }
+          # The data of the database, with the same restrict key every time:
+          # pg_dump otherwise draws one at random.
+          data() { compose exec -T postgres pg_dump --username engram --dbname engram --data-only --restrict-key=ci; }
+          # What smith pulls from skills: the list of chunks, with who wrote
+          # each one, and the content of every chunk.
+          pull() {
+            local chunks
+            get() { curl -fsS --cacert "$dir/traefik/ci.crt" --resolve "$NAME:443:127.0.0.1" \
+              -H "Authorization: Bearer $(cat "$RUNNER_TEMP/smith-token")" "https://$NAME/sync/pull$1?project=skills"; }
+            chunks=$(get "") && echo "$chunks" &&
+            for id in $(jq -r '.chunks[].id' <<<"$chunks"); do get "/$id" || return 1; echo; done
+          }
+          s3() { AWS_ACCESS_KEY_ID=ci AWS_SECRET_ACCESS_KEY=ci aws "$@"; }
+          fail() { echo "::error file=$1::$2"; exit 1; }
+          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+
+          memory="A memory smith pushed before the backup: $(openssl rand -hex 8)"
+          traefik=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' engram-traefik-1)
+          docker run --rm --network engram_default --add-host "$NAME:$traefik" -v "$dir/traefik/ci.crt:/ci.crt:ro" \
+            -e SSL_CERT_FILE=/ci.crt -e HOME=/tmp -e NAME -e MEMORY="$memory" \
+            -e ENGRAM_CLOUD_TOKEN="$(cat "$RUNNER_TEMP/smith-token")" \
+            --entrypoint sh "$(yq '.services.engram.image' ai/engram/compose.yaml)" -c '
+              engram save "Backup check" "$MEMORY" --project skills &&
+              engram cloud config --server "https://$NAME" &&
+              engram cloud enroll skills &&
+              engram sync --cloud --project skills' >/dev/null ||
+            fail docs/domains/ai.md "smith could not push a memory to Engram Cloud"
+          pull > "$backup/before.json" || fail docs/domains/ai.md "smith could not pull the memory it pushed"
+          # Nothing writes to the database from here until the restore ends,
+          # so the data before and after can be compared.
+          compose stop engram
+
+          age-keygen -o "$backup/identity" 2>/dev/null
+          age-keygen -o "$backup/other-identity" 2>/dev/null
+          s3 s3 mb "s3://$ENGRAM_BACKUP_BUCKET" >/dev/null
+          recipient=$(age-keygen -y "$backup/identity")
+          run_backup() { COMPOSE_DIR=$dir TEXTFILE_DIR=$backup ENGRAM_BACKUP_RECIPIENT=$recipient bash platform/roles/engram_backup/files/engram-backup.sh; }
+          objects() { s3 s3 ls --recursive "s3://$ENGRAM_BACKUP_BUCKET" | wc -l; }
+
+          # A pg_dump that fails halfway, through a docker that prints part of
+          # a dump and exits 1, fails the run and leaves no object and no metric.
+          mkdir "$backup/bin"
+          printf '#!/bin/sh\nprintf partial\nexit 1\n' > "$backup/bin/docker"
+          chmod +x "$backup/bin/docker"
+          ! PATH=$backup/bin:$PATH run_backup 2>/dev/null ||
+            fail platform/roles/engram_backup/files/engram-backup.sh "a failed pg_dump did not fail the backup"
+          if [ -e "$backup/engram-backup.prom" ] || [ "$(objects)" != 0 ]; then
+            fail platform/roles/engram_backup/files/engram-backup.sh "a failed pg_dump left an object or a metric"
+          fi
+
+          run_backup || fail platform/roles/engram_backup/files/engram-backup.sh "the backup failed"
+          data > "$backup/before.sql"
+
+          keys=$(s3 s3api list-objects-v2 --bucket "$ENGRAM_BACKUP_BUCKET" --query 'Contents[].Key' --output text)
+          [[ $keys =~ ^engram/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\.dump\.age$ ]] ||
+            fail platform/roles/engram_backup/files/engram-backup.sh "the bucket holds '$keys', not one engram/<date>.dump.age"
+          s3 s3 cp --only-show-errors "s3://$ENGRAM_BACKUP_BUCKET/$keys" "$backup/engram.dump.age"
+          [ "$(head -c 21 "$backup/engram.dump.age")" = age-encryption.org/v1 ] ||
+            fail platform/roles/engram_backup/files/engram-backup.sh "the object is not an age file"
+          ! grep -aqF "$memory" "$backup/engram.dump.age" ||
+            fail platform/roles/engram_backup/files/engram-backup.sh "the memory is readable in the object"
+          ! age --decrypt --identity "$backup/other-identity" "$backup/engram.dump.age" >/dev/null 2>&1 ||
+            fail platform/roles/engram_backup/files/engram-backup.sh "another age identity decrypts the object"
+          metric=$(sed -n 's/^engram_backup_last_success_timestamp_seconds //p' "$backup/engram-backup.prom")
+          if ! [[ $metric =~ ^[0-9]+$ ]] || (( $(date +%s) - metric >= 300 )); then
+            fail platform/roles/engram_backup/files/engram-backup.sh "engram-backup.prom has no recent last success: '$metric'"
+          fi
+          # An upload that fails, to an S3 that does not answer, fails the run
+          # and keeps the last success of the backup before it.
+          metric_file=$(sha256sum < "$backup/engram-backup.prom")
+          ! AWS_ENDPOINT_URL=http://127.0.0.1:1 run_backup 2>/dev/null ||
+            fail platform/roles/engram_backup/files/engram-backup.sh "a failed upload did not fail the backup"
+          if [ "$(sha256sum < "$backup/engram-backup.prom")" != "$metric_file" ] || [ "$(objects)" != 1 ]; then
+            fail platform/roles/engram_backup/files/engram-backup.sh "a failed upload changed the metric or the bucket"
+          fi
+
+          # The restore of docs/domains/ai.md#restore, into an empty database.
+          compose exec -T postgres dropdb --username engram --force engram
+          compose exec -T postgres createdb --username engram engram
+          age --decrypt --identity "$backup/identity" "$backup/engram.dump.age" |
+            compose exec -T postgres pg_restore --username engram --dbname engram --exit-on-error ||
+            fail docs/domains/ai.md "the restore failed"
+          data > "$backup/after.sql"
+          if ! diff -q "$backup/before.sql" "$backup/after.sql" >/dev/null; then
+            diff "$backup/before.sql" "$backup/after.sql" | head -n 20
+            fail docs/domains/ai.md "the restored database differs from the one backed up"
+          fi
+          grep -qF "$memory" "$backup/after.sql" || fail docs/domains/ai.md "the restored database lacks smith's memory"
+
+          compose up -d --wait --wait-timeout 120 engram || fail ai/engram/compose.yaml "Engram Cloud did not start on the restored database"
+          pull > "$backup/after.json" || fail docs/domains/ai.md "smith could not pull from the restored database"
+          grep -qF "$memory" "$backup/after.json" || fail docs/domains/ai.md "smith does not pull its memory from the restored database"
+          cmp -s "$backup/before.json" "$backup/after.json" ||
+            fail docs/domains/ai.md "smith pulls other chunks, authors or content from the restored database"
 
   compose-restart:
     name: Compose restart policy

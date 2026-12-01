@@ -19,3 +19,14 @@ all:
         - ENGRAM_CLOUD_TOKEN_PEPPER
         - ENGRAM_POSTGRES_PASSWORD
         - CLOUDFLARE_DNS_API_TOKEN
+        # The access key of the backup's IAM user, read only by
+        # engram-backup (ADR-0064).
+        - ENGRAM_BACKUP_AWS_ACCESS_KEY_ID
+        - ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY
+      # The daily encrypted dump of the database to S3 (ADR-0064).
+      lxc_roles:
+        - engram_backup
+      # The public age key every dump is encrypted for. Not a secret: the
+      # identity that decrypts is ENGRAM_BACKUP_AGE_IDENTITY in the .env,
+      # which no LXC receives (docs/domains/ai.md#backup).
+      engram_backup_recipient: age1n5ulm8a9rndutv05mln6ga9fskg6vvt0vfsdnnafhwlqr80amsksc8rcmw

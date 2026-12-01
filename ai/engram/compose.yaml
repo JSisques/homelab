@@ -23,7 +23,8 @@ services:
       - >-
         export POSTGRES_PASSWORD="$$ENGRAM_POSTGRES_PASSWORD" &&
         unset ENGRAM_POSTGRES_PASSWORD ENGRAM_CLOUD_TOKEN ENGRAM_JWT_SECRET
-        ENGRAM_CLOUD_TOKEN_PEPPER CLOUDFLARE_DNS_API_TOKEN &&
+        ENGRAM_CLOUD_TOKEN_PEPPER CLOUDFLARE_DNS_API_TOKEN
+        ENGRAM_BACKUP_AWS_ACCESS_KEY_ID ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY &&
         exec docker-entrypoint.sh "$$@"
       - postgres
     command:
@@ -69,7 +70,8 @@ services:
       - -c
       - >-
         export ENGRAM_DATABASE_URL="postgres://engram:$$ENGRAM_POSTGRES_PASSWORD@postgres:5432/engram?sslmode=disable" &&
-        unset ENGRAM_POSTGRES_PASSWORD CLOUDFLARE_DNS_API_TOKEN &&
+        unset ENGRAM_POSTGRES_PASSWORD CLOUDFLARE_DNS_API_TOKEN
+        ENGRAM_BACKUP_AWS_ACCESS_KEY_ID ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY &&
         exec engram "$$@"
       - engram
     command:
@@ -104,7 +106,8 @@ services:
       - >-
         export CF_DNS_API_TOKEN="$$CLOUDFLARE_DNS_API_TOKEN" &&
         unset CLOUDFLARE_DNS_API_TOKEN ENGRAM_CLOUD_TOKEN ENGRAM_JWT_SECRET
-        ENGRAM_CLOUD_TOKEN_PEPPER ENGRAM_POSTGRES_PASSWORD &&
+        ENGRAM_CLOUD_TOKEN_PEPPER ENGRAM_POSTGRES_PASSWORD
+        ENGRAM_BACKUP_AWS_ACCESS_KEY_ID ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY &&
         exec /entrypoint.sh "$$@"
       - traefik
     command:

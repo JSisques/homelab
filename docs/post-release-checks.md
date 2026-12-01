@@ -163,3 +163,14 @@ Before the deploy, the `.env` of the control LXC needs `ENGRAM_CLOUD_TOKEN`, `EN
   ```
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-acceptance-criteria).
+
+### Engram backup ([#148](https://github.com/JSisques/homelab/issues/148))
+
+Before the deploy, create the key pair, the bucket and its IAM user ([Create the backup bucket](domains/ai.md#create-the-backup-bucket)), and add `ENGRAM_BACKUP_AWS_ACCESS_KEY_ID`, `ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY` and `ENGRAM_BACKUP_AGE_IDENTITY` to the `.env` of the control LXC. Right after it, start the [first backup](domains/ai.md#first-backup) by hand.
+
+- [ ] A dump is in the bucket, and it is an age file.
+- [ ] `EngramBackupStale` is loaded and inactive, and the log of `engram-backup.service` is in Loki.
+- [ ] The backup's access key lists the backup bucket and gets `AccessDenied` on the state bucket.
+- [ ] The next morning, a second dump made by the timer at `03:30` is in the bucket.
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-backup-acceptance-criteria).
