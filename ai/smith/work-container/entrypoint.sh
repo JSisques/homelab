@@ -1,0 +1,51 @@
+#!/bin/sh
+# Enrolls the project of this run, so Engram's autosync replicates it, runs
+# the command, then waits for autosync to push what the run saved. The daemon
+# names the project in ENGRAM_PROJECT, one of those granted to smith
+# (docs/domains/ai.md#managed-users). Without it, the command runs alone and
+# its memories are lost with the container.
+set -eu
+
+if [ -z "${ENGRAM_PROJECT:-}" ]; then
+  exec "$@"
+fi
+
+engram cloud config --server "$ENGRAM_CLOUD_SERVER" >/dev/null
+engram cloud enroll "$ENGRAM_PROJECT" >/dev/null
+
+status=0
+"$@" || status=$?
+
+# engram mcp ends with OpenCode, and autosync neither pushes when it stops nor
+# when it starts: its first cycle comes with the 30-second poll. A short-lived
+# engram serve runs that cycle, which pushes every pending memory through
+# POST /sync/mutations/push, never `engram sync --cloud` (ADR-0067).
+# Prints the phase of autosync and why, as GET /sync/status reports them:
+# `running` until the first cycle, then `healthy` or `degraded`.
+sync_status() {
+  node -e '
+    fetch("http://127.0.0.1:7437/sync/status")
+      .then((r) => r.json())
+      .then((s) => console.log(s.phase, s.reason_code), () => console.log("starting"));'
+}
+engram serve >/dev/null 2>&1 &
+serve=$!
+result=timeout
+waited=0
+while [ "$waited" -lt 120 ]; do
+  # Split on purpose: the phase, then the reason.
+  # shellcheck disable=SC2046
+  set -- $(sync_status)
+  case $1 in
+    healthy | degraded) result="$*"; break ;;
+  esac
+  sleep 2
+  waited=$((waited + 2))
+done
+kill "$serve" 2>/dev/null || true
+wait "$serve" 2>/dev/null || true
+if [ "$result" != healthy ]; then
+  echo "smith-work-entrypoint: Engram autosync did not push the memories of $ENGRAM_PROJECT ($result): they are lost with the container" >&2
+fi
+
+exit "$status"

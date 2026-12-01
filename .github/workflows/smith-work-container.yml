@@ -1,0 +1,52 @@
+# Publishes the smith work container image to GHCR (ADR-0067). The CI job
+# "smith work container" builds and checks the same Dockerfile on every pull
+# request; this workflow pushes only what reached main. It uses GITHUB_TOKEN,
+# never RELEASE_PLEASE_TOKEN (ADR-0027), and the token stays on the runner:
+# it is never a build argument, so no layer holds it.
+name: smith work container image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ai/smith/work-container/**
+  # To publish again by hand, for example after deleting a version.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: smith-work-container-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish
+    # A manual run from another branch would publish unreviewed files.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      CONTEXT: ai/smith/work-container
+      IMAGE: ghcr.io/jsisques/smith-work-container
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # The tag is the Git tree of the build context: the same files give the
+      # same tag. The smith LXC finds the image that matches its clone with
+      # `git rev-parse HEAD:ai/smith/work-container`, and a tag that exists is
+      # never pushed again, so it always names the same image.
+      - name: Build and push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag=$(git rev-parse "HEAD:$CONTEXT")
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if docker buildx imagetools inspect "$IMAGE:$tag" >/dev/null 2>&1; then
+            echo "$IMAGE:$tag already exists"
+            exit 0
+          fi
+          docker build --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE:$tag" "$CONTEXT"
+          docker push "$IMAGE:$tag"
+          echo "Pushed $IMAGE:$tag" >> "$GITHUB_STEP_SUMMARY"

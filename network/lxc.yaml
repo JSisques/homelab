@@ -67,3 +67,7 @@ all:
         - deb.debian.org
         - download.docker.com
         - apt.grafana.com
+        # The smith work container image on GHCR (ADR-0067): the registry, and
+        # the host its layers are downloaded from.
+        - ghcr.io
+        - pkg-containers.githubusercontent.com
