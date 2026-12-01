@@ -82,6 +82,17 @@ def change_reason(events: list[Event], owner: str) -> str | None:
     )
 
 
+def owner_approved(issue: Issue, events: list[Event], owner: str) -> bool:
+    """Whether the issue carries `smith`, last applied by the owner, and not
+    blocked since. Checked again for the issue in progress: `smith:working`
+    alone proves nothing, since smith's own app can apply it."""
+    applied = last_labelled(events, LABEL)
+    if LABEL not in issue.labels or applied is None or applied.actor != owner:
+        return False
+    blocked = last_labelled(events, BLOCKED)
+    return BLOCKED not in issue.labels or blocked is None or blocked.at < applied.at
+
+
 def judge(issue: Issue, events: list[Event], owner: str) -> Verdict:
     """Whether smith may take `issue`, from its labels, events and body."""
     applied = last_labelled(events, LABEL)

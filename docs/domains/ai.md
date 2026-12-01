@@ -459,7 +459,7 @@ The `smith work container` CI check builds the image and fails if a version is n
 | Sections | `Goal`, `Acceptance criteria` and `Out of scope`, as headings of any level. A missing or empty one blocks the issue and the comment names it |
 | Later edits | An edit or a title change by anyone but the owner after the label blocks the issue, even while smith works on it |
 | Comments | Only the owner's reach the work prompt |
-| Work order | The `smith:working` issue, then the review queue, then the oldest labelled issue across the repositories |
+| Work order | The `smith:working` issue, then the review queue, then the oldest labelled issue across the repositories. A `smith:working` issue without the owner's `smith` loses `smith:working` and is not worked on |
 
 A blocked issue gets `smith:blocked` and the comment `smith is blocked: <reason>`. To take it again, fix the issue if needed, then **remove `smith` and apply it again**: the daemon removes `smith:blocked` and judges it again.
 

@@ -205,6 +205,17 @@ def test_it_sleeps_the_interval_when_idle_and_polls_at_once_after_work(github):
     assert sleeps == [300, 300]
 
 
+def test_an_unexpected_answer_is_logged_and_waits_the_interval(github, caplog):
+    def broken() -> list[str]:
+        raise KeyError("repositories")
+
+    github.repositories = broken
+    sleeps: list[float] = []
+    daemon(github, Recorder()).serve(interval=300, sleep=sleeps.append, cycles=2)
+    assert sleeps == [300, 300]
+    assert "KeyError" in caplog.text
+
+
 def test_a_github_error_is_logged_and_waits_the_interval(github, caplog):
     from smith_daemon.github import GitHubError
 

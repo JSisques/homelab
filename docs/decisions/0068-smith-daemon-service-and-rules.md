@@ -24,7 +24,9 @@
 
 **Blocking.** smith removes `smith:working` if present, applies `smith:blocked` again even if the issue had it, comments `smith is blocked: <reason>` on the issue, and notifies. A blocked issue is judged again only when the owner applies `smith` after the last `smith:blocked`. Applying `smith:blocked` again keeps it newer than the owner's `smith`, so an issue still wrong is blocked once, not on every poll.
 
-**Work order.** The issue labelled `smith:working`, then the review queue, then the oldest labelled issue across the repositories.
+**Work order.** The issue labelled `smith:working`, then the review queue, then the oldest labelled issue across the repositories. `smith:working` alone proves nothing, since smith's own app can apply it: the issue in progress is checked again on every poll, and if `smith` is gone, was last applied by someone other than the owner, or is older than `smith:blocked`, smith removes `smith:working` and does not work on it.
+
+**Errors.** A request GitHub refuses, that does not reach it, or whose answer is not JSON, such as an error page of the proxy, is logged as `github failed`. Any error ends the poll with its trace in the journal, and the next poll comes after the interval.
 
 **Log.** Every GitHub request is logged before it is sent and again with its result: `github attempt`, `github done` with the status, or `github failed`. Tokens never are. The journal reaches Loki through Alloy ([ADR-0005](0005-deploy-observability.md)).
 

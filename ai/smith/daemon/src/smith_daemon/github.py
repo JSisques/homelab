@@ -16,6 +16,7 @@ import time
 import urllib.request
 from collections.abc import Callable
 from datetime import datetime
+from http.client import HTTPException
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -111,14 +112,17 @@ class GitHub:
         try:
             with self._urlopen(request, timeout=self._timeout) as response:
                 status, raw, response_headers = response.status, response.read(), response.headers
+            payload = json.loads(raw) if raw else None
         except HTTPError as error:
             log.warning("github failed %s %s status=%s", method, path, error.code)
             raise GitHubError(f"{method} {path} -> {error.code}") from error
-        except (URLError, OSError) as error:
+        # A refused connection, a cut answer, or one that is not JSON, such as
+        # an error page of the proxy.
+        except (URLError, OSError, HTTPException, ValueError) as error:
             log.warning("github failed %s %s error=%s", method, path, error)
             raise GitHubError(f"{method} {path} -> {error}") from error
         log.info("github done %s %s status=%s", method, path, status)
-        return (json.loads(raw) if raw else None), response_headers
+        return payload, response_headers
 
     def _all(self, path: str, auth: str, key: str | None = None) -> list[Any]:
         """Every item of a list, following GitHub's pages."""

@@ -17,7 +17,15 @@ from typing import Protocol
 
 from smith_daemon.github import GitHubError
 from smith_daemon.model import Comment, Event, Issue
-from smith_daemon.rules import BLOCKED, LABEL, WORKING, change_reason, judge, work_prompt
+from smith_daemon.rules import (
+    BLOCKED,
+    LABEL,
+    WORKING,
+    change_reason,
+    judge,
+    owner_approved,
+    work_prompt,
+)
 
 log = logging.getLogger("smith_daemon")
 
@@ -129,15 +137,32 @@ class Daemon:
             except GitHubError as error:
                 log.warning("cycle failed: %s", error)
                 finished = False
+            except Exception:
+                # An answer the code does not expect: logged with its trace,
+                # and retried after the interval instead of a restart loop.
+                log.exception("cycle failed")
+                finished = False
             if not finished:
                 sleep(interval)
 
     def _current(self, repos: list[str]) -> Issue | None:
-        """The issue in progress, unless someone else changed it since the
-        owner approved it: then it stops and is blocked."""
+        """The issue in progress, unless the owner did not approve it, which
+        drops its `smith:working`, or someone else changed it since, which
+        stops and blocks it."""
         for repo in repos:
             for issue in self.github.labelled_issues(repo, WORKING):
-                reason = change_reason(self.github.issue_events(repo, issue.number), self.owner)
+                events = self.github.issue_events(repo, issue.number)
+                if not owner_approved(issue, events, self.owner):
+                    self.github.remove_label(repo, issue.number, WORKING)
+                    log.info(
+                        "dropped %s: `%s` without `%s` from @%s",
+                        _ref(issue),
+                        WORKING,
+                        LABEL,
+                        self.owner,
+                    )
+                    continue
+                reason = change_reason(events, self.owner)
                 if reason is None:
                     return issue
                 self._block(issue, reason)
