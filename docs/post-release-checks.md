@@ -204,3 +204,17 @@ The deploy turns on the datacenter firewall and reboots the `engram` LXC once, t
   ```
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-smith-acceptance-criteria).
+
+### smith credentials ([#150](https://github.com/JSisques/homelab/issues/150))
+
+Before the deploy, the `.env` of the control LXC needs the six `SMITH_` keys ([smith credentials](domains/ai.md#smith-credentials)): an empty one stops the deploy of the `smith` LXC.
+
+- [ ] Only CT `207` holds the `SMITH_` keys, in a file only root reads:
+
+  ```bash
+  ssh root@192.168.0.200 'for ct in $(pct list | awk "NR > 1 {print \$1}"); do echo "$ct $(pct exec $ct -- sh -c "cut -d= -f1 /opt/services/.secrets 2>/dev/null | grep -c ^SMITH_")"; done'
+  # 207 6, every other CT 0
+  ssh root@192.168.0.200 'pct exec 207 -- stat -c "%a %U" /opt/services/.secrets'   # 600 root
+  ```
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-credentials-acceptance-criteria).
