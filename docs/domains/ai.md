@@ -347,7 +347,7 @@ Done once, by the owner, in the browser: GitHub has no API that creates an App. 
 
    Without the Workflows permission, the work app cannot push a change to `.github/workflows/`.
 
-2. On each App's page, note its **Client ID**. It is not a secret: `Iv23libDuy8tPAEXmGXi` for `jsisques-smith` (App ID `6008131`) and `Iv23liu68FRq0QnKwbmj` for `jsisques-smith-notify` (App ID `6008142`), created on 2026-12-01; smith's daemon reads it from its configuration ([#152](https://github.com/JSisques/homelab/issues/152)).
+2. On each App's page, note its **Client ID**. It is not a secret: `Iv23libDuy8tPAEXmGXi` for `jsisques-smith` (App ID `6008131`) and `Iv23liu68FRq0QnKwbmj` for `jsisques-smith-notify` (App ID `6008142`), created on 2026-12-01; smith's daemon reads it from its configuration ([#152](https://github.com/JSisques/homelab/issues/152)). <!-- gitleaks:allow: Client IDs are public -->
 3. On each App's page, **Generate a private key**. The browser downloads a `.pem` file. Encode it on one line, put it in the `.env`, and delete the file: a lost key is replaced by generating a new one.
 
    ```bash
