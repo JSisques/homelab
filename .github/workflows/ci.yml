@@ -764,6 +764,95 @@ jobs:
           fi
           exit "$status"
 
+  engram:
+    name: Engram config
+    runs-on: ubuntu-latest
+    env:
+      NAME: engram.homelab.jsisques.net
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # The Compose project as it is deployed, with the images and
+      # configuration from Git and a .secrets file as platform/services.yaml
+      # writes it, with throwaway values made for this run, as
+      # docs/domains/ai.md#secrets makes them. Only the certificate changes:
+      # CI has no Cloudflare token, so Traefik serves its default certificate
+      # instead of requesting one from Let's Encrypt.
+      - name: Start Engram Cloud, Postgres and Traefik
+        run: |
+          dir=$RUNNER_TEMP/engram
+          cp -r ai/engram "$dir"
+          for key in ENGRAM_CLOUD_TOKEN ENGRAM_JWT_SECRET ENGRAM_CLOUD_TOKEN_PEPPER ENGRAM_POSTGRES_PASSWORD; do
+            echo "$key=$(openssl rand -hex 32)"
+          done > "$dir/.secrets"
+          echo CLOUDFLARE_DNS_API_TOKEN=none >> "$dir/.secrets"
+          yq -i 'del(.certificatesResolvers) | del(.entryPoints.websecure.http.tls.certResolver)' "$dir/traefik/traefik.yaml"
+          if ! docker compose --project-directory "$dir" -p engram up -d --wait --wait-timeout 180; then
+            docker compose -p engram logs
+            echo "::error file=ai/engram/compose.yaml::a service of the engram LXC did not become healthy in 3 minutes"
+            exit 1
+          fi
+      # Engram Cloud answers through Traefik over TLS, for its name only, and
+      # Traefik publishes nothing but 443: Engram Cloud (8080) and Postgres
+      # (5432) are reachable only on the project's network (ADR-0057).
+      - name: Check what is reachable from outside the project
+        run: |
+          status=0
+          health=$(curl -fsSk --resolve "$NAME:443:127.0.0.1" "https://$NAME/health" || true)
+          if [ "$(jq -r .status <<<"$health" 2>/dev/null)" != ok ]; then
+            echo "::error file=ai/engram/traefik/dynamic.yaml::https://$NAME/health through Traefik answered '$health', not the health of Engram Cloud"
+            status=1
+          fi
+          code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "other.homelab.jsisques.net:443:127.0.0.1" https://other.homelab.jsisques.net/health)
+          if [ "$code" != 404 ]; then
+            echo "::error file=ai/engram/traefik/dynamic.yaml::Traefik routes another name to Engram Cloud: HTTP $code, not 404"
+            status=1
+          fi
+          published=$(docker compose -p engram ps --format json \
+            | jq -rs '[.[] | .Service as $s | .Publishers[]? | select(.PublishedPort > 0) | "\($s):\(.PublishedPort)"] | unique | join(" ")')
+          if [ "$published" != "traefik:443" ]; then
+            echo "::error file=ai/engram/compose.yaml::the published ports are '$published', not only traefik:443"
+            status=1
+          fi
+          for port in 8080 5432; do
+            if timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null; then
+              echo "::error file=ai/engram/compose.yaml::port $port is reachable from outside the Compose project"
+              status=1
+            fi
+          done
+          exit "$status"
+      # The managed admin and smith, created with the commands of
+      # docs/domains/ai.md#managed-users. smith reads only the projects granted
+      # to it, and the owner's token only those of ENGRAM_CLOUD_ALLOWED_PROJECTS
+      # (ADR-0031).
+      - name: Check the managed users and their projects
+        run: |
+          status=0
+          owner_token=$(sed -n 's/^ENGRAM_CLOUD_TOKEN=//p' "$RUNNER_TEMP/engram/.secrets")
+          api() { curl -fsSk --resolve "$NAME:443:127.0.0.1" -H "Authorization: Bearer $1" "${@:2}"; }
+          admin=$(docker compose --project-directory "$RUNNER_TEMP/engram" -p engram run --rm --no-deps -T \
+            engram cloud bootstrap admin --username owner --issue-token owner-admin | grep -o 'egc_[A-Za-z0-9_-]*' | tail -n 1)
+          if [ -z "$admin" ]; then
+            echo "::error file=docs/domains/ai.md::engram cloud bootstrap admin printed no token"
+            exit 1
+          fi
+          smith=$(api "$admin" -H 'Content-Type: application/json' -d '{"username":"smith","role":"member"}' "https://$NAME/admin/users" | jq -r .principal_id)
+          for project in skills portfolio agent-radar; do
+            api "$admin" -H 'Content-Type: application/json' -d "{\"project\":\"$project\"}" "https://$NAME/admin/users/$smith/grants" >/dev/null
+          done
+          token=$(api "$admin" -H 'Content-Type: application/json' -d '{"name":"smith"}' "https://$NAME/admin/users/$smith/tokens" | jq -r .raw_token)
+          expect() {
+            code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$NAME:443:127.0.0.1" -H "Authorization: Bearer $2" "https://$NAME/sync/pull?project=$3")
+            if [ "$code" != "$4" ]; then
+              echo "::error file=$5::$1 pulling project $3 gets HTTP $code, not $4"
+              status=1
+            fi
+          }
+          expect smith "$token" skills 200 docs/domains/ai.md
+          expect smith "$token" homelab 403 docs/domains/ai.md
+          expect owner "$owner_token" homelab 200 ai/engram/compose.yaml
+          expect owner "$owner_token" other 403 ai/engram/compose.yaml
+          exit "$status"
+
   compose-restart:
     name: Compose restart policy
     runs-on: ubuntu-latest

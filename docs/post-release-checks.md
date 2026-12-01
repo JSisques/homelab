@@ -128,3 +128,32 @@ Before the deploy, the `.env` of the control LXC needs `EGRESS_APPROVAL_TELEGRAM
 - [ ] 24 hours later, `example.com` is answered `403` again, and the approval and the expiry are in Loki.
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-approval-bot).
+
+## AI
+
+### Engram LXC ([#147](https://github.com/JSisques/homelab/issues/147))
+
+Before the deploy, the `.env` of the control LXC needs `ENGRAM_CLOUD_TOKEN`, `ENGRAM_JWT_SECRET`, `ENGRAM_CLOUD_TOKEN_PEPPER`, `ENGRAM_POSTGRES_PASSWORD` and `CLOUDFLARE_DNS_API_TOKEN` ([Secrets](domains/ai.md#secrets)). After it, create the managed admin and smith once ([Managed users](domains/ai.md#managed-users)).
+
+- [ ] CT `205` exists with the resources of [ADR-0063](decisions/0063-engram-lxc-compose-and-managed-users.md), and every container restarts unless stopped:
+
+  ```bash
+  ssh root@192.168.0.200 'pct config 205' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
+  # hostname: engram, cores: 2, memory: 1024, rootfs: ...,size=16G, net0: ...ip=192.168.0.205/24..., tags: ai;lxc
+  ssh root@192.168.0.200 'pct exec 205 -- docker inspect -f "{{.Name}} {{.HostConfig.RestartPolicy.Name}}" services-traefik-1 services-engram-1 services-postgres-1'
+  # /services-traefik-1 unless-stopped, /services-engram-1 unless-stopped, /services-postgres-1 unless-stopped
+  ```
+
+- [ ] From the LAN, Engram Cloud answers with a valid Let's Encrypt certificate, and `8080` and `5432` are closed:
+
+  ```bash
+  curl -v https://engram.homelab.jsisques.net/health 2>&1 | grep -E 'issuer|SSL certificate verify|"status"'
+  # issuer: C=US; O=Let's Encrypt; ..., SSL certificate verify ok, {"service":"engram-cloud","status":"ok"}
+  for port in 8080 5432; do timeout 3 bash -c "exec 3<>/dev/tcp/192.168.0.205/$port" 2>/dev/null && echo "$port open" || echo "$port closed"; done
+  # 8080 closed, 5432 closed
+  ```
+
+- [ ] smith's token pulls `skills` with `200` and `homelab` with `403`.
+- [ ] The owner's PC pushes a memory of `homelab`, and a second PC pulls it.
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-acceptance-criteria).

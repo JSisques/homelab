@@ -1,0 +1,133 @@
+# The services of the engram LXC: Engram Cloud, its Postgres, and a Traefik
+# of its own that terminates TLS (ADR-0057, ADR-0063). Deployed to
+# /opt/services/ by platform/services.yaml (ADR-0048). Only Traefik publishes
+# a port: Engram Cloud and Postgres are reachable only on the network of this
+# project. Their limits fit inside the 2 cores and 1024 MiB of the LXC
+# (ADR-0002), and every service restarts unless stopped (ADR-0052). See
+# docs/domains/ai.md.
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    # The secrets of the LXC (ADR-0034). Postgres keeps only its password, as
+    # the image reads it; the rest are not its own.
+    env_file:
+      - path: .secrets
+        format: raw
+    environment:
+      POSTGRES_USER: engram
+      POSTGRES_DB: engram
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        export POSTGRES_PASSWORD="$$ENGRAM_POSTGRES_PASSWORD" &&
+        unset ENGRAM_POSTGRES_PASSWORD ENGRAM_CLOUD_TOKEN ENGRAM_JWT_SECRET
+        ENGRAM_CLOUD_TOKEN_PEPPER CLOUDFLARE_DNS_API_TOKEN &&
+        exec docker-entrypoint.sh "$$@"
+      - postgres
+    command:
+      - postgres
+    volumes:
+      # From Postgres 18 the image keeps its data in a folder named after the
+      # major version, under /var/lib/postgresql.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "engram", "-d", "engram"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 2s
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+  engram:
+    image: ghcr.io/gentleman-programming/engram:v3.7.2
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # The secrets of the LXC (ADR-0034). Their names are the ones Engram Cloud
+    # reads, but for the Postgres password, which only goes into the database
+    # URL. The Cloudflare token is Traefik's.
+    env_file:
+      - path: .secrets
+        format: raw
+    environment:
+      # Every interface of the container, so Traefik reaches it on this
+      # project's network. No port is published.
+      ENGRAM_CLOUD_HOST: 0.0.0.0
+      ENGRAM_PORT: "8080"
+      # The projects the owner's token may sync (docs/domains/ai.md#projects).
+      # Managed users, like smith, reach only the projects granted to them.
+      ENGRAM_CLOUD_ALLOWED_PROJECTS: homelab,skills,portfolio,agent-radar
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        export ENGRAM_DATABASE_URL="postgres://engram:$$ENGRAM_POSTGRES_PASSWORD@postgres:5432/engram?sslmode=disable" &&
+        unset ENGRAM_POSTGRES_PASSWORD CLOUDFLARE_DNS_API_TOKEN &&
+        exec engram "$$@"
+      - engram
+    command:
+      - cloud
+      - serve
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 2s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 256M
+
+  traefik:
+    image: traefik:v3.8.0
+    restart: unless-stopped
+    # The only published port (ADR-0057).
+    ports:
+      - "443:443"
+    # The secrets of the LXC (ADR-0034). Traefik keeps only the Cloudflare
+    # token, under the name its DNS-01 provider reads (ADR-0056).
+    env_file:
+      - path: .secrets
+        format: raw
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        export CF_DNS_API_TOKEN="$$CLOUDFLARE_DNS_API_TOKEN" &&
+        unset CLOUDFLARE_DNS_API_TOKEN ENGRAM_CLOUD_TOKEN ENGRAM_JWT_SECRET
+        ENGRAM_CLOUD_TOKEN_PEPPER ENGRAM_POSTGRES_PASSWORD &&
+        exec /entrypoint.sh "$$@"
+      - traefik
+    command:
+      - traefik
+    volumes:
+      # The whole folder, not the files alone, so a recreate reads the new
+      # files. traefik.yaml is read from /etc/traefik/ by default.
+      - ./traefik:/etc/traefik:ro
+      # The account and certificate from Let's Encrypt, kept across restarts
+      # so a restart does not request a new one.
+      - traefik-acme:/acme
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 2s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+
+volumes:
+  postgres-data:
+  traefik-acme:
