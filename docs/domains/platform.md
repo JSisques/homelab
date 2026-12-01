@@ -515,7 +515,8 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 
 | File | Contents |
 |------|----------|
-| [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml` |
+| [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml`, then the roles each LXC lists as `lxc_roles` |
+| [`platform/roles/squid/tasks/main.yaml`](../../platform/roles/squid/tasks/main.yaml) | The `squid` role, listed only by `egress-proxy`: Squid from the Debian packages ([Egress proxy](network.md#egress-proxy)) |
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
 | [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Docker when `daemon.json` changes |
 | [`platform/roles/base/files/container-metrics.sh`](../../platform/roles/base/files/container-metrics.sh) | Writes the [container state](#container-state) to `containers.prom`, installed as `/usr/local/sbin/container-metrics` |
@@ -540,6 +541,7 @@ Ansible reaches each container through the host ([ADR-0038](../decisions/0038-an
 | Container logs | `/etc/docker/daemon.json` sets the `journald` log driver, so every container logs to the systemd journal, where Alloy reads it without the Docker socket ([ADR-0047](../decisions/0047-monitoring-stack.md)); `docker logs` still works. The run fails unless `docker info` reports `journald`. When the file changes, Docker restarts and stops every running container; only those with a restart policy start again |
 | Grafana Alloy | The [Alloy role](#grafana-alloy). The run fails unless the endpoint serves system metrics |
 | Container state | The script and timer of the [container state](#container-state), last, since Alloy creates the textfile directory. Only the timer is started. The run executes the script once and fails if it does |
+| Roles of the LXC | After the base role, `platform/base.yaml` applies the roles the LXC lists as `lxc_roles` in its inventory, in order, from `platform/roles/`. They are for software installed from the Debian packages instead of Docker Compose ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)); most LXCs list none |
 
 Docker Compose files set CPU and memory limits per container ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) under `deploy.resources.limits`; Docker applies them inside the LXC, as the check below shows.
 

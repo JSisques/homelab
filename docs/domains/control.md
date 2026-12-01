@@ -131,7 +131,7 @@ flowchart TD
 | Apply | `tofu apply -input=false <state dir>/release.tfplan`: only the saved plan |
 | Collections | `ansible-galaxy collection install -r platform/requirements.yaml` |
 | Host | `ansible-playbook -i platform/host/inventory.yaml platform/host/host.yaml`, first with `--check --diff` |
-| Every LXC | `ansible-playbook -i <domain>/lxc.yaml ... platform/base.yaml`, with every `<domain>/lxc.yaml` of the tag, first with `--check --diff` |
+| Every LXC | `ansible-playbook -i <domain>/lxc.yaml ... platform/base.yaml`, with every `<domain>/lxc.yaml` of the tag, first with `--check --diff`. It also applies the roles an LXC lists as `lxc_roles`, such as Squid on `egress-proxy` ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
 | Services | `ansible-playbook -i <domain>/lxc.yaml ... platform/services.yaml`, with the same inventories, first with `--check --diff`: the Compose project of every LXC that has one ([ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md)) |
 | Health check | `platform/health.yaml` again, every 10 seconds, until the [changed containers are healthy](#health-check) |
 

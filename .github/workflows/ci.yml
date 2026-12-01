@@ -409,6 +409,220 @@ jobs:
           fi
           exit "$status"
 
+  squid:
+    name: Squid config
+    runs-on: ubuntu-latest
+    env:
+      # A Docker network stands in for the LAN, with the addresses ADR-0061
+      # gives the proxy and smith, and one more LAN client.
+      PROXY_IP: 192.168.0.206
+      SMITH_IP: 192.168.0.207
+      OTHER_IP: 192.168.0.50
+      CLIENT_IMAGE: python:3.14-slim
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # A Debian 13 container running systemd, as the LXC does, where the
+      # squid role is applied the way platform/base.yaml applies it, with the
+      # inventory from Git and the ansible-core of Debian 13 (ADR-0045).
+      - name: Apply the squid role
+        run: |
+          docker network create --subnet 192.168.0.0/24 lan
+          docker run -d --name egress-proxy --hostname egress-proxy --network lan --ip "$PROXY_IP" \
+            --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
+            -v "$PWD:/repo:ro" debian:trixie bash -c \
+            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv ansible-core >/dev/null && exec /sbin/init'
+          state=
+          for _ in $(seq 120); do
+            state=$(docker exec egress-proxy systemctl is-system-running 2>/dev/null || true)
+            case "$state" in running|degraded) break ;; esac
+            sleep 2
+          done
+          case "$state" in
+            running|degraded) ;;
+            *) echo "::error::systemd did not finish starting in the Debian 13 container: '$state'"; exit 1 ;;
+          esac
+          cat > "$RUNNER_TEMP/squid.yaml" <<'EOF'
+          - name: Apply the roles the inventory lists, as platform/base.yaml does
+            hosts: egress-proxy
+            connection: local
+            gather_facts: false
+            tasks:
+              - name: Apply the roles the inventory lists for the LXC
+                ansible.builtin.include_role:
+                  name: "{{ base_lxc_role }}"
+                loop: "{{ lxc_roles | default([]) }}"
+                loop_control:
+                  loop_var: base_lxc_role
+          EOF
+          docker cp "$RUNNER_TEMP/squid.yaml" egress-proxy:/squid.yaml
+          deploy() {
+            docker exec -e ANSIBLE_ROLES_PATH=/repo/platform/roles -e ANSIBLE_PYTHON_INTERPRETER=/usr/bin/python3 \
+              egress-proxy ansible-playbook -i "$1" /squid.yaml
+          }
+          deploy /repo/network/lxc.yaml
+          # A second run changes nothing.
+          if ! deploy /repo/network/lxc.yaml | grep -Eq 'egress-proxy +: ok=[0-9]+ +changed=0 +unreachable=0 +failed=0 '; then
+            echo "::error file=platform/roles/squid/tasks/main.yaml::a second run of the squid role reports changes"
+            exit 1
+          fi
+          # The client used by the next steps: it sends CONNECT <host>:443, or
+          # to the port given as <host>:<port>, and prints Squid's status line. With "tunnel", it then opens TLS
+          # through the tunnel and sends a HEAD request through it every
+          # second, so the server never closes it as idle, until /signal/go
+          # exists. It prints "open" after the first answer, and "kept"
+          # once every request until then was answered on that connection.
+          mkdir "$RUNNER_TEMP/signal"
+          cat > "$RUNNER_TEMP/signal/connect.py" <<'EOF'
+          import os, socket, ssl, sys, time
+
+          def head(sock):
+              data = b""
+              while b"\r\n\r\n" not in data:
+                  chunk = sock.recv(1)
+                  if not chunk:
+                      sys.exit("the connection was closed")
+                  data += chunk
+              return data.split(b"\r\n", 1)[0].decode()
+
+          proxy, host = sys.argv[1], sys.argv[2]
+          target = host if ":" in host else f"{host}:443"
+          s = socket.create_connection((proxy, 3128), timeout=30)
+          s.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
+          print(head(s), flush=True)
+          if len(sys.argv) > 3:
+              t = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+              last = False
+              while True:
+                  t.sendall(f"HEAD / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: homelab-ci\r\n\r\n".encode())
+                  if not head(t).startswith("HTTP/1.1 "):
+                      sys.exit("the answer is not HTTP")
+                  print("open" if not last else "kept", flush=True)
+                  if last:
+                      break
+                  last = os.path.exists("/signal/go")
+                  time.sleep(1)
+          EOF
+      # From smith's address an allowed domain is tunneled and example.com
+      # is denied; from any other LAN address both are refused. The denial
+      # reaches the journal of squid.service, which Alloy ships to Loki.
+      - name: Check who may connect where
+        run: |
+          status=0
+          connect() {
+            docker run --rm --network lan --ip "$1" -v "$RUNNER_TEMP/signal:/signal:ro" "$CLIENT_IMAGE" \
+              python /signal/connect.py "$PROXY_IP" "$2"
+          }
+          expect() {
+            answer=$(connect "$1" "$2")
+            case "$answer" in
+              *" $3 "*) ;;
+              *)
+                echo "::error file=network/lxc.yaml::CONNECT $2 from $1 answered '$answer', not $3"
+                status=1
+                ;;
+            esac
+          }
+          expect "$SMITH_IP" api.github.com 200
+          expect "$SMITH_IP" example.com 403
+          # Only exact hosts, on port 443, never an IP address.
+          expect "$SMITH_IP" sub.api.github.com 403
+          expect "$SMITH_IP" evilgithub.com 403
+          expect "$SMITH_IP" api.github.com@example.com 403
+          expect "$SMITH_IP" api.github.com:80 403
+          expect "$SMITH_IP" 140.82.121.6 403
+          expect "$OTHER_IP" api.github.com 403
+          if ! docker exec egress-proxy journalctl -u squid.service --no-pager | grep -q "TCP_DENIED/403 .* CONNECT example.com:443"; then
+            docker exec egress-proxy journalctl -u squid.service --no-pager | tail -n 20
+            echo "::error file=platform/roles/squid/templates/squid.conf.j2::the denied CONNECT to example.com is not in the journal of squid.service"
+            status=1
+          fi
+          exit "$status"
+      # First a deploy whose configuration Squid rejects: it fails, and the
+      # running proxy keeps its rules. Then the same list change with a valid
+      # configuration: it is allowed at once, without restarting Squid,
+      # closing a tunnel already open (ADR-0032), or touching the temporary
+      # list, which belongs to the approval bot.
+      - name: Check a changed allowlist keeps open connections
+        run: |
+          status=0
+          role=platform/roles/squid/tasks/main.yaml
+          deploy() {
+            docker exec -e ANSIBLE_ROLES_PATH=/repo/platform/roles -e ANSIBLE_PYTHON_INTERPRETER=/usr/bin/python3 \
+              egress-proxy ansible-playbook -i "$1" /squid.yaml
+          }
+          answer() {
+            docker run --rm --network lan --ip "$SMITH_IP" -v "$RUNNER_TEMP/signal:/signal:ro" "$CLIENT_IMAGE" \
+              python /signal/connect.py "$PROXY_IP" "$1"
+          }
+          reconfigures() {
+            docker exec egress-proxy journalctl -u squid.service -o cat --no-pager | grep -c 'Reconfiguring Squid Cache' || true
+          }
+          yq '.all.hosts.egress-proxy.squid_allowlist += ["example.org"]' network/lxc.yaml > "$RUNNER_TEMP/lxc.yaml"
+          yq '.all.hosts.egress-proxy.squid_clients = ["192.168.0.999"]' "$RUNNER_TEMP/lxc.yaml" > "$RUNNER_TEMP/lxc-rejected.yaml"
+          docker cp "$RUNNER_TEMP/lxc.yaml" egress-proxy:/lxc.yaml
+          docker cp "$RUNNER_TEMP/lxc-rejected.yaml" egress-proxy:/lxc-rejected.yaml
+          docker exec egress-proxy sh -c 'echo example.net > /etc/squid/allowlist/temporary.txt'
+          pid=$(docker exec egress-proxy systemctl show -p MainPID --value squid)
+          before=$(reconfigures)
+
+          if deploy /lxc-rejected.yaml; then
+            echo "::error file=$role::a deploy with a configuration Squid rejects did not fail"
+            status=1
+          fi
+          case "$(answer example.org)" in
+            *" 403 "*) ;;
+            *) echo "::error file=$role::a rejected configuration was loaded: example.org is allowed"; status=1 ;;
+          esac
+
+          docker run -d --name tunnel --network lan --ip "$SMITH_IP" -v "$RUNNER_TEMP/signal:/signal" "$CLIENT_IMAGE" \
+            python /signal/connect.py "$PROXY_IP" api.github.com tunnel
+          for _ in $(seq 30); do
+            docker logs tunnel 2>&1 | grep -qx open && break
+            sleep 1
+          done
+          if ! deploy /lxc.yaml; then
+            echo "::error file=$role::the deploy of a valid allowlist change failed"
+            status=1
+          fi
+          touch "$RUNNER_TEMP/signal/go"
+          docker wait tunnel >/dev/null
+          if ! docker logs tunnel 2>&1 | tail -n 1 | grep -qx kept; then
+            docker logs tunnel
+            echo "::error file=$role::the tunnel opened before the change did not survive it"
+            status=1
+          fi
+          docker rm tunnel >/dev/null
+
+          if [ "$(reconfigures)" -le "$before" ]; then
+            echo "::error file=$role::a changed allowlist did not run squid -k reconfigure"
+            status=1
+          fi
+          if [ "$(docker exec egress-proxy systemctl show -p MainPID --value squid)" != "$pid" ]; then
+            echo "::error file=$role::Squid restarted instead of reloading its configuration"
+            status=1
+          fi
+          case "$(answer example.org)" in
+            *" 200 "*) ;;
+            *) echo "::error file=$role::CONNECT example.org:443 is not allowed after it was added to the list"; status=1 ;;
+          esac
+          if [ "$(docker exec egress-proxy cat /etc/squid/allowlist/temporary.txt)" != example.net ]; then
+            echo "::error file=$role::the deploy changed the temporary allowlist"
+            status=1
+          fi
+
+          # A reconfigure left pending by a run that failed after writing the
+          # files is run by the next one, even with nothing left to change.
+          docker exec egress-proxy touch /etc/squid/reconfigure.pending
+          before=$(reconfigures)
+          deploy /lxc.yaml >/dev/null || status=1
+          # Squid logs the reconfigure once it handles the signal.
+          sleep 2
+          if [ "$(reconfigures)" -le "$before" ] || docker exec egress-proxy test -e /etc/squid/reconfigure.pending; then
+            echo "::error file=$role::a pending reconfigure was not run by the next deploy"
+            status=1
+          fi
+          exit "$status"
+
   compose-restart:
     name: Compose restart policy
     runs-on: ubuntu-latest

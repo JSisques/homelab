@@ -1,0 +1,22 @@
+# Defaults of the Squid role, the egress proxy (ADR-0032, ADR-0061). The
+# clients and the permanent allowlist come from the inventory of the LXC that
+# lists the role.
+
+# The port clients send their CONNECT requests to.
+squid_port: 3128
+
+# The only addresses that may use the proxy. Every other client is refused.
+squid_clients: []
+
+# The permanent allowlist: exact host names, one per entry. A request for a
+# subdomain of one of them is still denied.
+squid_allowlist: []
+
+# Where both allowlists live in the LXC. permanent.txt is written from
+# squid_allowlist on every run; temporary.txt belongs to the approval bot
+# (#146) and is only created, empty, when it is missing.
+squid_lists_dir: /etc/squid/allowlist
+
+# Exists while a changed configuration or list waits for squid -k
+# reconfigure, so a failed run leaves the reconfigure to the next one.
+squid_pending: /etc/squid/reconfigure.pending

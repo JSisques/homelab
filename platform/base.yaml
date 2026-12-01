@@ -17,3 +17,13 @@
     proxmox_vmid: "{{ vmid }}"
   roles:
     - base
+  tasks:
+    # Then the roles an LXC lists as lxc_roles in its inventory, for software
+    # installed from the Debian packages instead of Docker Compose
+    # (ADR-0061). Most LXCs list none.
+    - name: Apply the roles the inventory lists for the LXC
+      ansible.builtin.include_role:
+        name: "{{ base_lxc_role }}"
+      loop: "{{ lxc_roles | default([]) }}"
+      loop_control:
+        loop_var: base_lxc_role
