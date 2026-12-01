@@ -50,8 +50,15 @@ def missing_sections(body: str) -> list[str]:
             text = "\n".join(content).strip()
             found[current[0]] = found.get(current[0], False) or text not in ("", _NO_RESPONSE)
 
+    fence = ""
     for line in body.splitlines():
-        match = _HEADING.match(line)
+        # A heading inside a code block is text, not a section.
+        marker = line.lstrip()[:3]
+        if marker in ("```", "~~~") and (not fence or marker == fence):
+            fence = "" if fence else marker
+            content.append(line)
+            continue
+        match = None if fence else _HEADING.match(line)
         name = match.group(2).rstrip(":").strip().lower() if match else ""
         level = len(match.group(1)) if match else 0
         if match and (current is None or name in required or level <= current[1]):
@@ -64,8 +71,10 @@ def missing_sections(body: str) -> list[str]:
 
 
 def foreign_change(events: Iterable[Event], owner: str, since: Event) -> Event | None:
-    """The first edit or rename by anyone but the owner after `since`."""
-    changes = [e for e in events if e.kind in _CHANGES and e.actor != owner and e.at > since.at]
+    """The first edit or rename by anyone but the owner after `since`, or in
+    the same second: GitHub's times have one-second resolution, so a tie
+    blocks instead of approving."""
+    changes = [e for e in events if e.kind in _CHANGES and e.actor != owner and e.at >= since.at]
     return min(changes, key=lambda e: e.at, default=None)
 
 

@@ -189,6 +189,11 @@ class Daemon:
         return None
 
     def _block(self, issue: Issue, reason: str) -> None:
+        # The owner is told first: if a label write fails afterwards, the
+        # next poll blocks it again, at worst with a second comment, never
+        # with none.
+        self.github.comment(issue.repo, issue.number, f"smith is blocked: {reason}")
+        self.notifier.notify(f"{_ref(issue)} blocked: {reason}")
         if WORKING in issue.labels:
             self.github.remove_label(issue.repo, issue.number, WORKING)
         # Applied again even if present, so it is newer than the owner's
@@ -197,8 +202,6 @@ class Daemon:
         if BLOCKED in issue.labels:
             self.github.remove_label(issue.repo, issue.number, BLOCKED)
         self.github.add_label(issue.repo, issue.number, BLOCKED)
-        self.github.comment(issue.repo, issue.number, f"smith is blocked: {reason}")
-        self.notifier.notify(f"{_ref(issue)} blocked: {reason}")
         log.info("blocked %s: %s", _ref(issue), reason)
 
     def _work(self, issue: Issue) -> bool:

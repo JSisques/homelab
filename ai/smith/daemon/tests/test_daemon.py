@@ -3,6 +3,7 @@ what it writes."""
 
 from dataclasses import dataclass, field
 
+import pytest
 from conftest import OWNER, STRANGER, FakeGitHub, at
 
 from smith_daemon.daemon import Daemon, Job
@@ -70,6 +71,20 @@ def test_a_missing_section_blocks_with_a_comment_and_a_notification(github):
         "JSisques/skills#1 blocked: The issue is missing these sections: Acceptance criteria."
     ]
     assert recorder.ran == []
+
+
+def test_a_block_that_fails_halfway_has_already_told_the_owner(github):
+    github.add_issue(1, body="No sections.")
+
+    def broken(repo, number, label):
+        raise RuntimeError("proxy down")
+
+    github.add_label = broken
+    recorder = Recorder()
+    with pytest.raises(RuntimeError):
+        daemon(github, recorder).run_once()
+    assert [w[0] for w in github.writes] == ["comment"]
+    assert len(recorder.messages) == 1
 
 
 def test_a_later_edit_by_someone_else_blocks_and_notifies(github):

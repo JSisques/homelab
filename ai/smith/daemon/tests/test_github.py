@@ -5,6 +5,7 @@ import base64
 import json
 import logging
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from urllib.error import HTTPError
 
 import pytest
@@ -110,6 +111,22 @@ def test_the_installation_token_is_reused_until_it_expires():
     github.repositories()
     posts = [s for s in api.seen if s[0] == "POST"]
     assert len(posts) == 1
+
+
+def test_a_new_installation_token_is_asked_for_before_it_expires():
+    api = installed(FakeAPI())
+    api.routes[("POST", "/app/installations/11/access_tokens")] = {
+        "token": "ghs_installation",
+        "expires_at": "2026-12-01T10:00:00Z",
+    }
+    now = [datetime(2026, 12, 1, 9, 0, tzinfo=UTC).timestamp()]
+    github = GitHub(client_id=CLIENT_ID, sign=lambda d: b"s", urlopen=api, clock=lambda: now[0])
+    github.repositories()
+    now[0] += 54 * 60  # 6 minutes before it expires: still used
+    github.repositories()
+    now[0] += 2 * 60  # 4 minutes before: a new one
+    github.repositories()
+    assert len([s for s in api.seen if s[0] == "POST"]) == 2
 
 
 def test_every_request_it_attempts_is_logged(caplog):

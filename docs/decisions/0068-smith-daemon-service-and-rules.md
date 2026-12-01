@@ -18,11 +18,11 @@
 |------|-----------|
 | Allowed repositories | The installations of the work app, `jsisques-smith`. Its Client ID is the JWT issuer |
 | Who applied `smith` | The last `labeled` event for `smith` in the issue timeline. Any other actor, smith's own app included, and the issue is skipped and logged |
-| Later edits | Body edits from `userContentEdits` of the GraphQL API, and title changes from `renamed` events in the timeline. The REST API does not list body edits. An edit or rename by anyone but the owner after the last `smith` blocks |
-| Sections | A Markdown heading of any level named `Goal`, `Acceptance criteria` or `Out of scope`, without case or a trailing colon. An empty section, or `_No response_` from an issue form, is missing |
+| Later edits | Body edits from `userContentEdits` of the GraphQL API, and title changes from `renamed` events in the timeline. The REST API does not list body edits. An edit or rename by anyone but the owner after the last `smith`, or in the same second, blocks |
+| Sections | A Markdown heading of any level named `Goal`, `Acceptance criteria` or `Out of scope`, without case or a trailing colon, outside code blocks. An empty section, or `_No response_` from an issue form, is missing |
 | Comments | Only the owner's reach the work prompt, which holds the title, the body and those comments |
 
-**Blocking.** smith removes `smith:working` if present, applies `smith:blocked` again even if the issue had it, comments `smith is blocked: <reason>` on the issue, and notifies. A blocked issue is judged again only when the owner applies `smith` after the last `smith:blocked`. Applying `smith:blocked` again keeps it newer than the owner's `smith`, so an issue still wrong is blocked once, not on every poll.
+**Blocking.** smith first comments `smith is blocked: <reason>` on the issue and notifies, so a label write that fails afterwards never leaves the owner without the reason. Then it removes `smith:working` if present and applies `smith:blocked` again even if the issue had it. A blocked issue is judged again only when the owner applies `smith` after the last `smith:blocked`. Applying `smith:blocked` again keeps it newer than the owner's `smith`, so an issue still wrong is blocked once, not on every poll.
 
 **Work order.** The issue labelled `smith:working`, then the review queue, then the oldest labelled issue across the repositories. `smith:working` alone proves nothing, since smith's own app can apply it: the issue in progress is checked again on every poll, and if `smith` is gone, was last applied by someone other than the owner, or is older than `smith:blocked`, smith removes `smith:working` and does not work on it.
 
@@ -47,6 +47,8 @@
 - smith sees at most the last 100 body edits of an issue. Older ones happened before the label, unless the issue was edited 100 times since.
 - Until #153, smith takes one issue and stays on it. Testing on the server leaves that issue `smith:working`: remove `smith` and `smith:working` by hand to free it.
 - The daemon cannot use Docker yet. Running the work container in #153 changes its user.
+- **Left for [#153](https://github.com/JSisques/homelab/issues/153), before the prompt reaches a model:** a comment is filtered by its author, not by who last edited it, so someone with write access who edits one of the owner's comments changes text the prompt carries as the owner's. GraphQL lists comment edits as it lists body edits.
+- The daemon's environment holds every secret of the LXC, since systemd reads the whole secrets file. Today it reads only the work app's key; the others are the daemon's by [ADR-0058](0058-smith-agent-daemon-and-work-container.md), and #153 passes the work container only its three.
 
 ## Alternatives rejected
 

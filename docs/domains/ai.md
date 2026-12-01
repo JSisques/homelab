@@ -456,7 +456,7 @@ The `smith work container` CI check builds the image and fails if a version is n
 |------|----------------------|
 | Polling | Every 5 minutes while idle, at once after finishing work. Only the repositories `jsisques-smith` is installed on |
 | The label | Takes an issue only when the last `smith` in its timeline was applied by `JSisques`. Otherwise logs `skipped` and leaves it untouched |
-| Sections | `Goal`, `Acceptance criteria` and `Out of scope`, as headings of any level. A missing or empty one blocks the issue and the comment names it |
+| Sections | `Goal`, `Acceptance criteria` and `Out of scope`, as headings of any level outside code blocks. A missing or empty one blocks the issue and the comment names it |
 | Later edits | An edit or a title change by anyone but the owner after the label blocks the issue, even while smith works on it |
 | Comments | Only the owner's reach the work prompt |
 | Work order | The `smith:working` issue, then the review queue, then the oldest labelled issue across the repositories. A `smith:working` issue without the owner's `smith` loses `smith:working` and is not worked on |

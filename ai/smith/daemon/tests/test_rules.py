@@ -79,6 +79,11 @@ def test_a_later_edit_by_someone_else_blocks():
     )
 
 
+def test_an_edit_in_the_same_second_as_the_label_blocks():
+    events = [labelled(minute=1), Event(kind="edited", actor=STRANGER, at=at(1))]
+    assert not judge(issue(), events, OWNER).accepted
+
+
 def test_a_later_rename_by_someone_else_blocks():
     events = [labelled(), Event(kind="renamed", actor=STRANGER, at=at(3))]
     assert "@mallory renamed the issue" in judge(issue(), events, OWNER).block_reason

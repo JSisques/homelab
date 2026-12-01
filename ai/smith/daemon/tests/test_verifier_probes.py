@@ -93,9 +93,11 @@ def test_s4_block_message_exact(github):
     ) in github.writes
 
 
-def test_s4_advisory_sections_inside_code_fence_count():
+def test_s4_sections_inside_a_code_fence_do_not_count():
     body = "```\n### Goal\nx\n### Acceptance criteria\ny\n### Out of scope\nz\n```\n"
-    assert missing_sections(body) == []  # a heading inside a code fence still counts
+    assert missing_sections(body) == ["Goal", "Acceptance criteria", "Out of scope"]
+    tilde = "~~~\n### Goal\nx\n~~~\n### Acceptance criteria\ny\n### Out of scope\nz\n"
+    assert missing_sections(tilde) == ["Goal"]
 
 
 # --- S5 ---------------------------------------------------------------
