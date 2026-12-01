@@ -44,11 +44,11 @@ git config branch.main.merge refs/heads/main
 
 ### Branch protection
 
-Applied to `main` on 2026-11-29, after the first CI run on `main` (`a2fefd8`), and verified through the GitHub API. Extended the same day with `OpenTofu`, after its first run on `main` (`eeefa40`), and with `shellcheck` and `ansible-lint`, after the first run of both on `main` (`1d7ccc1`), and with `Python`, after its first run on `main` (`9bcf5a5`). Extended on 2026-11-30 with `Prometheus config`, after its first run on `main` (`69f7fe1`), with `Loki config`, after its first run on `main` (`c59e678`), with `Alertmanager config`, after its first run on `main` (`07d2f68`), with `Compose restart policy`, after its first run on `main` (`6aae756`), with `Grafana provisioning`, after its first run on `main` (`37aa2c9`), and with `Blackbox config`, after its first run on `main` (`a896e41`), and with `AdGuard Home config`, after its first run on `main` (`db32d99`).
+Applied to `main` on 2026-11-29, after the first CI run on `main` (`a2fefd8`), and verified through the GitHub API. Extended the same day with `OpenTofu`, after its first run on `main` (`eeefa40`), and with `shellcheck` and `ansible-lint`, after the first run of both on `main` (`1d7ccc1`), and with `Python`, after its first run on `main` (`9bcf5a5`). Extended on 2026-11-30 with `Prometheus config`, after its first run on `main` (`69f7fe1`), with `Loki config`, after its first run on `main` (`c59e678`), with `Alertmanager config`, after its first run on `main` (`07d2f68`), with `Compose restart policy`, after its first run on `main` (`6aae756`), with `Grafana provisioning`, after its first run on `main` (`37aa2c9`), and with `Blackbox config`, after its first run on `main` (`a896e41`), and with `AdGuard Home config`, after its first run on `main` (`db32d99`). Extended on 2026-12-01 with `Squid config`, after its first run on `main` (`cf69765`).
 
 | Setting | Value |
 |---------|-------|
-| Required checks | `PR title`, `gitleaks`, `actionlint`, `No pull_request_target`, `Docs links`, `OpenTofu`, `shellcheck`, `ansible-lint`, `Python`, `Prometheus config`, `Loki config`, `Alertmanager config`, `Compose restart policy`, `Grafana provisioning`, `Blackbox config`, `AdGuard Home config`, all from the GitHub Actions app (`app_id` 15368) |
+| Required checks | `PR title`, `gitleaks`, `actionlint`, `No pull_request_target`, `Docs links`, `OpenTofu`, `shellcheck`, `ansible-lint`, `Python`, `Prometheus config`, `Loki config`, `Alertmanager config`, `Compose restart policy`, `Grafana provisioning`, `Blackbox config`, `AdGuard Home config`, `Squid config`, all from the GitHub Actions app (`app_id` 15368) |
 | Branch up to date before merging (`strict`) | `true` |
 | Pull request before merging | Required, 0 approvals |
 | Admin enforcement (`enforce_admins`) | `true`, no bypass |
@@ -87,7 +87,8 @@ cat > protection.json <<'EOF'
       { "context": "Compose restart policy", "app_id": 15368 },
       { "context": "Grafana provisioning", "app_id": 15368 },
       { "context": "Blackbox config", "app_id": 15368 },
-      { "context": "AdGuard Home config", "app_id": 15368 }
+      { "context": "AdGuard Home config", "app_id": 15368 },
+      { "context": "Squid config", "app_id": 15368 }
     ]
   },
   "enforce_admins": true,
