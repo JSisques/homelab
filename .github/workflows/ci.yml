@@ -771,6 +771,28 @@ jobs:
       NAME: engram.homelab.jsisques.net
     steps:
       - uses: actions/checkout@v7.0.1
+      # Traefik, with the configuration from Git and no network, asks its
+      # resolver for the certificate of engram.homelab.jsisques.net. The
+      # request itself fails offline; the log line before it is what counts.
+      - name: Check Traefik requests the certificate
+        run: |
+          cp -r ai/engram/traefik "$RUNNER_TEMP/traefik-acme"
+          yq -i '.log.level = "DEBUG"' "$RUNNER_TEMP/traefik-acme/traefik.yaml"
+          docker run -d --name traefik-acme --network none --tmpfs /acme -e CF_DNS_API_TOKEN=none \
+            -v "$RUNNER_TEMP/traefik-acme:/etc/traefik:ro" "$(yq '.services.traefik.image' ai/engram/compose.yaml)" >/dev/null
+          requested=
+          for _ in $(seq 30); do
+            if docker logs traefik-acme 2>&1 | grep -q "Domains need ACME certificates generation for domains \"$NAME\""; then
+              requested=yes
+              break
+            fi
+            sleep 1
+          done
+          docker rm -f traefik-acme >/dev/null
+          if [ -z "$requested" ]; then
+            echo "::error file=ai/engram/traefik/dynamic.yaml::Traefik does not ask its resolver for a certificate for $NAME"
+            exit 1
+          fi
       # The Compose project as it is deployed, with the images and
       # configuration from Git and a .secrets file as platform/services.yaml
       # writes it, with throwaway values made for this run, as

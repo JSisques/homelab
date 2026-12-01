@@ -12,7 +12,7 @@
 | Services | One Compose project with `postgres` (`postgres:18.7-alpine`), `engram` (`ghcr.io/gentleman-programming/engram:v3.7.2`) and `traefik` (`traefik:v3.8.0`), each with a pinned tag that Renovate updates |
 | Ports | Only Traefik publishes a port, `443`. Engram Cloud listens on `8080` and Postgres on `5432`, both only on the project's network |
 | Traefik | Configured from two files in Git: one entry point on `443` with a certificate for `engram.homelab.jsisques.net` from Let's Encrypt and the DNS-01 challenge on Cloudflare ([ADR-0056](0056-internal-domain-and-tls.md)), and one route from that name to Engram Cloud. No dashboard, no API, no plain HTTP. Any other name gets `404` |
-| Secrets | `ENGRAM_CLOUD_TOKEN`, `ENGRAM_JWT_SECRET`, `ENGRAM_CLOUD_TOKEN_PEPPER`, `ENGRAM_POSTGRES_PASSWORD` and `CLOUDFLARE_DNS_API_TOKEN`, declared only by the `engram` inventory ([ADR-0034](0034-per-lxc-secrets.md)). Each service starts with only the keys it uses and unsets the rest |
+| Secrets | `ENGRAM_CLOUD_TOKEN`, `ENGRAM_JWT_SECRET`, `ENGRAM_CLOUD_TOKEN_PEPPER`, `ENGRAM_POSTGRES_PASSWORD` and `CLOUDFLARE_DNS_API_TOKEN`, declared only by the `engram` inventory ([ADR-0034](0034-per-lxc-secrets.md)). Each service's main process keeps only the keys it uses and unsets the rest. The container still holds all of them, as every Compose project does with `.secrets`, so `docker exec` and health checks see them |
 | Cloudflare token key | `CLOUDFLARE_DNS_API_TOKEN`, not a name of Engram's: the next LXC that requests certificates, such as the shared Traefik of `network`, declares the same key |
 | Owner's projects | `ENGRAM_CLOUD_ALLOWED_PROJECTS=homelab,skills,portfolio,agent-radar`, in `compose.yaml`. They are the projects the owner's `ENGRAM_CLOUD_TOKEN` may sync |
 | Managed users | Created once, by hand, with the commands of [domains/ai.md](../domains/ai.md#managed-users): the managed admin with `engram cloud bootstrap admin --issue-token`, then `smith` through the admin API, with one grant per pilot repository ([ADR-0058](0058-smith-agent-daemon-and-work-container.md)) and its own token |
@@ -34,7 +34,7 @@
 - The `Engram config` CI check starts the project as it is deployed and fails when anything but Traefik publishes a port, Traefik routes another name, or smith or the owner reach a project they should not ([repository.md](../repository.md)).
 - Engram Cloud's database password is written into its URL, so it must be URL-safe: hex only.
 - The managed users are not in Git. Adding a pilot repository to smith is a grant created with the admin API, at the same time as the repository allowlist of smith changes ([ADR-0031](0031-hermes-engram-memory-scope.md)).
-- The owner keeps the managed admin token. Losing it is recovered with `engram cloud bootstrap recover-token --revoke-existing`.
+- The owner keeps the managed admin token. `engram cloud bootstrap recover-token --revoke-existing` replaces it only while it has never been used, so once smith is created a lost admin token cannot be replaced, and managed users can no longer be changed.
 - Until [#149](https://github.com/JSisques/homelab/issues/149), every LAN device can reach `443`. It still needs a token to read anything.
 - Until [#148](https://github.com/JSisques/homelab/issues/148), losing the LXC's disk loses every memory synced to it.
 
@@ -46,4 +46,4 @@
 | A per-LXC Proxmox firewall in this change | It needs the datacenter firewall, which also filters the host, and a wider token, for a rule that blocks nothing until a VPN exists. smith needs the firewall first ([ADR-0032](0032-hermes-network-egress.md)) |
 | `ENGRAM_CLOUD_ALLOWED_PROJECTS=*` | Any project name the owner's token sends would be accepted |
 | Postgres trusting every connection on the project's network | Traefik shares that network |
-| Every service with every secret | A flaw in Traefik would hand over the Engram tokens |
+| Every service's process with every secret | A flaw in Traefik would hand over the Engram tokens |

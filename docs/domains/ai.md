@@ -28,7 +28,7 @@ The `engram_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops def
 
 ### Secrets
 
-Declared only by `engram` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). Each service keeps only the keys it uses.
+Declared only by `engram` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). Each service's main process keeps only the keys it uses; the container itself still holds all of them.
 
 | Key | Used by | Value |
 |-----|---------|-------|
@@ -86,11 +86,13 @@ A pilot repository added later is one more grant, made with the same `api` call.
 api -X POST "https://engram.homelab.jsisques.net/admin/users/$smith/grants/<project>/revoke"
 ```
 
-A lost admin token is replaced, revoking the old one:
+Engram v3.7.2 can only replace the admin token while it has never been used, so only if it is lost between steps 1 and 2:
 
 ```bash
 ssh root@192.168.0.200 'pct exec 205 -- sh -c "cd /opt/services && docker compose run --rm --no-deps -T engram cloud bootstrap recover-token --name jsisques --revoke-existing"'
 ```
+
+Once step 2 has used it, nothing replaces a lost admin token: no other admin exists to issue one. Keep it in the password manager.
 
 ### Sync from the owner's PC
 

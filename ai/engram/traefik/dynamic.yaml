@@ -3,12 +3,14 @@
 # 404 (ADR-0057).
 http:
   routers:
+    # No `tls` of its own: a router without it takes the TLS settings of its
+    # entry point, certificate resolver included. Even `tls: {}` would replace
+    # them, and Traefik would serve its self-signed certificate.
     engram:
       rule: Host(`engram.homelab.jsisques.net`)
       entryPoints:
         - websecure
       service: engram
-      tls: {}
 
   services:
     engram:
