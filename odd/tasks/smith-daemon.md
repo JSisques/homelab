@@ -21,10 +21,12 @@ Test runner: pytest and ruff in `ai/smith/daemon/` (the CI job "Python"), ansibl
 
 ## Tasks
 
-- T1 [S2-S8, AC1] inline: package `ai/smith/daemon/` (rules, GitHub client with App auth, daemon loop) and its tests. Status: pending
-- T2 [S1, DoD2] inline: `smith_daemon` Ansible role, systemd units, `ai/lxc.yaml`; the project joins the CI job "Python". Status: pending
-- T3 [DoD1, AC2] inline: ADR for the dependency and the daemon's rules, ai.md, decisions README, repository.md, post-release checks. Status: pending
+- T1 [S2-S8, AC1] inline: package `ai/smith/daemon/` (rules, GitHub client with App auth, daemon loop) and its tests. Status: done (4c4ad8e). RED: ModuleNotFoundError; GREEN: 39 tests, ruff clean. Mutations (label by anyone, no section check, no edit check, all comments, no review queue, no attempt log) each fail tests
+- T2 [S1, DoD2] inline: `smith_daemon` Ansible role, systemd units, `ai/lxc.yaml`; the project joins the CI job "Python"; new CI job "smith daemon". Status: done (7e4c43e). Job run locally (Git Bash, Docker Desktop): green; RED with DynamicUser removed ("runs as root"); first run caught a wrong fake (issue order). actionlint clean, ansible-lint 0 failures
+- T3 [DoD1, AC2] inline: ADR-0068, ai.md (Daemon section and its acceptance commands), decisions README, repository.md, post-release checks. Status: done (see Log). lychee --offline 0 errors; gitleaks main..HEAD no leaks
 
 ## Log
 
 - L1 (2026-12-01, user): "tenemos que hacer esta issue https://github.com/JSisques/homelab/issues/152 pulleate main primero"
+- L2: decisions in ADR-0068: Debian's python3-cryptography for the RS256 JWT; installed by a platform role like the approval bot (not a clone: only the deploy agent deploys itself); body edits from GraphQL userContentEdits, title changes from `renamed`; re-blocking re-applies `smith:blocked` so a still-wrong issue is blocked once; DynamicUser.
+- L3: Risk: item 2 (the deterministic filters and the GitHub App key) and item 5 (new CI job, new apt dependency). Independent verifier required.
