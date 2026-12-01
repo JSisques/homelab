@@ -66,7 +66,7 @@ The repository is public, so the package can be public, and the LXC pulls it wit
 - The Debian packages follow the base image's Debian release, not a pin. A tree that does not change is not rebuilt, so its image keeps the packages it was built with.
 - The `smith/` prefix is still a convention the model follows ([ADR-0031](0031-hermes-engram-memory-scope.md)). The server's attribution to smith does not depend on it.
 - A memory saved without `ENGRAM_PROJECT` stays in the container and is lost with it.
-- Every run with `ENGRAM_PROJECT` lasts up to 30 seconds longer, while the entrypoint waits for autosync. The entrypoint is PID 1 and does not forward signals, so `docker stop` ends the run after its grace period.
+- Every run with `ENGRAM_PROJECT` lasts about 30 seconds longer, while the entrypoint waits for autosync, and up to 2 minutes while Engram Cloud cannot be reached. A refused project or token ends the wait at once. The entrypoint is PID 1 and does not forward signals, so `docker stop` ends the run after its grace period.
 - How the daemon runs the container (mounts, limits, the tag it computes) is [#153](https://github.com/JSisques/homelab/issues/153).
 - `opencode run` answering with a real OpenCode Go key is still open ([#139](https://github.com/JSisques/homelab/issues/139)). It is checked after the deploy, once the account exists.
 

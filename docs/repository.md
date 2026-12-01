@@ -173,7 +173,7 @@ for f in monitoring/monitoring/grafana/dashboards/*.json; do uid=$(jq -r .uid "$
 docker run --rm -v "$PWD/monitoring/monitoring/blackbox:/etc/blackbox:ro" "$(yq '.services.blackbox.image' monitoring/monitoring/compose.yaml)" --config.file=/etc/blackbox/blackbox.yaml --config.check
 # AdGuard Home config: run the steps of the adguard-home job of ci.yml with RUNNER_TEMP=/tmp, after the render above
 # Squid config: run the steps of the squid job of ci.yml with RUNNER_TEMP=/tmp and its env set, then: docker rm -f egress-proxy telegram; docker network rm lan
-# Engram config: run the steps of the engram job of ci.yml with RUNNER_TEMP=/tmp and its env set, then: docker rm -f smith-work; docker compose -p engram down -v
+# Engram config: run the steps of the engram job of ci.yml with RUNNER_TEMP=/tmp and its env set, then: docker compose -p engram down -v
 # smith work container: run the steps of the smith-work-container job of ci.yml with RUNNER_TEMP=/tmp and its env set
 gitleaks git . --redact
 lychee --offline --no-progress --include-fragments README.md 'docs/**/*.md'

@@ -43,9 +43,14 @@ jobs:
         run: |
           tag=$(git rev-parse "HEAD:$CONTEXT")
           echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          if docker buildx imagetools inspect "$IMAGE:$tag" >/dev/null 2>&1; then
+          # Only a tag the registry reports missing is pushed: any other error
+          # stops the run, so an existing tag is never pushed again.
+          if found=$(docker buildx imagetools inspect "$IMAGE:$tag" 2>&1); then
             echo "$IMAGE:$tag already exists"
             exit 0
+          elif ! grep -q ': not found$' <<<"$found"; then
+            echo "::error::could not tell whether $IMAGE:$tag exists: $found"
+            exit 1
           fi
           docker build --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" -t "$IMAGE:$tag" "$CONTEXT"
           docker push "$IMAGE:$tag"

@@ -1211,18 +1211,25 @@ jobs:
             echo "::error file=$CONTEXT/Dockerfile::the environment of the image holds $(echo "$env" | xargs)"
             status=1
           fi
-          if docker history --no-trunc --format '{{.CreatedBy}}' "$IMAGE" | grep -qE "$tokens|$names"; then
+          # grep -c reads its whole input, unlike grep -q, so the command
+          # before it never dies of a closed pipe, with or without pipefail.
+          if docker history --no-trunc --format '{{.CreatedBy}}' "$IMAGE" | grep -cE "$tokens|$names" >/dev/null; then
             echo "::error file=$CONTEXT/Dockerfile::the history of the image holds a credential or its name"
             status=1
           fi
           mkdir "$RUNNER_TEMP/image"
           docker save "$IMAGE" | tar -x -C "$RUNNER_TEMP/image"
-          for blob in "$RUNNER_TEMP"/image/blobs/sha256/*; do
+          blobs=("$RUNNER_TEMP"/image/blobs/sha256/*)
+          if [ ! -e "${blobs[0]}" ]; then
+            echo "::error::docker save gave no blobs/sha256: the layers were not scanned"
+            exit 1
+          fi
+          for blob in "${blobs[@]}"; do
             layer() { gzip -dc "$blob" 2>/dev/null || zstd -dc "$blob" 2>/dev/null || cat "$blob"; }
             if ! layer | tar -t >/dev/null 2>&1; then
               continue
             fi
-            if layer | tar -t | grep -qE "$files" || layer | grep -aqE "$tokens"; then
+            if layer | tar -t | grep -cE "$files" >/dev/null || layer | grep -acE "$tokens" >/dev/null; then
               echo "::error file=$CONTEXT/Dockerfile::layer $(basename "$blob") holds a GitHub credential"
               status=1
             fi

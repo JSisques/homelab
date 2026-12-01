@@ -36,8 +36,11 @@ while [ "$waited" -lt 120 ]; do
   # Split on purpose: the phase, then the reason.
   # shellcheck disable=SC2046
   set -- $(sync_status)
-  case $1 in
-    healthy | degraded) result="$*"; break ;;
+  # A refused project or token never succeeds; any other failure, such as
+  # the network, is retried by autosync while the window lasts.
+  result="$*"
+  case "$1 ${2:-}" in
+    healthy* | "degraded policy_forbidden" | "degraded auth_required") break ;;
   esac
   sleep 2
   waited=$((waited + 2))
