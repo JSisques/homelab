@@ -1,17 +1,57 @@
 # homelab
 
-Infrastructure as code for my homelab: one Proxmox server, rebuilt from this repository alone.
+[![CI](https://github.com/JSisques/homelab/actions/workflows/ci.yml/badge.svg)](https://github.com/JSisques/homelab/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/JSisques/homelab)](LICENSE)
 
-> **Status: design phase.** No infrastructure code exists yet. Everything below is the agreed design, recorded in [`docs/`](docs/README.md).
+Infrastructure as code for my homelab: one Proxmox server, rebuilt from this repository and one `.env` file.
 
-## What this repository guarantees
+Latest release: [v0.2.1](CHANGELOG.md). An agent inside the LAN applies every release on its own; nobody deploys by hand.
 
-If the server dies, two things rebuild the whole homelab:
+## What runs today
 
-1. **This repository** — all code and configuration.
-2. **The `.env` file** — all secrets, kept outside the repository (see [ADR-0006](docs/decisions/0006-secrets-management.md)).
+Each domain is a folder at the repository root, and each LXC in it is declared in `<domain>/lxc.yaml`.
 
-Nothing else has to be remembered.
+| Domain | LXC (IP) | What it does | Since |
+|--------|----------|--------------|-------|
+| [`platform`](docs/domains/platform.md) | Proxmox host (`.200`) | Unattended host install from an `answer.toml` ISO, host configuration, NAS mount, Saturday 04:00 reboot window, and the base every LXC gets: Docker, Grafana Alloy, its own secrets | v0.1.0 |
+| [`control`](docs/domains/control.md) | `control` (`.201`) | The deploy agent: polls GitHub every 5 minutes and applies each new release with OpenTofu and Ansible | v0.1.0 |
+| [`monitoring`](docs/domains/monitoring.md) | `monitoring` (`.202`) | Prometheus, Alertmanager to Telegram, Grafana, Loki (30 days), blackbox exporter, and a dead man's switch heartbeat to healthchecks.io | v0.2.0 |
+| [`network`](docs/domains/network.md) | `adguard-home-1` (`.203`), `adguard-home-2` (`.204`), `egress-proxy` (`.206`) | Two AdGuard Home replicas for `homelab.jsisques.net`, and a Squid egress proxy with an approval bot for temporary domains | main, not released yet |
+| [`ai`](docs/domains/ai.md) | `engram` (`.205`), `smith` (`.207`) | Engram Cloud with Postgres, its own TLS and a daily encrypted backup to S3; smith, the issue-to-pull-request agent, behind a Proxmox firewall | main, not released yet |
+
+The rest of the catalog (`media`, `tools`, `automation`, `storage`, `games`, and the VPN pieces of `network`) is planned in [docs/domains.md](docs/domains.md) and not built yet.
+
+## Rebuild from nothing
+
+If the server dies, two things bring the whole homelab back:
+
+1. This repository: all code and configuration.
+2. The `.env` file: every secret, kept outside the repository ([ADR-0006](docs/decisions/0006-secrets-management.md)). [`.env.example`](.env.example) lists every key with an empty value.
+
+The OpenTofu state lives encrypted in AWS S3, so it survives the server too.
+
+| Step | How |
+|------|-----|
+| 1. Install Proxmox unattended | [Install the host](docs/domains/platform.md#install-the-host) |
+| 2. Configure the host with Ansible | [Configure the host](docs/domains/platform.md#configure-the-host) |
+| 3. Create the control LXC and install the agent | `scripts/bootstrap.sh`, from the repository root with the `.env` restored ([Bootstrap](docs/domains/control.md#bootstrap)) |
+| 4. Wait | The agent applies the latest release and creates every other LXC |
+
+`scripts/bootstrap.sh` needs bash, `tofu` and Docker. On Windows, run it from Git Bash. A second run changes nothing.
+
+## How a change reaches the server
+
+```
+PR, squash merge to main
+  -> release-please opens the release PR -> merge -> tag vX.Y.Z
+  -> the deploy agent (control LXC) sees the new tag within 5 minutes
+  -> releases above DEPLOY_MAX_MAJOR are held, failed versions are never retried
+  -> OpenTofu + Ansible, behind the plan guard and the deploy lock
+  -> health check of the changed containers -> deploy metrics -> Prometheus
+  -> Telegram on a failed deploy, a stale agent or version drift
+```
+
+Full flow, with diagrams: [docs/architecture.md](docs/architecture.md).
 
 ## Principles
 
@@ -26,17 +66,14 @@ Nothing else has to be remembered.
 | YAGNI | Nothing is built "just in case". |
 | Everything is documented | A change without its documentation is not finished. See the [documentation policy](docs/README.md#documentation-policy). |
 
-## How a change reaches the server
+## Checks
 
-```
-commit (PR, squash merge to main)
-  → release-please opens the release PR → merge → tag vX.Y.Z
-  → the deploy agent (inside the LAN) sees the new tag and applies it
-  → health check → metrics → Prometheus → Telegram on failure
-```
-
-Full flow: [docs/architecture.md](docs/architecture.md).
+Every pull request runs [CI](.github/workflows/ci.yml): gitleaks, actionlint, shellcheck, ansible-lint, `tofu fmt`, `tofu validate` and `tofu test`, the Prometheus, Alertmanager, Loki, Grafana and blackbox configuration, end-to-end checks of AdGuard Home, the egress proxy, the approval bot and Engram, and ruff and pytest for the Python projects. To run the agent's checks locally, see [Run the checks locally](docs/domains/control.md#run-the-checks-locally).
 
 ## Documentation
 
-Start at [`docs/README.md`](docs/README.md).
+Start at [docs/README.md](docs/README.md). Every decision has its ADR in [docs/decisions/](docs/decisions/README.md); what is still undecided is in [docs/open-questions.md](docs/open-questions.md).
+
+## License
+
+[MIT](LICENSE).
