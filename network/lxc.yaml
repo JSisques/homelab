@@ -61,3 +61,9 @@ all:
         - opencode.ai
         # npm: OpenCode downloads its provider packages from it (#139).
         - registry.npmjs.org
+        # The packages of the smith LXC itself, over HTTPS (ADR-0065):
+        # Debian, Docker and Grafana Alloy, as the platform base role
+        # installs them.
+        - deb.debian.org
+        - download.docker.com
+        - apt.grafana.com

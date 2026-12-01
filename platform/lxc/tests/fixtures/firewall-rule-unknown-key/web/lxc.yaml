@@ -1,0 +1,13 @@
+all:
+  hosts:
+    web:
+      vmid: 205
+      ip: 192.168.0.205
+      cores: 2
+      memory: 1024
+      firewall:
+        outbound:
+          - dest: 192.168.0.203
+            port: 53
+            proto: udp
+            comment: Every rule is TCP; another protocol must not become a TCP rule

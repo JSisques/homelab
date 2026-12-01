@@ -42,6 +42,22 @@ run "inventory_reads_every_domain" {
     condition     = output.hosts["web"].domain == "web" && output.hosts["db"].domain == "data"
     error_message = "The domain of an LXC must be the folder of its lxc.yaml."
   }
+
+  assert {
+    condition     = output.hosts["web"].firewall == null
+    error_message = "An LXC without firewall must get none."
+  }
+
+  assert {
+    condition = (
+      output.hosts["db"].firewall.inbound[0].source == "192.168.0.0/24" &&
+      output.hosts["db"].firewall.inbound[0].port == 5432 &&
+      output.hosts["db"].firewall.outbound[0].dest == "192.168.0.205" &&
+      output.hosts["db"].firewall.outbound[0].port == 443 &&
+      output.hosts["db"].firewall.outbound[0].comment == "The web LXC"
+    )
+    error_message = "The firewall rules must come from the definition."
+  }
 }
 
 # The repository's own inventories, not a fixture: the bootstrap targets the
@@ -192,6 +208,54 @@ run "engram_lxc" {
     condition     = output.hosts["engram"].cores == 2 && output.hosts["engram"].memory == 1024 && output.hosts["engram"].disk == 16
     error_message = "The engram LXC must have 2 cores, 1024 MiB of memory and 16 GB of disk (ADR-0063)."
   }
+
+  assert {
+    condition = (
+      length(output.hosts["engram"].firewall.inbound) == 1 &&
+      output.hosts["engram"].firewall.inbound[0].source == "192.168.0.0/24" &&
+      output.hosts["engram"].firewall.inbound[0].port == 443 &&
+      output.hosts["engram"].firewall.outbound == null
+    )
+    error_message = "The engram LXC must accept only 443 from the LAN, and keep its outbound open (ADR-0065)."
+  }
+}
+
+# smith at the address ADR-0061 reserves for it, the only client of the egress
+# proxy. Its firewall lets it out only to the proxy and to Engram Cloud
+# (ADR-0032, ADR-0065); Loki and Prometheus are added by the LXC module.
+run "smith_lxc" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "smith") && output.hosts["smith"].domain == "ai"
+    error_message = "ai/lxc.yaml must define the smith LXC."
+  }
+
+  assert {
+    condition     = output.hosts["smith"].vmid == 207 && output.hosts["smith"].ip == "192.168.0.207"
+    error_message = "The smith LXC must be VMID 207 at 192.168.0.207, the only client of the egress proxy (ADR-0061)."
+  }
+
+  assert {
+    condition     = output.hosts["smith"].cores == 2 && output.hosts["smith"].memory == 4096 && output.hosts["smith"].disk == 32
+    error_message = "The smith LXC must have 2 cores, 4096 MiB of memory and 32 GB of disk (ADR-0065)."
+  }
+
+  assert {
+    condition = (
+      length(output.hosts["smith"].firewall.inbound) == 0 &&
+      [for rule in output.hosts["smith"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.205:443"]
+    )
+    error_message = "The smith LXC must accept nothing inbound and reach only the egress proxy and Engram Cloud (ADR-0032, ADR-0065)."
+  }
 }
 
 run "duplicate_ip" {
@@ -303,6 +367,79 @@ run "secret_missing_from_env_example" {
 
   variables {
     directory = "platform/lxc/tests/fixtures/undeclared-secret"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "firewall_port_not_a_number" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/invalid-firewall"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "firewall_address_not_an_ip" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/invalid-firewall-address"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# A misspelled key would otherwise leave the outbound open.
+run "firewall_unknown_key" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/firewall-unknown-key"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# A rule key the module does not read, such as proto, would otherwise become
+# a TCP rule.
+run "firewall_rule_unknown_key" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/firewall-rule-unknown-key"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "firewall_port_zero" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/firewall-port-zero"
   }
 
   expect_failures = [output.hosts]

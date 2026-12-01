@@ -1,0 +1,22 @@
+# Defaults of the platform base role.
+
+# Only for an LXC whose inventory sets egress_proxy (name, ip, port), as
+# smith's does (ADR-0065). The LXC reaches the proxy by the name its
+# /etc/hosts gives it; a container, by its address, since it gets neither
+# that file nor DNS.
+base_egress_proxy_url: "http://{{ egress_proxy.name }}:{{ egress_proxy.port }}"
+base_egress_container_proxy_url: "http://{{ egress_proxy.ip }}:{{ egress_proxy.port }}"
+
+# Reached directly, never through the proxy: the machine itself, and the
+# names of static_hosts with their addresses, such as Engram Cloud
+# (ADR-0032).
+base_egress_no_proxy: >-
+  {{ (['localhost', '127.0.0.1']
+      + (static_hosts | default([]) | map(attribute='name') | list)
+      + (static_hosts | default([]) | map(attribute='ip') | list)) | join(',') }}
+
+# The environment of every task of platform/base.yaml: get_url downloads the
+# repository keys through the proxy. Empty for every other LXC.
+base_egress_environment: >-
+  {{ {'http_proxy': base_egress_proxy_url, 'https_proxy': base_egress_proxy_url, 'no_proxy': base_egress_no_proxy}
+     if egress_proxy is defined else {} }}

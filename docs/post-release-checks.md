@@ -174,3 +174,33 @@ Before the deploy, create the key pair, the bucket and its IAM user ([Create the
 - [ ] The next morning, a second dump made by the timer at `03:30` is in the bucket.
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-backup-acceptance-criteria).
+
+### smith LXC and the Proxmox firewall ([#149](https://github.com/JSisques/homelab/issues/149))
+
+The deploy turns on the datacenter firewall and reboots the `engram` LXC once, to put its interface through it ([Firewall](domains/platform.md#firewall)).
+
+- [ ] The datacenter firewall is on, accepting by default, and the host's own firewall is off; the host and every LXC without a firewall answer as before (Grafana, Prometheus and the Proxmox web interface probes stay up):
+
+  ```bash
+  ssh root@192.168.0.200 'pvesh get /cluster/firewall/options --output-format json; pvesh get /nodes/pve/firewall/options --output-format json'
+  # {"enable":1,"policy_in":"ACCEPT","policy_out":"ACCEPT",...} {"enable":0,...}
+  ```
+
+- [ ] CT `207` exists with the resources of [ADR-0065](decisions/0065-smith-lxc-and-the-proxmox-firewall.md), its interface through the firewall, and Docker running behind the proxy:
+
+  ```bash
+  ssh root@192.168.0.200 'pct config 207' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
+  # hostname: smith, cores: 2, memory: 4096, rootfs: ...,size=32G, net0: ...,firewall=1,...ip=192.168.0.207/24..., tags: ai;lxc
+  ssh root@192.168.0.200 'pct exec 207 -- docker info --format "{{.HTTPSProxy}}"'   # http://egress-proxy.homelab.jsisques.net:3128
+  ```
+
+- [ ] From the LXC, and from a Docker container in it: `github.com` through the proxy works; `1.1.1.1:443`, every DNS server, the Proxmox host, the deploy agent's LXC and the NAS are blocked; Engram Cloud answers on `443`.
+- [ ] The logs of `smith` reach Loki.
+- [ ] `engram` still answers from the LAN with its certificate, and its firewall accepts only `443` and Prometheus:
+
+  ```bash
+  curl -s https://engram.homelab.jsisques.net/health   # {"service":"engram-cloud","status":"ok"}
+  ssh root@192.168.0.200 'cat /etc/pve/firewall/205.fw'   # enable: 1, policy_in: DROP, the 443 and 12345 rules
+  ```
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-smith-acceptance-criteria).

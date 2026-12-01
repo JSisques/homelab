@@ -1,6 +1,6 @@
 # AI
 
-What the `ai` domain runs so far: Engram Cloud, the memory server the owner and smith share ([ADR-0031](../decisions/0031-hermes-engram-memory-scope.md)). smith and `cookidoo-mcp` come later ([domains.md](../domains.md)).
+What the `ai` domain runs so far: Engram Cloud, the memory server the owner and smith share ([ADR-0031](../decisions/0031-hermes-engram-memory-scope.md)), and the [`smith` LXC](#smith-lxc), with its firewall but not yet smith itself. smith's daemon and work container, and `cookidoo-mcp`, come later ([domains.md](../domains.md)).
 
 ## Engram LXC
 
@@ -13,7 +13,7 @@ Engram Cloud, its Postgres and a Traefik of its own, in one Compose project: [`a
 | Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
 | Name | `engram.homelab.jsisques.net`, resolved only by AdGuard Home | [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [network.md](network.md#records) |
 | Published port | `443`, Traefik's. Nothing else | [ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md) |
-| Firewall | None yet: every LAN device reaches `443`. Built with the `smith` LXC ([#149](https://github.com/JSisques/homelab/issues/149)) | [ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md) |
+| Firewall | Proxmox's: inbound only `443` from `192.168.0.0/24`, smith included, and Prometheus scraping Alloy. Outbound open ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Backup | Every day at `03:30`, encrypted with age, to `s3://jsisques-homelab-engram-backup` ([Backup](#backup)) | [ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md), [ADR-0064](../decisions/0064-engram-backup-with-age-to-its-own-bucket.md) |
 
 | Service | Image | Listens on | CPU, memory limit |
@@ -24,7 +24,7 @@ Engram Cloud, its Postgres and a Traefik of its own, in one Compose project: [`a
 
 Every service restarts unless stopped ([ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md)). Postgres keeps its data in the `postgres-data` volume, and Traefik its Let's Encrypt account and certificate in `traefik-acme`.
 
-The `engram_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with 2 cores, 1024 MiB and 16 GB. The `Engram config` check starts the project as it is deployed ([repository.md](../repository.md)).
+The `engram_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with 2 cores, 1024 MiB and 16 GB, or with any other firewall. The `Engram config` check starts the project as it is deployed ([repository.md](../repository.md)).
 
 ### Secrets
 
@@ -275,6 +275,87 @@ for project in skills homelab; do
   curl -s -o /dev/null -w "$project %{http_code}\n" -H "Authorization: Bearer $smith_token" "https://engram.homelab.jsisques.net/sync/pull?project=$project"
 done
 # skills 200, homelab 403
+```
+
+The firewall is on, with only `443` from the LAN and Prometheus allowed in:
+
+```bash
+ssh root@192.168.0.200 'cat /etc/pve/firewall/205.fw'   # enable: 1, policy_in: DROP, the 443 and 12345 rules
+```
+
+## smith LXC
+
+Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)). So far it holds only Docker and its network; the daemon and the work container come with [#152](https://github.com/JSisques/homelab/issues/152) and [#153](https://github.com/JSisques/homelab/issues/153).
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Address, VMID | `192.168.0.207`, CT `207`, the only client the egress proxy accepts | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
+| CPU, memory, disk | 2 cores, 4096 MiB, 32 GB | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
+| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role) | [ADR-0017](../decisions/0017-platform-includes-the-host.md) |
+| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, Engram Cloud, `192.168.0.205:443`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| `/etc/hosts` | `egress-proxy.homelab.jsisques.net` and `engram.homelab.jsisques.net`, in a block marked `homelab: names reached with no DNS` | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
+
+The `smith_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy and Engram Cloud.
+
+### Egress
+
+Everything smith fetches goes through the [egress proxy](network.md#egress-proxy), so only domains on its allowlists are reached. The base role sets it up from `egress_proxy` and `static_hosts` in `ai/lxc.yaml`, before it installs any package:
+
+| What | How | Proxy |
+|------|-----|-------|
+| apt | `/etc/apt/apt.conf.d/80egress-proxy`, and Debian from `https://deb.debian.org` in `/etc/apt/sources.list.d/debian.sources` | `http://egress-proxy.homelab.jsisques.net:3128` |
+| Docker daemon, for image pulls | `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` in `/etc/systemd/system/docker.service.d/egress-proxy.conf`. The run restarts Docker while `docker info` reports another proxy | `http://egress-proxy.homelab.jsisques.net:3128` |
+| Containers started by root's Docker CLI | The same variables, from `proxies` in `/root/.docker/config.json` | `http://192.168.0.206:3128`: a container gets neither `/etc/hosts` nor DNS |
+| Ansible tasks of `platform/base.yaml` | `http_proxy`, `https_proxy` and `no_proxy` in their environment, for the keys `get_url` downloads | `http://egress-proxy.homelab.jsisques.net:3128` |
+
+`NO_PROXY` holds `localhost`, `127.0.0.1`, and Engram Cloud's name and address: smith reaches Engram Cloud directly ([ADR-0032](../decisions/0032-hermes-network-egress.md)). A container that needs it gets its name with `--add-host engram.homelab.jsisques.net:192.168.0.205`.
+
+The `Squid config` CI check applies the same tasks to a Debian 13 container at smith's address, takes its DNS away, and fails unless apt still fetches Docker, Alloy and Debian's own packages through the proxy, a second run changes nothing, and containers get the proxy by address ([repository.md](../repository.md)).
+
+### Check the smith acceptance criteria
+
+After the deploy that creates the LXC, from any machine on the LAN. The base role does not install `curl`; the template has `wget` and `dig`:
+
+```bash
+ssh root@192.168.0.200 'pct config 207' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
+# hostname: smith, cores: 2, memory: 4096, rootfs: ...,size=32G, net0: ...,firewall=1,...ip=192.168.0.207/24..., tags: ai;lxc
+ssh root@192.168.0.200 'cat /etc/pve/firewall/207.fw'   # enable: 1, policy_in: DROP, policy_out: DROP, and the rules of ADR-0065
+
+cat > /tmp/smith-net.sh <<'EOF'
+try() { timeout 5 bash -c "exec 3<>/dev/tcp/$1/$2" 2>/dev/null && echo "$1:$2 open" || echo "$1:$2 blocked"; }
+https_proxy=http://${PROXY:-egress-proxy.homelab.jsisques.net}:3128 wget -q -O /dev/null https://github.com && echo "github.com through the proxy ok"
+try 1.1.1.1 443
+for resolver in 1.1.1.1 192.168.0.203 192.168.0.1; do
+  dig +time=2 +tries=1 @$resolver github.com >/dev/null 2>&1 && echo "DNS $resolver answers" || echo "DNS $resolver blocked"
+done
+try 192.168.0.200 8006; try 192.168.0.200 22   # the Proxmox host
+try 192.168.0.201 12345                         # the deploy agent's LXC
+try 192.168.0.111 445                           # the NAS
+try 192.168.0.205 443                           # Engram Cloud
+EOF
+scp /tmp/smith-net.sh root@192.168.0.200:/tmp/smith-net.sh
+ssh root@192.168.0.200 'pct push 207 /tmp/smith-net.sh /root/smith-net.sh && rm /tmp/smith-net.sh'
+ssh root@192.168.0.200 'pct exec 207 -- bash /root/smith-net.sh'
+# github.com through the proxy ok, 1.1.1.1:443 blocked, DNS ... blocked (three times),
+# every LAN address blocked, 192.168.0.205:443 open
+```
+
+The same from inside a Docker container in the LXC. No registry is on the allowlist, so the image is made from the LXC's own files; the container reaches the proxy by address:
+
+```bash
+ssh root@192.168.0.200 'pct exec 207 -- bash -c "tar -C / -c --one-file-system bin etc lib lib64 sbin usr | docker import - smith-check"'
+ssh root@192.168.0.200 'pct exec 207 -- docker run --rm -v /root/smith-net.sh:/smith-net.sh:ro -e PROXY=192.168.0.206 smith-check bash /smith-net.sh'
+# the same answers as above
+ssh root@192.168.0.200 'pct exec 207 -- docker image rm smith-check'
+```
+
+Its logs reach Loki:
+
+```bash
+curl -sG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="smith"}' --data-urlencode 'limit=3' | jq -r '.data.result[].values[][1]'
+# three recent lines of smith's journal
 ```
 
 The owner's PC pushes a memory and pulls it back: save one with `mem_save` in the `homelab` project, run the push of [Sync from the owner's PC](#sync-from-the-owners-pc), and check it arrives on a second PC with the pull.

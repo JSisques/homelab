@@ -17,4 +17,7 @@ module "lxc" {
   cores  = each.value.cores
   memory = each.value.memory
   disk   = each.value.disk
+
+  # Only for an LXC that declares one in its inventory (ADR-0065).
+  firewall = each.value.firewall
 }
