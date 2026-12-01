@@ -320,8 +320,8 @@ Declared only by `smith` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `
 
 | Key | Credential | Generated with |
 |-----|------------|----------------|
-| `SMITH_WORK_APP_PRIVATE_KEY` | Private key of the `smith` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
-| `SMITH_NOTIFY_APP_PRIVATE_KEY` | Private key of the `smith-notify` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
+| `SMITH_WORK_APP_PRIVATE_KEY` | Private key of the `jsisques-smith` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
+| `SMITH_NOTIFY_APP_PRIVATE_KEY` | Private key of the `jsisques-smith-notify` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
 | `SMITH_TELEGRAM_BOT_TOKEN` | smith's notification bot, its own: never Alertmanager's nor the approval bot's | [Other credentials](#other-credentials) |
 | `SMITH_ENGRAM_TOKEN` | smith's Engram Cloud managed token, `egc_live_...` | Step 2 of [Managed users](#managed-users) |
 | `SMITH_OPENCODE_API_KEY` | An OpenCode Go service account key, never the owner's own key | [Other credentials](#other-credentials) |
@@ -333,12 +333,12 @@ The `smith_lxc` run of the `OpenTofu` CI check fails if `smith` stops declaring 
 
 #### Create the GitHub Apps
 
-Done once, by the owner, in the browser: GitHub has no API that creates an App. The names are global on GitHub; if one is taken, add `jsisques-` in front, here and in [ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md).
+Done once, by the owner, in the browser: GitHub has no API that creates an App. App names are global on GitHub, so both carry the owner's prefix: `jsisques-smith`, the work app, and `jsisques-smith-notify` ([ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md)).
 
 1. Open <https://github.com/settings/apps/new> and create each App:
 
-   | Field | `smith` (work app) | `smith-notify` |
-   |-------|--------------------|----------------|
+   | Field | `jsisques-smith` (work app) | `jsisques-smith-notify` |
+   |-------|-----------------------------|-------------------------|
    | Homepage URL | `https://github.com/JSisques/homelab` | `https://github.com/JSisques/homelab` |
    | Webhook | **Active** unchecked: smith polls | **Active** unchecked |
    | Repository permissions | Contents, Pull requests and Issues: **Read and write**. Nothing else; no Administration, no Workflows | Issues: **Read and write**. Nothing else |
@@ -347,24 +347,24 @@ Done once, by the owner, in the browser: GitHub has no API that creates an App. 
 
    Without the Workflows permission, the work app cannot push a change to `.github/workflows/`.
 
-2. On each App's page, note its **Client ID** (`Iv23...`). It is not a secret: smith's daemon reads it from its configuration ([#152](https://github.com/JSisques/homelab/issues/152)).
+2. On each App's page, note its **Client ID**. It is not a secret: `Iv23libDuy8tPAEXmGXi` for `jsisques-smith` (App ID `6008131`) and `Iv23liu68FRq0QnKwbmj` for `jsisques-smith-notify` (App ID `6008142`), created on 2026-12-01; smith's daemon reads it from its configuration ([#152](https://github.com/JSisques/homelab/issues/152)).
 3. On each App's page, **Generate a private key**. The browser downloads a `.pem` file. Encode it on one line, put it in the `.env`, and delete the file: a lost key is replaced by generating a new one.
 
    ```bash
-   base64 -w0 smith.<date>.private-key.pem          # SMITH_WORK_APP_PRIVATE_KEY in the .env
-   base64 -w0 smith-notify.<date>.private-key.pem   # SMITH_NOTIFY_APP_PRIVATE_KEY in the .env
-   rm smith.<date>.private-key.pem smith-notify.<date>.private-key.pem
+   base64 -w0 jsisques-smith.<date>.private-key.pem          # SMITH_WORK_APP_PRIVATE_KEY in the .env
+   base64 -w0 jsisques-smith-notify.<date>.private-key.pem   # SMITH_NOTIFY_APP_PRIVATE_KEY in the .env
+   rm jsisques-smith.<date>.private-key.pem jsisques-smith-notify.<date>.private-key.pem
    ```
 
    ```powershell
-   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\smith.<date>.private-key.pem"))          # SMITH_WORK_APP_PRIVATE_KEY in the .env
-   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\smith-notify.<date>.private-key.pem"))   # SMITH_NOTIFY_APP_PRIVATE_KEY in the .env
-   Remove-Item smith.<date>.private-key.pem, smith-notify.<date>.private-key.pem
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\jsisques-smith.<date>.private-key.pem"))          # SMITH_WORK_APP_PRIVATE_KEY in the .env
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\jsisques-smith-notify.<date>.private-key.pem"))   # SMITH_NOTIFY_APP_PRIVATE_KEY in the .env
+   Remove-Item jsisques-smith.<date>.private-key.pem, jsisques-smith-notify.<date>.private-key.pem
    ```
 
 4. **Install App**, on the `JSisques` account, **Only select repositories**:
-   - `smith`: `skills`, `portfolio` and `agent-radar`. Never `homelab` ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)).
-   - `smith-notify`: `homelab` only.
+   - `jsisques-smith`: `skills`, `portfolio` and `agent-radar`. Never `homelab` ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)).
+   - `jsisques-smith-notify`: `homelab` only.
 
 #### Protect main of the pilot repositories
 
@@ -463,8 +463,8 @@ The owner's PC pushes a memory and pulls it back: save one with `mem_save` in th
 After [Create the GitHub Apps](#create-the-github-apps) and [Protect main of the pilot repositories](#protect-main-of-the-pilot-repositories), from the owner's PC in Git Bash, signed in to `gh` as the owner, with `openssl` and `jq`, and the two App keys of the `.env` in the environment. `app_token` turns an App's Client ID and key into a one-hour installation token for one repository:
 
 ```bash
-work_app='Iv23...'     # the Client ID of smith
-notify_app='Iv23...'   # the Client ID of smith-notify
+work_app='Iv23libDuy8tPAEXmGXi'     # the Client ID of jsisques-smith
+notify_app='Iv23liu68FRq0QnKwbmj'   # the Client ID of jsisques-smith-notify
 app_token() {   # <client id> <base64 key> <owner/repo>; fails, printing nothing, without a token
   local key now jwt installation token
   b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }

@@ -10,8 +10,8 @@
 
 | Key | Credential | Held by ([ADR-0058](0058-smith-agent-daemon-and-work-container.md)) |
 |-----|------------|------------------|
-| `SMITH_WORK_APP_PRIVATE_KEY` | Private key of the `smith` GitHub App | Daemon |
-| `SMITH_NOTIFY_APP_PRIVATE_KEY` | Private key of the `smith-notify` GitHub App | Daemon |
+| `SMITH_WORK_APP_PRIVATE_KEY` | Private key of the `jsisques-smith` GitHub App, the work app | Daemon |
+| `SMITH_NOTIFY_APP_PRIVATE_KEY` | Private key of the `jsisques-smith-notify` GitHub App | Daemon |
 | `SMITH_TELEGRAM_BOT_TOKEN` | smith's notification bot | Daemon |
 | `SMITH_ENGRAM_TOKEN` | smith's Engram Cloud managed token | Work container |
 | `SMITH_OPENCODE_API_KEY` | OpenCode Go service account key | Work container |
