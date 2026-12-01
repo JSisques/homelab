@@ -243,3 +243,19 @@ After the merge, the `smith work container image` workflow publishes the image. 
 - [ ] Once `SMITH_OPENCODE_API_KEY` exists ([#139](https://github.com/JSisques/homelab/issues/139)): `opencode run -m opencode-go/kimi-k3` answers, and a memory it saves reaches `skills` with a `smith/` `topic_key`.
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-work-container-acceptance-criteria).
+
+### smith daemon ([#152](https://github.com/JSisques/homelab/issues/152))
+
+After the deploy, with the labels `smith`, `smith:working` and `smith:blocked` in `skills`:
+
+- [ ] `smith-daemon.service` is active on CT `207`, as a user other than root:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 207 -- systemctl show -p ActiveState,User smith-daemon.service'
+  # ActiveState=active, User=smith-daemon
+  ```
+
+- [ ] An issue with the three sections, labelled `smith` by the owner, gets `smith:working` within 5 minutes, and the journal shows the attempt and `taken`.
+- [ ] The same request is in Loki, under `unit="smith-daemon.service"`.
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-daemon-acceptance-criteria).

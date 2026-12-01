@@ -1,0 +1,5 @@
+# Tools of the Python CI check (ADR-0023), and the one dependency of the
+# daemon, at the version Debian 13 ships as python3-cryptography (ADR-0068).
+pytest==9.2.0
+ruff==0.17.6
+cryptography==43.0.0

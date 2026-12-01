@@ -60,6 +60,10 @@ all:
         - SMITH_TELEGRAM_BOT_TOKEN
         - SMITH_ENGRAM_TOKEN
         - SMITH_CLAUDE_CODE_OAUTH_TOKEN
+      # smith's daemon, which polls GitHub and applies the rules of ADR-0030
+      # (ADR-0068).
+      lxc_roles:
+        - smith_daemon
       # The Proxmox firewall (ADR-0032, ADR-0065): nothing reaches it, and it
       # reaches only the egress proxy and Engram Cloud, besides the
       # monitoring paths the LXC module adds. Everything else is dropped, DNS

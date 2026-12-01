@@ -1,0 +1,12 @@
+# Written by the smith_daemon role of the homelab repository (ADR-0068).
+# Starts smith's daemon once platform/services.yaml has written the secrets
+# of the LXC, which happens after the role on the first deploy.
+[Unit]
+Description=Start smith's daemon once the secrets of the LXC exist
+
+[Path]
+PathExists={{ smith_daemon_secrets }}
+Unit=smith-daemon.service
+
+[Install]
+WantedBy=multi-user.target

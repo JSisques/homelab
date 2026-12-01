@@ -1,0 +1,7 @@
+# Handlers of the smith_daemon role. Before the secrets exist, the restart is
+# skipped by the ConditionPathExists of the unit, and succeeds.
+- name: Restart the smith daemon
+  ansible.builtin.systemd_service:
+    name: smith-daemon.service
+    state: restarted
+    daemon_reload: true

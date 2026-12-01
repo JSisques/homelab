@@ -1,0 +1,50 @@
+# smith's daemon (ADR-0058, ADR-0068): a systemd service running
+# ai/smith/daemon/ with the Python 3 of Debian 13. Applied by
+# platform/base.yaml to an LXC that lists it in lxc_roles, after the base
+# role, which sends apt through the egress proxy. Every task is idempotent: a
+# second run reports no changes.
+#
+# platform/services.yaml writes the private key after this role, so the
+# service is started by smith-daemon.path once the secrets exist, not by
+# this role.
+
+- name: Install the daemon's one dependency
+  ansible.builtin.apt:
+    name: python3-cryptography
+
+- name: Create the directory of the daemon
+  ansible.builtin.file:
+    path: "{{ smith_daemon_dir }}/smith_daemon"
+    state: directory
+    mode: "0755"
+
+# Only the Python files: a cache left in the checkout never reaches the LXC.
+- name: Copy the daemon
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ smith_daemon_dir }}/smith_daemon/"
+    mode: "0644"
+  loop: "{{ query('ansible.builtin.fileglob', role_path ~ '/../../../ai/smith/daemon/src/smith_daemon/*.py') | sort }}"
+  notify: Restart the smith daemon
+
+- name: Write the systemd units of the daemon
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    mode: "0644"
+  loop:
+    - smith-daemon.service
+    - smith-daemon.path
+  notify: Restart the smith daemon
+
+- name: Watch for the secrets, now and at every boot
+  ansible.builtin.systemd_service:
+    name: smith-daemon.path
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Enable the daemon at every boot
+  ansible.builtin.systemd_service:
+    name: smith-daemon.service
+    enabled: true

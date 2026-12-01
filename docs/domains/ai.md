@@ -285,7 +285,7 @@ ssh root@192.168.0.200 'cat /etc/pve/firewall/205.fw'   # enable: 1, policy_in: 
 
 ## smith LXC
 
-Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)). So far it holds only Docker, its network and [its credentials](#smith-credentials). The [work container image](#work-container-image) is published to GHCR; the daemon, and how it runs that image, come with [#152](https://github.com/JSisques/homelab/issues/152) and [#153](https://github.com/JSisques/homelab/issues/153).
+Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)). It holds Docker, its network, [its credentials](#smith-credentials) and [the daemon](#daemon). The [work container image](#work-container-image) is published to GHCR; how the daemon runs it comes with [#153](https://github.com/JSisques/homelab/issues/153).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
@@ -347,7 +347,7 @@ Done once, by the owner, in the browser: GitHub has no API that creates an App. 
 
    Without the Workflows permission, the work app cannot push a change to `.github/workflows/`.
 
-2. On each App's page, note its **Client ID**. It is not a secret: `Iv23libDuy8tPAEXmGXi` for `jsisques-smith` (App ID `6008131`) and `Iv23liu68FRq0QnKwbmj` for `jsisques-smith-notify` (App ID `6008142`), created on 2026-12-01; smith's daemon reads it from its configuration ([#152](https://github.com/JSisques/homelab/issues/152)). <!-- gitleaks:allow: Client IDs are public -->
+2. On each App's page, note its **Client ID**. It is not a secret: `Iv23libDuy8tPAEXmGXi` for `jsisques-smith` (App ID `6008131`) and `Iv23liu68FRq0QnKwbmj` for `jsisques-smith-notify` (App ID `6008142`), created on 2026-12-01; smith's daemon reads the work app's from `smith_daemon_client_id` in its [role defaults](../../platform/roles/smith_daemon/defaults/main.yaml). <!-- gitleaks:allow: Client IDs are public -->
 3. On each App's page, **Generate a private key**. The browser downloads a `.pem` file. Encode it on one line, put it in the `.env`, and delete the file: a lost key is replaced by generating a new one.
 
    ```bash
@@ -447,6 +447,59 @@ What each run passes:
 The container also needs `--add-host engram.homelab.jsisques.net:192.168.0.205`, since it has no DNS; root's Docker CLI gives it the proxy by address ([Egress](#egress)). The LXC pulls the image through the egress proxy, from `ghcr.io` and `pkg-containers.githubusercontent.com` ([network.md](network.md#allowlists)).
 
 The `smith work container` CI check builds the image and fails if a version is not the pinned one or a GitHub credential is in it. The `Engram config` check saves a memory through `engram mcp` in it, and fails unless it reaches the granted project attributed to smith, and a project not granted is refused ([repository.md](../repository.md#ci-checks)).
+
+### Daemon
+
+`smith-daemon.service` takes the issues the owner labelled `smith`, one at a time, and blocks the ones the rules of [ADR-0030](../decisions/0030-hermes-issue-to-pull-request-agent.md) refuse. Code in [`ai/smith/daemon/`](../../ai/smith/daemon/), installed by the [`smith_daemon` role](../../platform/roles/smith_daemon/tasks/main.yaml) with Debian's `python3-cryptography` ([ADR-0068](../decisions/0068-smith-daemon-service-and-rules.md)). It starts once the secrets exist, and reads only `SMITH_WORK_APP_PRIVATE_KEY`.
+
+| Rule | What the daemon does |
+|------|----------------------|
+| Polling | Every 5 minutes while idle, at once after finishing work. Only the repositories `jsisques-smith` is installed on |
+| The label | Takes an issue only when the last `smith` in its timeline was applied by `JSisques`. Otherwise logs `skipped` and leaves it untouched |
+| Sections | `Goal`, `Acceptance criteria` and `Out of scope`, as headings of any level outside code blocks. A missing or empty one blocks the issue and the comment names it |
+| Later edits | An edit or a title change by anyone but the owner after the label blocks the issue, even while smith works on it |
+| Comments | Only the owner's reach the work prompt |
+| Work order | The `smith:working` issue, then the review queue, then the oldest labelled issue across the repositories. A `smith:working` issue without the owner's `smith` loses `smith:working` and is not worked on |
+
+A blocked issue gets `smith:blocked` and the comment `smith is blocked: <reason>`. To take it again, fix the issue if needed, then **remove `smith` and apply it again**: the daemon removes `smith:blocked` and judges it again.
+
+Until [#153](https://github.com/JSisques/homelab/issues/153), no work container runs: the issue taken stays `smith:working`, and the journal says `work pending` on every poll. Remove `smith` and `smith:working` by hand to free it: with `smith` alone left, it would be taken again. Until [#154](https://github.com/JSisques/homelab/issues/154), a notification is a `notify` line in the journal.
+
+Every GitHub request is in the journal, and in Loki as `unit="smith-daemon.service"`:
+
+```text
+INFO github attempt POST /repos/JSisques/skills/issues/7/labels
+INFO github done POST /repos/JSisques/skills/issues/7/labels status=200
+INFO taken JSisques/skills#7
+```
+
+The `Python` CI check runs its tests, and the `smith daemon` check applies the role in Debian 13 and runs it against a fake GitHub ([repository.md](../repository.md#ci-checks)).
+
+#### Check the daemon acceptance criteria
+
+After the deploy, with the three labels in the pilot repository. In `skills`, open an issue with the three sections, from `gh` on the owner's PC, and label it:
+
+```bash
+gh issue create -R JSisques/skills -t "smith: pick-up test" -b $'### Goal\n\nCheck smith takes this issue.\n\n### Acceptance criteria\n\n- [ ] smith applies smith:working\n\n### Out of scope\n\nEverything.'
+gh issue edit -R JSisques/skills <number> --add-label smith
+```
+
+Within 5 minutes:
+
+```bash
+gh issue view -R JSisques/skills <number> --json labels --jq '[.labels[].name] | sort | join(",")'
+# smith,smith:working
+ssh root@192.168.0.200 'pct exec 207 -- journalctl -u smith-daemon.service --since "-10 min" -o cat' | grep -E "taken|github attempt POST"
+# INFO github attempt POST /repos/JSisques/skills/issues/<number>/labels
+# INFO taken JSisques/skills#<number>
+```
+
+Then close the issue, and remove `smith:working` so the daemon is free:
+
+```bash
+gh issue edit -R JSisques/skills <number> --remove-label smith,smith:working
+gh issue close -R JSisques/skills <number>
+```
 
 ### Check the smith acceptance criteria
 
