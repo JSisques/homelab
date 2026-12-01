@@ -617,6 +617,12 @@ jobs:
             echo "::error file=$egress::the Docker CLI does not give containers the proxy by address, or sends Engram Cloud through it"
             status=1
           fi
+          # The base role reads the daemon's proxy from these keys of docker
+          # info; a template such as {{.HTTPSProxy}} uses other names.
+          if ! docker info --format json | jq -e 'has("HttpsProxy") and has("NoProxy") and has("LoggingDriver")' >/dev/null; then
+            echo "::error file=platform/roles/base/tasks/main.yaml::docker info no longer reports HttpsProxy, NoProxy and LoggingDriver"
+            status=1
+          fi
           exit "$status"
       # First a deploy whose configuration Squid rejects: it fails, and the
       # running proxy keeps its rules. Then the same list change with a valid

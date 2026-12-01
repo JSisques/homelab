@@ -128,7 +128,7 @@
     daemon_reload: true
   when: >-
     egress_proxy is defined and
-    ((base_docker_proxy.stdout | from_json).HTTPSProxy != base_egress_proxy_url or
+    ((base_docker_proxy.stdout | from_json).HttpsProxy != base_egress_proxy_url or
      (base_docker_proxy.stdout | from_json).NoProxy != base_egress_no_proxy)
 
 # A daemon.json Docker rejects stops the daemon, so the run checks the driver
@@ -140,7 +140,7 @@
   changed_when: false
   failed_when: >-
     (base_docker_info.stdout | from_json).LoggingDriver != "journald" or
-    (egress_proxy is defined and (base_docker_info.stdout | from_json).HTTPSProxy != base_egress_proxy_url)
+    (egress_proxy is defined and (base_docker_info.stdout | from_json).HttpsProxy != base_egress_proxy_url)
 
 # Grafana Alloy, the same on every LXC and on the host (ADR-0048).
 - name: Apply the Alloy role

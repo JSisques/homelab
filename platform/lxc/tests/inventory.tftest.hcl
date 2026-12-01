@@ -400,6 +400,51 @@ run "firewall_address_not_an_ip" {
   expect_failures = [output.hosts]
 }
 
+# A misspelled key would otherwise leave the outbound open.
+run "firewall_unknown_key" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/firewall-unknown-key"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# A rule key the module does not read, such as proto, would otherwise become
+# a TCP rule.
+run "firewall_rule_unknown_key" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/firewall-rule-unknown-key"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+run "firewall_port_zero" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/firewall-port-zero"
+  }
+
+  expect_failures = [output.hosts]
+}
+
 run "secrets_not_a_list" {
   command = plan
 

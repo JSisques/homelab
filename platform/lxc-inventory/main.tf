@@ -85,12 +85,25 @@ locals {
     if anytrue([for value in [host.vmid, host.ip, host.cores, host.memory] : value == null])
   ]
 
-  # A firewall that is not the expected shape, or a rule whose address is not
-  # an IPv4 address or network, or whose port is not a whole number from 1 to
-  # 65535. A name is refused: the Proxmox firewall filters by address.
+  # A firewall that is not the expected shape, has a key the module does not
+  # read, or a rule whose address is not an IPv4 address or network, or whose
+  # port is not a whole number from 1 to 65535. An unknown key is refused so a
+  # typo such as "outbund" cannot leave the outbound open, nor "proto" turn
+  # into a TCP rule. A name is refused: the Proxmox firewall filters by
+  # address.
+  firewall_keys = {
+    for inventory in local.files : inventory => {
+      for name, host in yamldecode(file("${var.directory}/${inventory}")).all.hosts : name => try(concat(
+        tolist(setsubtract(keys(host.firewall), ["inbound", "outbound"])),
+        flatten([for rule in lookup(host.firewall, "inbound", []) : tolist(setsubtract(keys(rule), ["source", "port", "comment"]))]),
+        flatten([for rule in coalesce(lookup(host.firewall, "outbound", null), []) : tolist(setsubtract(keys(rule), ["dest", "port", "comment"]))]),
+      ), ["invalid"]) if lookup(host, "firewall", null) != null
+    }
+  }
+
   invalid_firewalls = [
     for host in local.hosts : "${host.name} (${host.file})"
-    if host.has_firewall && try(anytrue([
+    if host.has_firewall && (length(local.firewall_keys[host.file][host.name]) > 0 || try(anytrue([
       for rule in concat(
         [for rule in host.firewall.inbound : { address = rule.source, port = rule.port }],
         [for rule in try([for rule in host.firewall.outbound : rule], []) : { address = rule.dest, port = rule.port }],
@@ -98,7 +111,7 @@ locals {
       !can(cidrnetmask(strcontains(rule.address, "/") ? rule.address : "${rule.address}/32")) ||
       length(regexall("^[0-9.]+(/[0-9]+)?$", rule.address)) == 0 ||
       rule.port < 1 || rule.port > 65535 || floor(rule.port) != rule.port
-    ]), true)
+    ]), true))
   ]
 
   invalid_disk = [
@@ -141,7 +154,7 @@ output "hosts" {
 
   precondition {
     condition     = length(local.invalid_firewalls) == 0
-    error_message = "The firewall of an LXC must list inbound rules with source, port and comment, and outbound rules with dest, port and comment; every address an IPv4 address or network, every port a number from 1 to 65535 (ADR-0065): ${join("; ", local.invalid_firewalls)}."
+    error_message = "The firewall of an LXC must list inbound rules with source, port and comment, and outbound rules with dest, port and comment, and no other key; every address an IPv4 address or network, every port a number from 1 to 65535 (ADR-0065): ${join("; ", local.invalid_firewalls)}."
   }
 
   precondition {
