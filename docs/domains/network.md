@@ -238,6 +238,12 @@ Once, before the deploy of the release that adds it:
    curl -s "https://api.telegram.org/bot<token>/getUpdates" | jq '.result[].message.chat.id'   # such as 123456789
    ```
 
+3. Give the bot its picture, [`network/approval-bot/avatar.svg`](../../network/approval-bot/avatar.svg): render it as a PNG, then send `/setuserpic` to @BotFather, choose the bot and send the PNG as a photo:
+
+   ```bash
+   docker run --rm -v "$PWD/network/approval-bot:/in:ro" -v "$PWD:/out" alpine:3.22 sh -c 'apk add -q rsvg-convert && rsvg-convert -w 512 -h 512 /in/avatar.svg -o /out/approval-bot.png'
+   ```
+
 After changing the token, the bot needs a restart to read it:
 
 ```bash

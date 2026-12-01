@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Approval bot of the homelab egress proxy</title>
+  <!-- Telegram shows bot photos in a circle: everything stays inside r=220. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f2a44"/>
+      <stop offset="1" stop-color="#0f1626"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <!-- The proxy: a shield. -->
+  <path d="M256 92 L372 136 V244 C372 322 322 382 256 412 C190 382 140 322 140 244 V136 Z"
+        fill="url(#shield)" stroke="#93c5fd" stroke-width="8" stroke-linejoin="round"/>
+
+  <!-- The gate in the shield, open on its right side. -->
+  <path d="M206 196 H276 M206 196 V300 H276" fill="none" stroke="#dbeafe" stroke-width="14"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- A request leaving through the gate. -->
+  <path d="M236 248 H330 M304 222 L330 248 L304 274" fill="none" stroke="#ffffff" stroke-width="16"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- The owner's approval. -->
+  <circle cx="340" cy="352" r="54" fill="#22c55e" stroke="#0f1626" stroke-width="10"/>
+  <path d="M314 352 L333 371 L368 334" fill="none" stroke="#ffffff" stroke-width="14"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
