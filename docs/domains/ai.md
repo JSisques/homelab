@@ -390,6 +390,17 @@ Each one printed once: put it in the `.env` as soon as it is shown.
 | `SMITH_OPENCODE_API_KEY` | In the [OpenCode console](https://opencode.ai), the workspace with the Go subscription: create a **service account** key |
 | `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token` on the owner's PC: it opens the browser login and prints the token. Never `claude auth login` inside the LXC ([ADR-0035](../decisions/0035-hermes-credentials.md)). Generate a new one before a year has passed |
 
+smith's bot is `@JSisquesSmithBot`. Its profile photo is [`smith-avatar.svg`](../../ai/telegram/smith-avatar.svg), set once through the Bot API, which takes only a JPG. From the repository root, with Docker running and the token in the `.env`. In Git Bash, run `export MSYS_NO_PATHCONV=1` first, or it rewrites `/repo` into a Windows path:
+
+```bash
+docker run --rm -v "$PWD:/repo:ro" debian:trixie bash -c 'set -e
+  apt-get update -qq && apt-get install -y -qq librsvg2-bin imagemagick curl ca-certificates >/dev/null
+  rsvg-convert -w 640 -h 640 /repo/ai/telegram/smith-avatar.svg | convert - -quality 92 /tmp/smith-avatar.jpg
+  token=$(sed -n "s/^SMITH_TELEGRAM_BOT_TOKEN=//p" /repo/.env)
+  curl -sS -F "photo={\"type\":\"static\",\"photo\":\"attach://avatar\"}" -F avatar=@/tmp/smith-avatar.jpg "https://api.telegram.org/bot$token/setMyProfilePhoto"'
+# {"ok":true,"result":true}
+```
+
 #### Revoke a credential
 
 Each one alone. Then empty or replace its key in the `.env`, and let the next deploy rewrite `/opt/services/.secrets`.

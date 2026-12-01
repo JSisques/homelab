@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <!-- Profile photo of smith's Telegram bot (docs/domains/ai.md#other-credentials).
+       Telegram crops it to a circle, so everything stays inside the middle 70%. -->
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="48%" r="60%">
+      <stop offset="0" stop-color="#2b3445"/>
+      <stop offset="1" stop-color="#141821"/>
+    </radialGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c9d1dc"/>
+      <stop offset="1" stop-color="#7d8896"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="640" fill="url(#glow)"/>
+
+  <g transform="translate(-20 40)">
+    <!-- Sparks, flying from where the hammer strikes the anvil -->
+    <g stroke="#ff8a1f" stroke-width="6" stroke-linecap="round">
+      <path d="M402 286 l46 -22"/>
+      <path d="M398 278 l28 -44"/>
+      <path d="M406 294 l52 6"/>
+    </g>
+    <g fill="#ffb23f">
+      <circle cx="462" cy="256" r="7"/>
+      <circle cx="436" cy="222" r="5"/>
+      <circle cx="474" cy="302" r="5"/>
+      <circle cx="420" cy="252" r="4"/>
+    </g>
+
+    <!-- Hammer: its head rests on the anvil, its handle rises to the right -->
+    <g transform="rotate(35 350 244)">
+      <rect x="341" y="70" width="18" height="160" rx="8" fill="#a8743f"/>
+      <rect x="290" y="218" width="120" height="52" rx="10" fill="url(#steel)"/>
+      <rect x="290" y="218" width="120" height="12" rx="6" fill="#e6ebf1" opacity="0.6"/>
+    </g>
+
+    <!-- Anvil -->
+    <path fill="url(#steel)" d="M150 300 H452 Q478 300 478 324 V336 H404 Q380 336 374 360 L366 394 H414 V430 H226 V394 H274 L266 360 Q260 336 236 336 H204 Q160 336 150 300 Z"/>
+    <path fill="#e6ebf1" opacity="0.5" d="M160 300 H452 Q466 300 472 310 H170 Z"/>
+    <rect x="206" y="430" width="228" height="22" rx="6" fill="#5f6875"/>
+  </g>
+</svg>
