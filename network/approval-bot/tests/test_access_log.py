@@ -40,6 +40,12 @@ def test_the_domain_is_lowercased():
         line(url="-example.com:443"),
         line(url="localhost:443"),
         line(url="a" * 64 + ".com:443"),
+        line(url=("a" * 63 + ".") * 4 + "com:443"),
+        line(url="example.com.:443"),
+        line(url="example.com:443:443"),
+        line(url="example.com/x:443"),
+        # Lowercased, the Kelvin sign would become an ASCII k.
+        line(url="example.coK:443"),
         # Not a log line.
         "",
         "garbage",

@@ -78,6 +78,15 @@ def test_an_error_answer_raises_without_the_token(api):
     assert TOKEN not in str(raised.value)
 
 
+def test_a_malformed_token_raises_without_the_token(api):
+    token = "123:bad token\n"
+    telegram = Telegram(token, api.url)
+
+    with pytest.raises(TelegramError) as raised:
+        telegram.get_updates(offset=0, timeout=0)
+    assert "bad token" not in str(raised.value)
+
+
 def test_an_unreachable_api_raises_without_the_token():
     telegram = Telegram(TOKEN, "http://127.0.0.1:9")
 

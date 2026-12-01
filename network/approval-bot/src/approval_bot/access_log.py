@@ -35,8 +35,11 @@ def parse_denial(line: str, clients: frozenset[str]) -> str | None:
     if client not in clients or not code.startswith("TCP_DENIED/") or method != "CONNECT":
         return None
     host, _, port = target.rpartition(":")
+    # ASCII first: lowercasing some Unicode letters gives ASCII ones.
+    if port != "443" or not host.isascii():
+        return None
     host = host.lower()
-    if port != "443" or len(host) > _MAX_HOST or not _HOST.fullmatch(host):
+    if len(host) > _MAX_HOST or not _HOST.fullmatch(host):
         return None
     return host
 

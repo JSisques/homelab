@@ -1,5 +1,6 @@
 """The few Telegram Bot API methods the approval bot uses (https://core.telegram.org/bots/api)."""
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -33,7 +34,10 @@ class Telegram:
             except ValueError:
                 description = ""
             raise TelegramError(f"{method}: HTTP {error.code} {description}".rstrip()) from None
-        except (OSError, ValueError) as error:
+        except http.client.InvalidURL:
+            # Its text holds the whole path, and so the token.
+            raise TelegramError(f"{method}: the token is not valid in a URL") from None
+        except (OSError, ValueError, http.client.HTTPException) as error:
             # URLError and timeouts are OSErrors; their text names only the host.
             reason = getattr(error, "reason", error)
             raise TelegramError(f"{method}: {type(error).__name__}: {reason}") from None

@@ -268,6 +268,65 @@ def test_the_list_holds_only_approved_domains_from_the_start(env):
     assert env.squid.reconfigures == 1
 
 
+@pytest.mark.parametrize(
+    "update",
+    [
+        # A button under a message sent inline, outside any chat.
+        {
+            "update_id": 1,
+            "callback_query": {"id": "x", "inline_message_id": "z", "data": "approve:1"},
+        },
+        # The owner's chat ID as a string is not the owner's chat.
+        {
+            "update_id": 1,
+            "callback_query": {
+                "id": "x",
+                "message": {"chat": {"id": str(OWNER)}},
+                "data": "approve:1",
+            },
+        },
+        # A button outside any chat next to a message from the owner's.
+        {
+            "update_id": 1,
+            "message": {"chat": {"id": OWNER}, "text": "hi"},
+            "callback_query": {"id": "x", "inline_message_id": "z", "data": "approve:1"},
+        },
+    ],
+)
+def test_a_button_outside_the_owners_chat_changes_nothing(env, update):
+    bot = env.bot()
+    bot.on_denial("example.com")
+    bot.on_update(update)
+    assert env.listed() == []
+    assert env.squid.reconfigures == 0
+
+
+def test_squid_is_reloaded_after_a_restart_that_followed_a_failed_reconfigure(env):
+    bot = env.bot()
+    bot.on_denial("example.com")
+    bot.on_update(callback(OWNER, approve_button(env.telegram)))
+    env.clock.now += DAY
+    env.squid.fail = True
+    bot.tick()
+    assert env.listed() == []
+
+    # The list on disk already matches the state, but Squid may still hold
+    # the expired domain: the restarted bot reloads it once.
+    env.squid.fail = False
+    reloads = env.squid.reconfigures
+    env.bot().tick()
+    assert env.squid.reconfigures == reloads + 1
+
+
+def test_a_corrupt_state_empties_the_list(env, caplog):
+    env.allowlist.write_text("example.com\n")
+    env.state.write_text("{not json")
+    bot = env.bot()
+    bot.tick()
+    assert env.listed() == []
+    assert "state" in caplog.text
+
+
 def test_a_failed_reconfigure_is_retried(env):
     bot = env.bot()
     bot.on_denial("example.com")

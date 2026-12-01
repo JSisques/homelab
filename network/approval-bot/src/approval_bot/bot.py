@@ -71,10 +71,16 @@ class Bot:
         self._reconfigure = reconfigure
         self._clock = clock
         self._ttl = ttl_seconds
-        self._reconfigure_pending = False
+        # Squid is reloaded once on start: a reconfigure that failed before a
+        # restart would otherwise never run, since the list already matches.
+        self._reconfigure_pending = True
         try:
             state = json.loads(state_path.read_text())
         except FileNotFoundError:
+            state = {}
+        except ValueError as error:
+            # Starting empty empties the list: it fails closed.
+            log.error("unreadable state in %s, starting empty: %s", state_path, error)
             state = {}
         self._offset: int = state.get("offset", 0)
         self._next_id: int = state.get("next_id", 1)
@@ -148,7 +154,7 @@ class Bot:
         """Handles one Telegram update. Only a button pressed in the owner's chat acts."""
         self._offset = max(self._offset, update.get("update_id", -1) + 1)
         callback = update.get("callback_query")
-        message = (callback or {}).get("message") or update.get("message") or {}
+        message = (callback.get("message") if callback else update.get("message")) or {}
         chat = message.get("chat", {}).get("id")
         if chat != self._owner:
             log.warning("ignored update from chat=%s", chat)

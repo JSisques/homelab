@@ -29,7 +29,7 @@
 - The owner reads the domain itself: the access log carries no reason, so the message cannot give one until smith sends it.
 - A deleted or renamed module of the bot stays in `/opt/approval-bot/` until removed by hand; it is never imported.
 - A rotated token reaches the bot on its next restart: `systemctl restart approval-bot`.
-- Losing the state file removes every temporary approval, which fails closed.
+- Losing the state file, or a state file the bot cannot read, removes every temporary approval, which fails closed. Squid is also reloaded once on every start, so a reconfigure that failed before a restart is not lost.
 
 ## Alternatives rejected
 
