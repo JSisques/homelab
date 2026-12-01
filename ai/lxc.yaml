@@ -29,4 +29,4 @@ all:
       # The public age key every dump is encrypted for. Not a secret: the
       # identity that decrypts is ENGRAM_BACKUP_AGE_IDENTITY in the .env,
       # which no LXC receives (docs/domains/ai.md#backup).
-      engram_backup_recipient: age1REPLACE
+      engram_backup_recipient: age1n5ulm8a9rndutv05mln6ga9fskg6vvt0vfsdnnafhwlqr80amsksc8rcmw
