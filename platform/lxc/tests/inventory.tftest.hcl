@@ -165,6 +165,35 @@ run "egress_proxy_lxc" {
   }
 }
 
+# The engram LXC, at the address AdGuard Home resolves engram.homelab.jsisques.net
+# to (ADR-0060), and the size ADR-0063 gives it.
+run "engram_lxc" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "engram") && output.hosts["engram"].domain == "ai"
+    error_message = "ai/lxc.yaml must define the engram LXC."
+  }
+
+  assert {
+    condition     = output.hosts["engram"].vmid == 205 && output.hosts["engram"].ip == "192.168.0.205"
+    error_message = "The engram LXC must be VMID 205 at 192.168.0.205, the address of engram.homelab.jsisques.net in AdGuard Home (ADR-0060)."
+  }
+
+  assert {
+    condition     = output.hosts["engram"].cores == 2 && output.hosts["engram"].memory == 1024 && output.hosts["engram"].disk == 16
+    error_message = "The engram LXC must have 2 cores, 1024 MiB of memory and 16 GB of disk (ADR-0063)."
+  }
+}
+
 run "duplicate_ip" {
   command = plan
 

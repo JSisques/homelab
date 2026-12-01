@@ -1,0 +1,21 @@
+# The LXC containers of the ai domain built so far: engram, where Engram Cloud
+# runs with its Postgres and a Traefik of its own (ADR-0057). Its address is
+# the one AdGuard Home resolves engram.homelab.jsisques.net to (ADR-0060), and
+# its size is fixed by ADR-0063. See docs/domains/ai.md.
+all:
+  hosts:
+    engram:
+      vmid: 205
+      ip: 192.168.0.205
+      cores: 2
+      memory: 1024
+      disk: 16
+      # Read by Engram Cloud and Postgres (docs/domains/ai.md#secrets), and
+      # the Cloudflare token by Traefik, for the DNS-01 challenge (ADR-0056).
+      # Only this LXC holds them (ADR-0034).
+      secrets:
+        - ENGRAM_CLOUD_TOKEN
+        - ENGRAM_JWT_SECRET
+        - ENGRAM_CLOUD_TOKEN_PEPPER
+        - ENGRAM_POSTGRES_PASSWORD
+        - CLOUDFLARE_DNS_API_TOKEN

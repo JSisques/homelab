@@ -1,0 +1,38 @@
+# Static configuration of the Traefik of the engram LXC, which fronts only
+# Engram Cloud (ADR-0057). It terminates TLS on port 443 with a Let's Encrypt
+# certificate for engram.homelab.jsisques.net, from the DNS-01 challenge on
+# Cloudflare (ADR-0056). No dashboard, no API, no plain HTTP. See
+# docs/domains/ai.md#traefik.
+entryPoints:
+  websecure:
+    address: ":443"
+    http:
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: engram.homelab.jsisques.net
+  # Read only by the health check inside the container. Not published.
+  ping:
+    address: "127.0.0.1:8082"
+
+ping:
+  entryPoint: ping
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yaml
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      storage: /acme/acme.json
+      dnsChallenge:
+        provider: cloudflare
+        # Public resolvers check the TXT record: AdGuard Home answers for
+        # homelab.jsisques.net from its own records (ADR-0056).
+        resolvers:
+          - 1.1.1.1:53
+          - 9.9.9.9:53
+
+log:
+  level: INFO

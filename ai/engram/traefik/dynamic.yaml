@@ -1,0 +1,19 @@
+# Routes of the Traefik of the engram LXC: engram.homelab.jsisques.net to
+# Engram Cloud, over this Compose project's network. Any other name gets a
+# 404 (ADR-0057).
+http:
+  routers:
+    # No `tls` of its own: a router without it takes the TLS settings of its
+    # entry point, certificate resolver included. Even `tls: {}` would replace
+    # them, and Traefik would serve its self-signed certificate.
+    engram:
+      rule: Host(`engram.homelab.jsisques.net`)
+      entryPoints:
+        - websecure
+      service: engram
+
+  services:
+    engram:
+      loadBalancer:
+        servers:
+          - url: http://engram:8080
