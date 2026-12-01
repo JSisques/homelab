@@ -324,12 +324,12 @@ Declared only by `smith` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `
 | `SMITH_NOTIFY_APP_PRIVATE_KEY` | Private key of the `jsisques-smith-notify` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
 | `SMITH_TELEGRAM_BOT_TOKEN` | smith's notification bot, its own: never Alertmanager's nor the approval bot's | [Other credentials](#other-credentials) |
 | `SMITH_ENGRAM_TOKEN` | smith's Engram Cloud managed token, `egc_live_...` | Step 2 of [Managed users](#managed-users) |
-| `SMITH_OPENCODE_API_KEY` | An OpenCode Go service account key, never the owner's own key | [Other credentials](#other-credentials) |
+| `SMITH_OPENCODE_API_KEY` | An OpenCode Go service account key, never the owner's own key. **Not declared yet**: in `.env.example` only, until the OpenCode Go account exists | [Other credentials](#other-credentials) |
 | `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | The token of `claude setup-token`, valid for one year | [Other credentials](#other-credentials) |
 
-Set all six in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty.
+Set the five declared keys in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty.
 
-The `smith_lxc` run of the `OpenTofu` CI check fails if `smith` stops declaring exactly these six keys, or any other LXC declares a `SMITH_` key.
+The `smith_lxc` run of the `OpenTofu` CI check fails if `smith` stops declaring exactly the five declared keys, or any other LXC declares a `SMITH_` key. Adding `SMITH_OPENCODE_API_KEY` to `ai/lxc.yaml` changes that test in the same pull request.
 
 #### Create the GitHub Apps
 
@@ -538,6 +538,6 @@ Only the `smith` LXC receives the keys, after the deploy of the release that dec
 
 ```bash
 ssh root@192.168.0.200 'for ct in $(pct list | awk "NR > 1 {print \$1}"); do echo "$ct $(pct exec $ct -- sh -c "cut -d= -f1 /opt/services/.secrets 2>/dev/null | grep -c ^SMITH_")"; done'
-# 207 6, every other CT 0
+# 207 5, every other CT 0
 ssh root@192.168.0.200 'pct exec 207 -- stat -c "%a %U" /opt/services/.secrets'   # 600 root
 ```

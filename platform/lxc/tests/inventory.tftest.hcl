@@ -265,10 +265,9 @@ run "smith_lxc" {
       "SMITH_NOTIFY_APP_PRIVATE_KEY",
       "SMITH_TELEGRAM_BOT_TOKEN",
       "SMITH_ENGRAM_TOKEN",
-      "SMITH_OPENCODE_API_KEY",
       "SMITH_CLAUDE_CODE_OAUTH_TOKEN",
     ]
-    error_message = "The smith LXC must declare exactly its six credentials: both GitHub App private keys, the notification bot token, the Engram managed token, the OpenCode Go key and the Claude Code token (ADR-0035)."
+    error_message = "The smith LXC must declare exactly its five credentials: both GitHub App private keys, the notification bot token, the Engram managed token and the Claude Code token. SMITH_OPENCODE_API_KEY waits for the OpenCode Go account (ADR-0035, ADR-0066)."
   }
 
   assert {

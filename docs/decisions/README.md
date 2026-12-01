@@ -70,7 +70,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0063](0063-engram-lxc-compose-and-managed-users.md) | The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand | Accepted |
 | [0064](0064-engram-backup-with-age-to-its-own-bucket.md) | The Engram database is dumped daily, encrypted with age for a public recipient, to a bucket of its own made by hand | Accepted |
 | [0065](0065-smith-lxc-and-the-proxmox-firewall.md) | An LXC declares its Proxmox firewall in its inventory, and smith reaches only the egress proxy and Engram Cloud | Accepted |
-| [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are six SMITH_ keys, and only the owner updates `main` of the pilot repositories | Accepted |
+| [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Accepted |
 
 ## Statuses
 

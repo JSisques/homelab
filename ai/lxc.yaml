@@ -51,13 +51,14 @@ all:
       disk: 32
       # smith's credentials (docs/domains/ai.md#smith-credentials). Only this
       # LXC holds them (ADR-0034, ADR-0035): the daemon keeps the first three,
-      # and passes the last three to each run of the work container (ADR-0058).
+      # and passes the others to each run of the work container (ADR-0058).
+      # SMITH_OPENCODE_API_KEY joins them once the OpenCode Go account exists
+      # (ADR-0066).
       secrets:
         - SMITH_WORK_APP_PRIVATE_KEY
         - SMITH_NOTIFY_APP_PRIVATE_KEY
         - SMITH_TELEGRAM_BOT_TOKEN
         - SMITH_ENGRAM_TOKEN
-        - SMITH_OPENCODE_API_KEY
         - SMITH_CLAUDE_CODE_OAUTH_TOKEN
       # The Proxmox firewall (ADR-0032, ADR-0065): nothing reaches it, and it
       # reaches only the egress proxy and Engram Cloud, besides the

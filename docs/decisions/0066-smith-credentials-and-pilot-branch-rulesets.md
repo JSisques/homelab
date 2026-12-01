@@ -1,4 +1,4 @@
-# ADR-0066: smith's credentials are six SMITH_ keys, and only the owner updates `main` of the pilot repositories
+# ADR-0066: smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories
 
 - **Status:** Accepted
 - **Date:** 2026-12-01
@@ -6,7 +6,7 @@
 
 ## Decision
 
-**Keys.** smith's credentials are six `.env` keys, declared only by the `smith` inventory host ([ADR-0034](0034-per-lxc-secrets.md)):
+**Keys.** smith's credentials are six `.env` keys. Each is declared only by the `smith` inventory host ([ADR-0034](0034-per-lxc-secrets.md)), and only once it exists:
 
 | Key | Credential | Held by ([ADR-0058](0058-smith-agent-daemon-and-work-container.md)) |
 |-----|------------|------------------|
@@ -14,10 +14,10 @@
 | `SMITH_NOTIFY_APP_PRIVATE_KEY` | Private key of the `jsisques-smith-notify` GitHub App | Daemon |
 | `SMITH_TELEGRAM_BOT_TOKEN` | smith's notification bot | Daemon |
 | `SMITH_ENGRAM_TOKEN` | smith's Engram Cloud managed token | Work container |
-| `SMITH_OPENCODE_API_KEY` | OpenCode Go service account key | Work container |
+| `SMITH_OPENCODE_API_KEY` | OpenCode Go service account key. Not declared yet: the owner has no OpenCode Go account, and a declared key left empty stops the deploy | Work container |
 | `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | Token of `claude setup-token` | Work container |
 
-- **The `SMITH_` prefix** marks them. The `smith_lxc` run of the `OpenTofu` check fails if `smith` stops declaring exactly these six, or another LXC declares a `SMITH_` key.
+- **The `SMITH_` prefix** marks them. The `smith_lxc` run of the `OpenTofu` check fails if `smith` stops declaring exactly the declared keys, or another LXC declares a `SMITH_` key.
 - **A private key is stored base64-encoded on one line:** `base64 -w0 <file>.pem`. smith's daemon decodes it.
 
 **Pilot repositories.** `main` of `skills`, `portfolio` and `agent-radar` gets one more ruleset, the same in the three:
