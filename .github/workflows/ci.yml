@@ -961,9 +961,22 @@ jobs:
           age-keygen -o "$backup/identity" 2>/dev/null
           age-keygen -o "$backup/other-identity" 2>/dev/null
           s3 s3 mb "s3://$ENGRAM_BACKUP_BUCKET" >/dev/null
-          COMPOSE_DIR=$dir TEXTFILE_DIR=$backup ENGRAM_BACKUP_RECIPIENT=$(age-keygen -y "$backup/identity") \
-            bash platform/roles/engram_backup/files/engram-backup.sh ||
-            fail platform/roles/engram_backup/files/engram-backup.sh "the backup failed"
+          recipient=$(age-keygen -y "$backup/identity")
+          run_backup() { COMPOSE_DIR=$dir TEXTFILE_DIR=$backup ENGRAM_BACKUP_RECIPIENT=$recipient bash platform/roles/engram_backup/files/engram-backup.sh; }
+          objects() { s3 s3 ls --recursive "s3://$ENGRAM_BACKUP_BUCKET" | wc -l; }
+
+          # A pg_dump that fails halfway, through a docker that prints part of
+          # a dump and exits 1, fails the run and leaves no object and no metric.
+          mkdir "$backup/bin"
+          printf '#!/bin/sh\nprintf partial\nexit 1\n' > "$backup/bin/docker"
+          chmod +x "$backup/bin/docker"
+          ! PATH=$backup/bin:$PATH run_backup 2>/dev/null ||
+            fail platform/roles/engram_backup/files/engram-backup.sh "a failed pg_dump did not fail the backup"
+          if [ -e "$backup/engram-backup.prom" ] || [ "$(objects)" != 0 ]; then
+            fail platform/roles/engram_backup/files/engram-backup.sh "a failed pg_dump left an object or a metric"
+          fi
+
+          run_backup || fail platform/roles/engram_backup/files/engram-backup.sh "the backup failed"
           data > "$backup/before.sql"
 
           keys=$(s3 s3api list-objects-v2 --bucket "$ENGRAM_BACKUP_BUCKET" --query 'Contents[].Key' --output text)
@@ -979,6 +992,14 @@ jobs:
           metric=$(sed -n 's/^engram_backup_last_success_timestamp_seconds //p' "$backup/engram-backup.prom")
           if ! [[ $metric =~ ^[0-9]+$ ]] || (( $(date +%s) - metric >= 300 )); then
             fail platform/roles/engram_backup/files/engram-backup.sh "engram-backup.prom has no recent last success: '$metric'"
+          fi
+          # An upload that fails, to an S3 that does not answer, fails the run
+          # and keeps the last success of the backup before it.
+          metric_file=$(sha256sum < "$backup/engram-backup.prom")
+          ! AWS_ENDPOINT_URL=http://127.0.0.1:1 run_backup 2>/dev/null ||
+            fail platform/roles/engram_backup/files/engram-backup.sh "a failed upload did not fail the backup"
+          if [ "$(sha256sum < "$backup/engram-backup.prom")" != "$metric_file" ] || [ "$(objects)" != 1 ]; then
+            fail platform/roles/engram_backup/files/engram-backup.sh "a failed upload changed the metric or the bucket"
           fi
 
           # The restore of docs/domains/ai.md#restore, into an empty database.
