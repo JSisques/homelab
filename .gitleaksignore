@@ -1,0 +1,4 @@
+# Fingerprints of gitleaks findings that are not secrets, one per line:
+# <commit>:<file>:<rule>:<line>.
+# The Client ID of the jsisques-smith GitHub App, public by design (#150).
+8f689024c2d32c509768fc0a83b1f8621a73bd83:docs/domains/ai.md:generic-api-key:350

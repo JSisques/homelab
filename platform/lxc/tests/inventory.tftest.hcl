@@ -256,6 +256,24 @@ run "smith_lxc" {
     )
     error_message = "The smith LXC must accept nothing inbound and reach only the egress proxy and Engram Cloud (ADR-0032, ADR-0065)."
   }
+
+  # smith's credentials, and only smith's LXC receives them (ADR-0034, ADR-0035,
+  # ADR-0058).
+  assert {
+    condition = output.secrets["smith"] == [
+      "SMITH_WORK_APP_PRIVATE_KEY",
+      "SMITH_NOTIFY_APP_PRIVATE_KEY",
+      "SMITH_TELEGRAM_BOT_TOKEN",
+      "SMITH_ENGRAM_TOKEN",
+      "SMITH_CLAUDE_CODE_OAUTH_TOKEN",
+    ]
+    error_message = "The smith LXC must declare exactly its five credentials: both GitHub App private keys, the notification bot token, the Engram managed token and the Claude Code token. SMITH_OPENCODE_API_KEY waits for the OpenCode Go account (ADR-0035, ADR-0066)."
+  }
+
+  assert {
+    condition     = alltrue([for name, keys in output.secrets : name == "smith" || alltrue([for key in keys : !startswith(key, "SMITH_")])])
+    error_message = "Only the smith LXC may declare a SMITH_ key (ADR-0034)."
+  }
 }
 
 run "duplicate_ip" {

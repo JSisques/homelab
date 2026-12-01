@@ -63,6 +63,7 @@ locals {
   secrets = flatten([
     for inventory in local.files : [
       for name, host in yamldecode(file("${var.directory}/${inventory}")).all.hosts : {
+        name  = name
         label = "${name} (${inventory})"
         keys  = try([for key in tolist(lookup(host, "secrets", [])) : tostring(key)], null)
       }
@@ -136,6 +137,16 @@ locals {
     for host in local.hosts : "${host.name} (${host.file}): VMID ${host.vmid}, address ${host.ip}"
     if host.vmid != null && host.octet != null && host.vmid != host.octet
   ]
+}
+
+# Read only by the tests, which check which LXC receives which key (ADR-0034).
+# The secrets themselves are written by platform/services.yaml, not OpenTofu.
+output "secrets" {
+  description = "The .env keys every LXC declares as secrets, by name; empty when it declares none."
+  value = {
+    for name, lists in { for lxc in local.secrets : lxc.name => coalesce(lxc.keys, [])... } :
+    name => flatten(lists)
+  }
 }
 
 output "hosts" {

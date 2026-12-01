@@ -80,7 +80,7 @@ Done once, after the first deploy, from any machine on the LAN. Every token belo
      api -d "{\"project\":\"$project\"}" "https://engram.homelab.jsisques.net/admin/users/$smith/grants"
    done
    api -d '{"name":"smith"}' "https://engram.homelab.jsisques.net/admin/users/$smith/tokens" | jq -r .raw_token
-   # egc_live_...: smith's token, for the smith LXC (#149)
+   # egc_live_...: smith's token, SMITH_ENGRAM_TOKEN in the .env (smith credentials)
    ```
 
 A pilot repository added later is one more grant, made with the same `api` call. Revoking one:
@@ -285,7 +285,7 @@ ssh root@192.168.0.200 'cat /etc/pve/firewall/205.fw'   # enable: 1, policy_in: 
 
 ## smith LXC
 
-Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)). So far it holds only Docker and its network; the daemon and the work container come with [#152](https://github.com/JSisques/homelab/issues/152) and [#153](https://github.com/JSisques/homelab/issues/153).
+Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)). So far it holds only Docker, its network and [its credentials](#smith-credentials); the daemon and the work container come with [#152](https://github.com/JSisques/homelab/issues/152) and [#153](https://github.com/JSisques/homelab/issues/153).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
@@ -297,7 +297,7 @@ Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../decisions/0058
 | `/etc/hosts` | `egress-proxy.homelab.jsisques.net` and `engram.homelab.jsisques.net`, in a block marked `homelab: names reached with no DNS` | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
 
-The `smith_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy and Engram Cloud.
+The `smith_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy and Engram Cloud. It also checks [its credentials](#smith-credentials).
 
 ### Egress
 
@@ -313,6 +313,115 @@ Everything smith fetches goes through the [egress proxy](network.md#egress-proxy
 `NO_PROXY` holds `localhost`, `127.0.0.1`, and Engram Cloud's name and address: smith reaches Engram Cloud directly ([ADR-0032](../decisions/0032-hermes-network-egress.md)). A container that needs it gets its name with `--add-host engram.homelab.jsisques.net:192.168.0.205`.
 
 The `Squid config` CI check applies the same tasks to a Debian 13 container at smith's address, takes its DNS away, and fails unless apt still fetches Docker, Alloy and Debian's own packages through the proxy, a second run changes nothing, and containers get the proxy by address ([repository.md](../repository.md)).
+
+### smith credentials
+
+Declared only by `smith` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0035](../decisions/0035-hermes-credentials.md), [ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md)). The daemon keeps the first three and passes the other three to each run of the work container ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)).
+
+| Key | Credential | Generated with |
+|-----|------------|----------------|
+| `SMITH_WORK_APP_PRIVATE_KEY` | Private key of the `jsisques-smith` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
+| `SMITH_NOTIFY_APP_PRIVATE_KEY` | Private key of the `jsisques-smith-notify` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
+| `SMITH_TELEGRAM_BOT_TOKEN` | smith's notification bot, its own: never Alertmanager's nor the approval bot's | [Other credentials](#other-credentials) |
+| `SMITH_ENGRAM_TOKEN` | smith's Engram Cloud managed token, `egc_live_...` | Step 2 of [Managed users](#managed-users) |
+| `SMITH_OPENCODE_API_KEY` | An OpenCode Go service account key, never the owner's own key. **Not declared yet**: in `.env.example` only, until the OpenCode Go account exists | [Other credentials](#other-credentials) |
+| `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | The token of `claude setup-token`, valid for one year | [Other credentials](#other-credentials) |
+
+Set the five declared keys in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty.
+
+The `smith_lxc` run of the `OpenTofu` CI check fails if `smith` stops declaring exactly the five declared keys, or any other LXC declares a `SMITH_` key. Adding `SMITH_OPENCODE_API_KEY` to `ai/lxc.yaml` changes that test in the same pull request.
+
+#### Create the GitHub Apps
+
+Done once, by the owner, in the browser: GitHub has no API that creates an App. App names are global on GitHub, so both carry the owner's prefix: `jsisques-smith`, the work app, and `jsisques-smith-notify` ([ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md)).
+
+1. Open <https://github.com/settings/apps/new> and create each App:
+
+   | Field | `jsisques-smith` (work app) | `jsisques-smith-notify` |
+   |-------|-----------------------------|-------------------------|
+   | Homepage URL | `https://github.com/JSisques/homelab` | `https://github.com/JSisques/homelab` |
+   | Webhook | **Active** unchecked: smith polls | **Active** unchecked |
+   | Repository permissions | Contents, Pull requests and Issues: **Read and write**. Nothing else; no Administration, no Workflows | Issues: **Read and write**. Nothing else |
+   | Account permissions | None | None |
+   | Where can this GitHub App be installed? | Only on this account | Only on this account |
+
+   Without the Workflows permission, the work app cannot push a change to `.github/workflows/`.
+
+2. On each App's page, note its **Client ID**. It is not a secret: `Iv23libDuy8tPAEXmGXi` for `jsisques-smith` (App ID `6008131`) and `Iv23liu68FRq0QnKwbmj` for `jsisques-smith-notify` (App ID `6008142`), created on 2026-12-01; smith's daemon reads it from its configuration ([#152](https://github.com/JSisques/homelab/issues/152)). <!-- gitleaks:allow: Client IDs are public -->
+3. On each App's page, **Generate a private key**. The browser downloads a `.pem` file. Encode it on one line, put it in the `.env`, and delete the file: a lost key is replaced by generating a new one.
+
+   ```bash
+   base64 -w0 jsisques-smith.<date>.private-key.pem          # SMITH_WORK_APP_PRIVATE_KEY in the .env
+   base64 -w0 jsisques-smith-notify.<date>.private-key.pem   # SMITH_NOTIFY_APP_PRIVATE_KEY in the .env
+   rm jsisques-smith.<date>.private-key.pem jsisques-smith-notify.<date>.private-key.pem
+   ```
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\jsisques-smith.<date>.private-key.pem"))          # SMITH_WORK_APP_PRIVATE_KEY in the .env
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\jsisques-smith-notify.<date>.private-key.pem"))   # SMITH_NOTIFY_APP_PRIVATE_KEY in the .env
+   Remove-Item jsisques-smith.<date>.private-key.pem, jsisques-smith-notify.<date>.private-key.pem
+   ```
+
+4. **Install App**, on the `JSisques` account, **Only select repositories**:
+   - `jsisques-smith`: `skills`, `portfolio` and `agent-radar`. Never `homelab` ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)).
+   - `jsisques-smith-notify`: `homelab` only.
+
+#### Protect main of the pilot repositories
+
+Done once, by the owner, signed in to `gh`, from the repository root. The same ruleset, [`main-ruleset.json`](../../ai/pilot-repositories/main-ruleset.json), in each pilot repository: only the `Repository admin` role updates `main`, and only by merging a pull request; a pull request needs one approving review ([ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md)). Neither App is in its bypass list. The rulesets and branch protection the repositories already have are left as they are.
+
+```bash
+for repo in skills portfolio agent-radar; do
+  gh api -X POST "repos/JSisques/$repo/rulesets" --input ai/pilot-repositories/main-ruleset.json --jq '"\(.name): \(.enforcement)"'
+done
+# smith: only the owner updates main: active (three times)
+```
+
+From then on, every merge to `main` of a pilot repository asks the owner to bypass the rules, smith's pull requests included.
+
+#### Other credentials
+
+Each one printed once: put it in the `.env` as soon as it is shown.
+
+| Key | How |
+|-----|-----|
+| `SMITH_TELEGRAM_BOT_TOKEN` | In Telegram, `/newbot` to [@BotFather](https://t.me/BotFather), named `smith`. It prints the token |
+| `SMITH_ENGRAM_TOKEN` | Step 2 of [Managed users](#managed-users) |
+| `SMITH_OPENCODE_API_KEY` | In the [OpenCode console](https://opencode.ai), the workspace with the Go subscription: create a **service account** key |
+| `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token` on the owner's PC: it opens the browser login and prints the token. Never `claude auth login` inside the LXC ([ADR-0035](../decisions/0035-hermes-credentials.md)). Generate a new one before a year has passed |
+
+smith's bot is `@JSisquesSmithBot`. Its profile photo is [`smith-avatar.svg`](../../ai/telegram/smith-avatar.svg), set once through the Bot API, which takes only a JPG. From the repository root, with Docker running and the token in the `.env`. In Git Bash, run `export MSYS_NO_PATHCONV=1` first, or it rewrites `/repo` into a Windows path:
+
+```bash
+docker run --rm -v "$PWD:/repo:ro" debian:trixie bash -c 'set -e
+  apt-get update -qq && apt-get install -y -qq librsvg2-bin imagemagick curl ca-certificates >/dev/null
+  rsvg-convert -w 640 -h 640 /repo/ai/telegram/smith-avatar.svg | convert - -quality 92 /tmp/smith-avatar.jpg
+  token=$(sed -n "s/^SMITH_TELEGRAM_BOT_TOKEN=//p" /repo/.env)
+  curl -sS -F "photo={\"type\":\"static\",\"photo\":\"attach://avatar\"}" -F avatar=@/tmp/smith-avatar.jpg "https://api.telegram.org/bot$token/setMyProfilePhoto"'
+# {"ok":true,"result":true}
+```
+
+#### Revoke a credential
+
+Each one alone. Then empty or replace its key in the `.env`, and let the next deploy rewrite `/opt/services/.secrets`.
+
+| Key | Revoke |
+|-----|--------|
+| `SMITH_WORK_APP_PRIVATE_KEY`, `SMITH_NOTIFY_APP_PRIVATE_KEY` | The App's page, **Private keys**: delete the key. Generating a new one does not revoke the old one. To cut the App off entirely: <https://github.com/settings/installations>, **Uninstall** |
+| `SMITH_TELEGRAM_BOT_TOKEN` | `/revoke` to [@BotFather](https://t.me/BotFather), then pick smith's bot. It prints the new token |
+| `SMITH_ENGRAM_TOKEN` | With the admin token of [Managed users](#managed-users): find its ID, then revoke it. Issuing a new one is the last call of step 2 |
+| `SMITH_OPENCODE_API_KEY` | Delete the service account key in the OpenCode console. The owner's own key is untouched |
+| `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | Claude Code documents no way to revoke one `setup-token` token (checked on 2026-12-01). Remove it from the `.env` and deploy, so smith stops using it; it expires a year after it was generated |
+
+Revoking smith's Engram token:
+
+```bash
+admin='egc_live_...'   # the admin token of Managed users
+api() { curl -fsS -H "Authorization: Bearer $admin" -H 'Content-Type: application/json' "$@"; }
+smith=$(api https://engram.homelab.jsisques.net/admin/users | jq -r '.[] | select(.username == "smith") | .principal_id')
+api "https://engram.homelab.jsisques.net/admin/users/$smith/tokens"   # the token metadata, with each ID
+api -X POST "https://engram.homelab.jsisques.net/admin/tokens/<token id>/revoke"
+```
 
 ### Check the smith acceptance criteria
 
@@ -359,3 +468,87 @@ curl -sG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'que
 ```
 
 The owner's PC pushes a memory and pulls it back: save one with `mem_save` in the `homelab` project, run the push of [Sync from the owner's PC](#sync-from-the-owners-pc), and check it arrives on a second PC with the pull.
+
+### Check the credentials acceptance criteria
+
+After [Create the GitHub Apps](#create-the-github-apps) and [Protect main of the pilot repositories](#protect-main-of-the-pilot-repositories), from the owner's PC in Git Bash, signed in to `gh` as the owner, with `openssl` and `jq`, and the two App keys of the `.env` in the environment. `app_token` turns an App's Client ID and key into a one-hour installation token for one repository:
+
+```bash
+work_app='Iv23libDuy8tPAEXmGXi'     # the Client ID of jsisques-smith
+notify_app='Iv23liu68FRq0QnKwbmj'   # the Client ID of jsisques-smith-notify
+app_token() {   # <client id> <base64 key> <owner/repo>; fails, printing nothing, without a token
+  local key now jwt installation token
+  b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+  [ -n "$1" ] && [ -n "$2" ] || { echo "app_token: no Client ID or key" >&2; return 1; }
+  key=$(mktemp) && printf '%s' "$2" | base64 -d > "$key"
+  now=$(date +%s)
+  jwt="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$1" | b64url)"
+  jwt="$jwt.$(printf '%s' "$jwt" | openssl dgst -sha256 -sign "$key" | b64url)"
+  rm -f "$key"
+  installation=$(curl -fsS -H "Authorization: Bearer $jwt" "https://api.github.com/repos/$3/installation") || return 1
+  installation=$(printf '%s' "$installation" | jq -r '.id // empty')
+  [ -n "$installation" ] || return 1
+  token=$(curl -fsS -X POST -H "Authorization: Bearer $jwt" "https://api.github.com/app/installations/$installation/access_tokens") || return 1
+  token=$(printf '%s' "$token" | jq -r '.token // empty')
+  [ -n "$token" ] && printf '%s\n' "$token"
+}
+```
+
+An empty `GH_TOKEN` would make `gh` fall back to the owner's own login, which bypasses the ruleset. So every check below stops when `app_token` fails.
+
+The work App is installed on the three pilot repositories and nothing else, `homelab` included:
+
+```bash
+token=$(app_token "$work_app" "$SMITH_WORK_APP_PRIVATE_KEY" JSisques/skills) && GH_TOKEN=$token gh api /installation/repositories --jq '.repositories[].full_name'
+# JSisques/agent-radar
+# JSisques/portfolio
+# JSisques/skills
+app_token "$work_app" "$SMITH_WORK_APP_PRIVATE_KEY" JSisques/homelab || echo "not installed on homelab"
+# curl: (22) ... 404, not installed on homelab
+```
+
+In each pilot repository, the work App pushes a branch and opens a pull request, but cannot push to `main`, nor merge the pull request, before or after the owner approves it. The `main` attempts must each print a `Repository rule violations` or `405` error:
+
+```bash
+for repo in skills portfolio agent-radar; do
+  echo "== $repo"
+  # Without the ruleset the writes below would succeed, on main of a public repository
+  gh api "repos/JSisques/$repo/rulesets" --jq '.[] | select(.name == "smith: only the owner updates main" and .enforcement == "active") | .id' | grep -q . \
+    || { echo "no active ruleset in $repo: stop"; break; }
+  token=$(app_token "$work_app" "$SMITH_WORK_APP_PRIVATE_KEY" "JSisques/$repo") || { echo "no token for $repo: stop"; break; }
+  as_app() { GH_TOKEN=$token gh "$@"; }
+  main=$(as_app api "repos/JSisques/$repo/git/ref/heads/main" --jq .object.sha)
+  as_app api "repos/JSisques/$repo/git/refs" -f ref=refs/heads/smith-check -f sha="$main" --silent && echo "branch pushed"
+  commit=$(as_app api -X PUT "repos/JSisques/$repo/contents/smith-check.md" -f message='test: smith credentials check' \
+    -f content="$(printf 'smith credentials check\n' | base64)" -f branch=smith-check --jq .commit.sha)
+  as_app api -X PATCH "repos/JSisques/$repo/git/refs/heads/main" -f sha="$commit" --silent 2>&1 | head -n 1   # refused
+  pr=$(as_app pr create --repo "JSisques/$repo" --head smith-check --base main --title 'test: smith credentials check' --body 'Closed by the check.' | grep -o '[0-9]*$')
+  as_app pr merge "$pr" --repo "JSisques/$repo" --squash 2>&1 | head -n 1   # refused: no review
+  gh pr review "$pr" --repo "JSisques/$repo" --approve                       # the owner approves
+  as_app pr merge "$pr" --repo "JSisques/$repo" --squash 2>&1 | head -n 1   # refused: only the owner updates main
+  gh pr close "$pr" --repo "JSisques/$repo" --delete-branch
+done
+```
+
+The notify App opens an issue in `homelab`, and cannot push:
+
+```bash
+if token=$(app_token "$notify_app" "$SMITH_NOTIFY_APP_PRIVATE_KEY" JSisques/homelab); then
+  issue=$(GH_TOKEN=$token gh issue create --repo JSisques/homelab --title 'test: smith-notify check' --body 'Closed by the check.')
+  echo "$issue"   # https://github.com/JSisques/homelab/issues/<n>
+  main=$(gh api repos/JSisques/homelab/git/ref/heads/main --jq .object.sha)
+  GH_TOKEN=$token gh api repos/JSisques/homelab/git/refs -f ref=refs/heads/smith-notify-check -f sha="$main" --silent 2>&1 | head -n 1
+  # gh: Resource not accessible by integration (HTTP 403)
+  gh issue close "$issue" --reason 'not planned'
+else
+  echo "no token for smith-notify"
+fi
+```
+
+Only the `smith` LXC receives the keys, after the deploy of the release that declares them:
+
+```bash
+ssh root@192.168.0.200 'for ct in $(pct list | awk "NR > 1 {print \$1}"); do echo "$ct $(pct exec $ct -- sh -c "cut -d= -f1 /opt/services/.secrets 2>/dev/null | grep -c ^SMITH_")"; done'
+# 207 5, every other CT 0
+ssh root@192.168.0.200 'pct exec 207 -- stat -c "%a %U" /opt/services/.secrets'   # 600 root
+```
