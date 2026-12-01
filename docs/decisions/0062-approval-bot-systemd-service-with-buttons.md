@@ -1,6 +1,6 @@
 # ADR-0062: The approval bot is a stdlib Python service in the egress-proxy LXC, answered with Telegram buttons
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 
 ## Decision
