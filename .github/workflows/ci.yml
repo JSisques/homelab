@@ -981,6 +981,56 @@ jobs:
           expect owner "$owner_token" homelab 200 ai/engram/compose.yaml
           expect owner "$owner_token" other 403 ai/engram/compose.yaml
           exit "$status"
+      # The smith work container, run as the daemon runs it, saves a memory
+      # through Engram's MCP server, as OpenCode does, and exits right after.
+      # Its entrypoint waits for autosync to push the memory through
+      # POST /sync/mutations/push, which materializes it attributed to smith,
+      # in the granted project. In a project not granted to smith, the server
+      # refuses it, and the entrypoint says the memory is lost (ADR-0031,
+      # ADR-0067).
+      - name: Check a memory saved in the smith work container
+        run: |
+          dir=$RUNNER_TEMP/engram
+          fail() { echo "::error file=$1::$2"; exit 1; }
+          sql() { docker compose --project-directory "$dir" -p engram exec -T postgres psql --username engram --dbname engram -tAc "$1"; }
+          docker build -q -t smith-work-container ai/smith/work-container >/dev/null
+          traefik=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' engram-traefik-1)
+          init=$(jq -nc '{jsonrpc: "2.0", id: 1, method: "initialize",
+            params: {protocolVersion: "2025-06-18", capabilities: {}, clientInfo: {name: "ci", version: "1"}}}')
+          initialized=$(jq -nc '{jsonrpc: "2.0", method: "notifications/initialized"}')
+          # Runs the container for a project: engram mcp saves a memory with
+          # the topic_key given, and its stdin closes two seconds later, as
+          # when OpenCode ends. Its output and the entrypoint's go to
+          # $RUNNER_TEMP/smith-work.
+          save() {
+            local call
+            call=$(jq -nc --arg topic "$2" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "mem_save",
+              arguments: {title: "Work container check", content: "Saved in the smith work container", type: "discovery", topic_key: $topic}}}')
+            { printf '%s\n' "$init" "$initialized" "$call"; sleep 2; } |
+              docker run --rm -i --network engram_default --add-host "$NAME:$traefik" \
+                -v "$dir/traefik/ci.crt:/ci.crt:ro" -e SSL_CERT_FILE=/ci.crt \
+                -e ENGRAM_CLOUD_TOKEN="$(cat "$RUNNER_TEMP/smith-token")" -e ENGRAM_PROJECT="$1" \
+                smith-work-container engram mcp > "$RUNNER_TEMP/smith-work" 2>&1
+          }
+          mutations() { sql "SELECT project FROM cloud_mutations WHERE entity = 'observation' AND payload->>'topic_key' = '$1'"; }
+
+          topic=smith/ci/$(openssl rand -hex 4)
+          save skills "$topic" || fail ai/smith/work-container/entrypoint.sh "the container failed: $(tail -n 3 "$RUNNER_TEMP/smith-work")"
+          grep -q '"Memory saved' "$RUNNER_TEMP/smith-work" || fail ai/smith/work-container/opencode.json "engram mcp did not save the memory"
+          [ "$(mutations "$topic")" = skills ] ||
+            fail ai/smith/work-container/entrypoint.sh "the memory saved in skills was not in cloud_mutations when the container exited"
+          authors=$(sql "SELECT DISTINCT created_by FROM cloud_chunks WHERE project_name = 'skills' AND payload::text LIKE '%$topic%'")
+          [ "$authors" = smith ] || fail docs/domains/ai.md "the memory in skills is attributed to '$authors', not smith"
+
+          topic=smith/ci/$(openssl rand -hex 4)
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          save homelab "$topic" || fail ai/smith/work-container/entrypoint.sh "the container failed: $(tail -n 3 "$RUNNER_TEMP/smith-work")"
+          docker logs --since "$since" engram-engram-1 2>&1 |
+            grep -q 'project authorization denied: project="homelab" .*actor_source="managed_token" reason=project_forbidden' ||
+            fail docs/domains/ai.md "Engram Cloud did not refuse smith's push to homelab, a project not granted to it"
+          [ -z "$(mutations "$topic")" ] || fail docs/domains/ai.md "smith's memory reached homelab, a project not granted to it"
+          grep -qF 'did not push the memories of homelab (degraded policy_forbidden)' "$RUNNER_TEMP/smith-work" ||
+            fail ai/smith/work-container/entrypoint.sh "the entrypoint did not say the memories of homelab were refused"
       # The access key of the backup reaches its bucket and nothing else:
       # every statement allows, so whatever no statement names is denied, and
       # each one names only the bucket of the engram_backup role or its
@@ -1110,6 +1160,83 @@ jobs:
           grep -qF "$memory" "$backup/after.json" || fail docs/domains/ai.md "smith does not pull its memory from the restored database"
           cmp -s "$backup/before.json" "$backup/after.json" ||
             fail docs/domains/ai.md "smith pulls other chunks, authors or content from the restored database"
+
+  smith-work-container:
+    name: smith work container
+    runs-on: ubuntu-latest
+    env:
+      CONTEXT: ai/smith/work-container
+      IMAGE: smith-work-container
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Lint the Dockerfile
+        run: docker run --rm -i hadolint/hadolint:v2.15.1 hadolint - < "$CONTEXT/Dockerfile"
+      - name: Build the image
+        run: docker build -t "$IMAGE" "$CONTEXT"
+      # Each tool answers with the version the Dockerfile pins, so what
+      # Renovate updates is what runs (ADR-0067). OpenCode starts Engram's MCP
+      # server from its configuration.
+      - name: Check the pinned versions and the Engram MCP server
+        run: |
+          status=0
+          pin() { sed -n "s/^ARG $1=//p" "$CONTEXT/Dockerfile"; }
+          expect() {
+            if [ "$2" != "$3" ]; then
+              echo "::error file=$CONTEXT/Dockerfile::$1 is '$2' in the image, not '$3'"
+              status=1
+            fi
+          }
+          run() { docker run --rm "$IMAGE" "$@"; }
+          node=$(sed -n 's|^FROM node:\([0-9.]*\)-.*|\1|p' "$CONTEXT/Dockerfile")
+          engram=$(sed -n 's|^FROM ghcr.io/gentleman-programming/engram:v\([0-9.]*\)@.*|\1|p' "$CONTEXT/Dockerfile")
+          expect node "$(run node --version)" "v$node"
+          expect pnpm "$(run pnpm --version)" "$(pin PNPM_VERSION)"
+          expect opencode "$(run opencode --version)" "$(pin OPENCODE_VERSION)"
+          expect claude "$(run claude --version)" "$(pin CLAUDE_CODE_VERSION) (Claude Code)"
+          expect engram "$(run engram version)" "engram $engram"
+          if ! run opencode mcp list 2>&1 | grep -q 'engram.*connected'; then
+            echo "::error file=$CONTEXT/opencode.json::OpenCode does not connect to Engram's MCP server"
+            status=1
+          fi
+          exit "$status"
+      # No GitHub credential, nor any other, is in the image: not in its
+      # environment, not in its history, not in any layer, even one a later
+      # layer deletes (ADR-0058). Credentials only arrive with docker run -e.
+      - name: Check the image holds no GitHub credential
+        run: |
+          status=0
+          names='GH_|GITHUB|TOKEN|_KEY|SECRET|PASSWORD|CREDENTIAL'
+          tokens='gh[opsur]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}'
+          files='\.git-credentials|\.config/gh/hosts\.yml'
+          env=$(docker run --rm --entrypoint env "$IMAGE" | cut -d= -f1 | grep -E "$names" || true)
+          if [ -n "$env" ]; then
+            echo "::error file=$CONTEXT/Dockerfile::the environment of the image holds $(echo "$env" | xargs)"
+            status=1
+          fi
+          # grep -c reads its whole input, unlike grep -q, so the command
+          # before it never dies of a closed pipe, with or without pipefail.
+          if docker history --no-trunc --format '{{.CreatedBy}}' "$IMAGE" | grep -cE "$tokens|$names" >/dev/null; then
+            echo "::error file=$CONTEXT/Dockerfile::the history of the image holds a credential or its name"
+            status=1
+          fi
+          mkdir "$RUNNER_TEMP/image"
+          docker save "$IMAGE" | tar -x -C "$RUNNER_TEMP/image"
+          blobs=("$RUNNER_TEMP"/image/blobs/sha256/*)
+          if [ ! -e "${blobs[0]}" ]; then
+            echo "::error::docker save gave no blobs/sha256: the layers were not scanned"
+            exit 1
+          fi
+          for blob in "${blobs[@]}"; do
+            layer() { gzip -dc "$blob" 2>/dev/null || zstd -dc "$blob" 2>/dev/null || cat "$blob"; }
+            if ! layer | tar -t >/dev/null 2>&1; then
+              continue
+            fi
+            if layer | tar -t | grep -cE "$files" >/dev/null || layer | grep -acE "$tokens" >/dev/null; then
+              echo "::error file=$CONTEXT/Dockerfile::layer $(basename "$blob") holds a GitHub credential"
+              status=1
+            fi
+          done
+          exit "$status"
 
   compose-restart:
     name: Compose restart policy

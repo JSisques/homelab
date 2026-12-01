@@ -1,6 +1,6 @@
 # AI
 
-What the `ai` domain runs so far: Engram Cloud, the memory server the owner and smith share ([ADR-0031](../decisions/0031-hermes-engram-memory-scope.md)), and the [`smith` LXC](#smith-lxc), with its firewall but not yet smith itself. smith's daemon and work container, and `cookidoo-mcp`, come later ([domains.md](../domains.md)).
+What the `ai` domain runs so far: Engram Cloud, the memory server the owner and smith share ([ADR-0031](../decisions/0031-hermes-engram-memory-scope.md)), and the [`smith` LXC](#smith-lxc), with its firewall and the [image of its work container](#work-container-image), but not yet smith itself. smith's daemon, and `cookidoo-mcp`, come later ([domains.md](../domains.md)).
 
 ## Engram LXC
 
@@ -285,7 +285,7 @@ ssh root@192.168.0.200 'cat /etc/pve/firewall/205.fw'   # enable: 1, policy_in: 
 
 ## smith LXC
 
-Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)). So far it holds only Docker, its network and [its credentials](#smith-credentials); the daemon and the work container come with [#152](https://github.com/JSisques/homelab/issues/152) and [#153](https://github.com/JSisques/homelab/issues/153).
+Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)). So far it holds only Docker, its network and [its credentials](#smith-credentials). The [work container image](#work-container-image) is published to GHCR; the daemon, and how it runs that image, come with [#152](https://github.com/JSisques/homelab/issues/152) and [#153](https://github.com/JSisques/homelab/issues/153).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
@@ -423,6 +423,31 @@ api "https://engram.homelab.jsisques.net/admin/users/$smith/tokens"   # the toke
 api -X POST "https://engram.homelab.jsisques.net/admin/tokens/<token id>/revoke"
 ```
 
+### Work container image
+
+The disposable container where OpenCode implements an issue and runs its tests, one per run, built from [`ai/smith/work-container/`](../../ai/smith/work-container/) ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md), [ADR-0067](../decisions/0067-smith-work-container-image-built-by-ci-on-ghcr.md)). gentle-ai is added on top of it in [#157](https://github.com/JSisques/homelab/issues/157).
+
+| What | Value |
+|------|-------|
+| Image | `ghcr.io/jsisques/smith-work-container:<tag>`, where the tag is `git rev-parse HEAD:ai/smith/work-container`. Published from `main` by the [`smith work container image` workflow](../repository.md#smith-work-container-image) |
+| Contents | Node 24, pnpm, OpenCode, Claude Code and `engram`, each pinned in the [Dockerfile](../../ai/smith/work-container/Dockerfile) and updated by Renovate; `git` and `ripgrep` |
+| User, working directory | `node` (UID `1000`), `/workspace`: the clone the daemon prepares |
+| Engram | OpenCode and Claude Code start `engram mcp`, whose autosync pushes to `https://engram.homelab.jsisques.net` through `POST /sync/mutations/push` ([ADR-0031](../decisions/0031-hermes-engram-memory-scope.md)). The entrypoint enrolls `ENGRAM_PROJECT`, and after the command waits, up to 2 minutes, for autosync to push what the run saved; if it cannot, it says so on stderr. [`AGENTS.md`](../../ai/smith/work-container/AGENTS.md) tells the model to start every `topic_key` with `smith/` |
+| Credentials | None in the image. Passed by each run with `docker run -e`, never a GitHub or Telegram one |
+
+What each run passes:
+
+| Variable | Value |
+|----------|-------|
+| `OPENCODE_API_KEY` | `SMITH_OPENCODE_API_KEY` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | `SMITH_CLAUDE_CODE_OAUTH_TOKEN` |
+| `ENGRAM_CLOUD_TOKEN` | `SMITH_ENGRAM_TOKEN` |
+| `ENGRAM_PROJECT` | The Engram project of the repository, one granted to smith in [Managed users](#managed-users): `skills`, `portfolio` or `agent-radar`. Without it, memories stay in the container and are lost with it |
+
+The container also needs `--add-host engram.homelab.jsisques.net:192.168.0.205`, since it has no DNS; root's Docker CLI gives it the proxy by address ([Egress](#egress)). The LXC pulls the image through the egress proxy, from `ghcr.io` and `pkg-containers.githubusercontent.com` ([network.md](network.md#allowlists)).
+
+The `smith work container` CI check builds the image and fails if a version is not the pinned one or a GitHub credential is in it. The `Engram config` check saves a memory through `engram mcp` in it, and fails unless it reaches the granted project attributed to smith, and a project not granted is refused ([repository.md](../repository.md#ci-checks)).
+
 ### Check the smith acceptance criteria
 
 After the deploy that creates the LXC, from any machine on the LAN. The base role does not install `curl`; the template has `wget` and `dig`:
@@ -551,4 +576,34 @@ Only the `smith` LXC receives the keys, after the deploy of the release that dec
 ssh root@192.168.0.200 'for ct in $(pct list | awk "NR > 1 {print \$1}"); do echo "$ct $(pct exec $ct -- sh -c "cut -d= -f1 /opt/services/.secrets 2>/dev/null | grep -c ^SMITH_")"; done'
 # 207 5, every other CT 0
 ssh root@192.168.0.200 'pct exec 207 -- stat -c "%a %U" /opt/services/.secrets'   # 600 root
+```
+
+### Check the work container acceptance criteria
+
+Once the `smith work container image` workflow has published the image of `main`, and the `smith` LXC has its credentials. From a clone of this repository on the LAN, up to date with `main`. The run reads the keys from the LXC's `.secrets` and passes them by name, so no value is printed or written to a command line:
+
+```bash
+tag=$(git rev-parse origin/main:ai/smith/work-container)
+ssh root@192.168.0.200 "pct exec 207 -- bash -s $tag" <<'EOF'
+set -a; . /opt/services/.secrets; set +a
+image=ghcr.io/jsisques/smith-work-container:$1
+docker pull -q "$image"                    # pulled with no credential, through the proxy
+export OPENCODE_API_KEY=$SMITH_OPENCODE_API_KEY CLAUDE_CODE_OAUTH_TOKEN=$SMITH_CLAUDE_CODE_OAUTH_TOKEN ENGRAM_CLOUD_TOKEN=$SMITH_ENGRAM_TOKEN
+run() {
+  docker run --rm --add-host engram.homelab.jsisques.net:192.168.0.205 \
+    -e OPENCODE_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN -e ENGRAM_CLOUD_TOKEN -e ENGRAM_PROJECT=skills "$image" "$@" </dev/null
+}
+run claude -p 'Reply with OK'                                   # OK
+run opencode run -m opencode-go/kimi-k3 'Reply with OK'         # OK, once SMITH_OPENCODE_API_KEY exists (#139)
+run sh -c 'env | cut -d= -f1 | grep -E "^(GH_|GITHUB)" || echo no GitHub variable'   # no GitHub variable
+run opencode run -m opencode-go/kimi-k3 'Save an Engram memory titled "Work container check" with the content "Saved from the smith work container", then reply with its topic_key'
+# smith/..., a topic_key with the smith/ prefix
+EOF
+```
+
+The memory reaches `skills`, attributed to smith. From the owner's PC, as in [Sync from the owner's PC](#sync-from-the-owners-pc):
+
+```bash
+engram sync --cloud --import --project skills
+engram search "Work container check" --project skills   # the memory, with its smith/ topic_key
 ```

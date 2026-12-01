@@ -233,3 +233,13 @@ After the deploy:
   ```
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-credentials-acceptance-criteria).
+
+### smith work container image ([#151](https://github.com/JSisques/homelab/issues/151))
+
+After the merge, the `smith work container image` workflow publishes the image. Before checking, if GitHub created the package private, make it public once ([repository.md](repository.md#smith-work-container-image)). After the deploy that adds `ghcr.io` and `pkg-containers.githubusercontent.com` to the allowlist:
+
+- [ ] The `smith` LXC pulls `ghcr.io/jsisques/smith-work-container:<tag>` through the proxy, with no credential.
+- [ ] In the container, `claude -p` answers with `SMITH_CLAUDE_CODE_OAUTH_TOKEN`, and no GitHub variable is in its environment.
+- [ ] Once `SMITH_OPENCODE_API_KEY` exists ([#139](https://github.com/JSisques/homelab/issues/139)): `opencode run -m opencode-go/kimi-k3` answers, and a memory it saves reaches `skills` with a `smith/` `topic_key`.
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-work-container-acceptance-criteria).
