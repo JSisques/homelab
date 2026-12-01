@@ -1,7 +1,7 @@
 # The LXC containers of the network domain built so far: the two AdGuard Home
 # replicas, each in its own LXC so one can fail without the other
-# (ADR-0002). Addresses, VMIDs and sizes are fixed by ADR-0060. See
-# docs/domains/network.md.
+# (ADR-0002), and the egress proxy. Addresses, VMIDs and sizes are fixed by
+# ADR-0060 and ADR-0061. See docs/domains/network.md.
 all:
   hosts:
     # The primary: its configuration comes from Git on every start.
@@ -26,3 +26,31 @@ all:
       secrets:
         - ADGUARD_ADMIN_PASSWORD
         - ADGUARD_ADMIN_PASSWORD_HASH
+    # Squid, smith's only way out to the internet (ADR-0032). Installed from
+    # the Debian packages by the squid role, not Compose (ADR-0061).
+    egress-proxy:
+      vmid: 206
+      ip: 192.168.0.206
+      cores: 1
+      memory: 512
+      disk: 8
+      lxc_roles:
+        - squid
+      # The smith LXC, reserved at CT 207 by ADR-0061.
+      squid_clients:
+        - 192.168.0.207
+      # The permanent allowlist (docs/domains/network.md#allowlists). A domain
+      # needed only for a while is approved from Telegram instead (#146).
+      squid_allowlist:
+        # GitHub: the API, clones, archives and release assets.
+        - github.com
+        - api.github.com
+        - codeload.github.com
+        - objects.githubusercontent.com
+        # Claude Code (ADR-0035, #138). Its telemetry host is left out: smith
+        # turns telemetry off (ADR-0061).
+        - api.anthropic.com
+        # The OpenCode Go endpoint (#139).
+        - opencode.ai
+        # npm: OpenCode downloads its provider packages from it (#139).
+        - registry.npmjs.org

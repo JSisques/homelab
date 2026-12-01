@@ -1,0 +1,67 @@
+# Squid from the Debian 13 packages, the egress proxy (ADR-0028, ADR-0032,
+# ADR-0061). Applied by platform/base.yaml to an LXC that lists it in
+# lxc_roles, after the base role, whose package updates also upgrade Squid.
+# Every task is idempotent: a second run reports no changes.
+
+- name: Check the inventory lists the clients and the allowlist
+  ansible.builtin.assert:
+    that:
+      - squid_clients | length > 0
+      - squid_allowlist | length > 0
+    fail_msg: "{{ inventory_hostname }} lists the squid role without squid_clients or squid_allowlist (ADR-0061)"
+    quiet: true
+
+# The configuration is written before the package is installed, so Squid
+# never starts with the Debian default, which allows every private address.
+# The apt module keeps an existing configuration file on install.
+- name: Create the Squid configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/squid
+    - "{{ squid_lists_dir }}"
+
+- name: Write the permanent allowlist
+  ansible.builtin.copy:
+    content: "{% for domain in squid_allowlist %}{{ domain }}\n{% endfor %}"
+    dest: "{{ squid_lists_dir }}/permanent.txt"
+    mode: "0644"
+  notify: Reconfigure Squid
+
+# Only when missing: its entries belong to the approval bot, and a deploy
+# must not remove them.
+- name: Create the temporary allowlist, empty
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ squid_lists_dir }}/temporary.txt"
+    force: false
+    mode: "0644"
+
+- name: Configure Squid
+  ansible.builtin.template:
+    src: squid.conf.j2
+    dest: /etc/squid/squid.conf
+    mode: "0644"
+  notify: Reconfigure Squid
+
+- name: Install Squid
+  ansible.builtin.apt:
+    name: squid
+    update_cache: true
+
+- name: Start Squid, now and at every boot
+  ansible.builtin.service:
+    name: squid
+    state: started
+    enabled: true
+
+- name: Apply a changed Squid configuration
+  ansible.builtin.meta: flush_handlers
+
+# systemd reports a Squid that exits at once as started, so the run checks
+# the process itself.
+- name: Check Squid is running
+  ansible.builtin.command: squid -k check
+  changed_when: false

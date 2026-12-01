@@ -1,0 +1,33 @@
+# The egress proxy (ADR-0032, ADR-0061), written by the Squid role of the
+# homelab repository. Changes made here are lost on the next deploy.
+#
+# It only tunnels HTTPS: a client sends CONNECT <host>:443, and Squid opens
+# the connection when <host> is in one of the allowlists. TLS is never
+# decrypted, so the host of the CONNECT request is all it filters on.
+
+http_port {{ squid_port }}
+
+acl clients src {{ squid_clients | join(' ') }}
+acl CONNECT method CONNECT
+acl https_port port 443
+# -n: the host is compared as written, never resolved, so a CONNECT to an IP
+# address matches no entry.
+acl permanent dstdomain -n "{{ squid_lists_dir }}/permanent.txt"
+acl temporary dstdomain -n "{{ squid_lists_dir }}/temporary.txt"
+
+http_access deny !clients
+http_access deny !CONNECT
+http_access deny !https_port
+http_access allow permanent
+http_access allow temporary
+http_access deny all
+
+# Nothing is cached: tunnels cannot be, and plain HTTP is denied.
+cache deny all
+
+# The access log twice: the file the approval bot reads (#146), and the
+# journal, which Grafana Alloy ships to Loki with unit="squid.service".
+access_log daemon:/var/log/squid/access.log squid
+access_log syslog:daemon.info squid
+
+coredump_dir /var/spool/squid

@@ -1,0 +1,14 @@
+# Handlers of the Squid role. Both listen to "Reconfigure Squid" and run in
+# this order: a configuration Squid rejects fails the run before Squid is
+# told to load it, so the running proxy keeps the previous one.
+- name: Check the Squid configuration
+  ansible.builtin.command: squid -k parse
+  changed_when: false
+  listen: Reconfigure Squid
+
+# Reloads the configuration and both allowlists without dropping the
+# connections already open (ADR-0032).
+- name: Run squid -k reconfigure
+  ansible.builtin.command: squid -k reconfigure
+  changed_when: true
+  listen: Reconfigure Squid

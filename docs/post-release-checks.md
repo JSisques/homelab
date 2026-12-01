@@ -79,3 +79,41 @@ Before the deploy, the `.env` of the control LXC needs `ADGUARD_ADMIN_PASSWORD` 
   ```
 
 Details: [domains/network.md](domains/network.md#check-the-dns-acceptance-criteria).
+
+### Egress proxy ([#145](https://github.com/JSisques/homelab/issues/145))
+
+- [ ] CT `206` exists with the resources of [ADR-0061](decisions/0061-egress-proxy-squid-from-debian-packages.md), and Squid runs:
+
+  ```bash
+  ssh root@192.168.0.200 'pct config 206' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
+  # hostname: egress-proxy, cores: 1, memory: 512, rootfs: ...,size=8G, net0: ...ip=192.168.0.206/24..., tags: lxc;network
+  ssh root@192.168.0.200 'pct exec 206 -- squid -k check && echo running'   # running
+  ```
+
+- [ ] From smith's address, borrowed by the host until the `smith` LXC exists, `api.github.com` is tunneled and `example.com` is denied; any other LAN client is refused:
+
+  ```bash
+  ssh root@192.168.0.200 'ip addr add 192.168.0.207/32 dev vmbr0
+    for d in api.github.com example.com; do
+      curl -s -o /dev/null -w "$d %{http_connect}\n" --interface 192.168.0.207 -x http://192.168.0.206:3128 https://$d
+    done
+    ip addr del 192.168.0.207/32 dev vmbr0'
+  # api.github.com 200, example.com 403
+  curl -s -o /dev/null -w '%{http_connect}\n' -x http://192.168.0.206:3128 https://api.github.com   # 403
+  ```
+
+- [ ] The denial of `example.com` is in Loki with its domain:
+
+  ```bash
+  curl -sG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="egress-proxy", unit="squid.service"} |= "CONNECT example.com:443"' | jq -r '.data.result[].values[][1]'
+  # ... 192.168.0.207 TCP_DENIED/403 ... CONNECT example.com:443 ...
+  ```
+
+- [ ] On the first release after it that changes `squid_allowlist`, Squid is reloaded, not restarted: the same main process and start time before and after the deploy, and a reconfigure in the journal:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 206 -- systemctl show -p MainPID -p ActiveEnterTimestamp squid'   # the same values before and after
+  ssh root@192.168.0.200 'pct exec 206 -- journalctl -u squid.service --since -1h -o cat' | grep 'Reconfiguring Squid Cache'
+  ```
+
+Details: [domains/network.md](domains/network.md#check-the-egress-acceptance-criteria).

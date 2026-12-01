@@ -131,6 +131,40 @@ run "adguard_home_lxcs" {
   }
 }
 
+# The egress proxy, at the address and size ADR-0061 gives it. CT 207 stays
+# free for smith, the only client the proxy accepts.
+run "egress_proxy_lxc" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "egress-proxy")
+    error_message = "network/lxc.yaml must define the egress-proxy LXC."
+  }
+
+  assert {
+    condition     = output.hosts["egress-proxy"].vmid == 206 && output.hosts["egress-proxy"].ip == "192.168.0.206"
+    error_message = "The egress-proxy LXC must be VMID 206 at 192.168.0.206 (ADR-0061)."
+  }
+
+  assert {
+    condition     = output.hosts["egress-proxy"].cores == 1 && output.hosts["egress-proxy"].memory == 512 && output.hosts["egress-proxy"].disk == 8
+    error_message = "The egress-proxy LXC must have 1 core, 512 MiB of memory and 8 GB of disk (ADR-0061)."
+  }
+
+  assert {
+    condition     = alltrue([for name, host in output.hosts : name == "smith" || (host.vmid != 207 && host.ip != "192.168.0.207")])
+    error_message = "CT 207 and 192.168.0.207 are reserved for the smith LXC, the only client of the egress proxy (ADR-0061)."
+  }
+}
+
 run "duplicate_ip" {
   command = plan
 

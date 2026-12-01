@@ -1,6 +1,6 @@
 # Network
 
-DNS for the LAN, the reverse proxy, the VPNs and the egress proxy. Release 3 builds only the pieces `ai` needs ([ADR-0059](../decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). This document covers what is built so far: the two AdGuard Home replicas, which resolve the names under `homelab.jsisques.net` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)).
+DNS for the LAN, the reverse proxy, the VPNs and the egress proxy. Release 3 builds only the pieces `ai` needs ([ADR-0059](../decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). This document covers what is built so far: the two AdGuard Home replicas, which resolve the names under `homelab.jsisques.net` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)), and the [egress proxy](#egress-proxy), smith's only way out to the internet ([ADR-0032](../decisions/0032-hermes-network-egress.md)).
 
 ## AdGuard Home LXC containers
 
@@ -155,4 +155,95 @@ ssh root@192.168.0.200 "pct exec 203 -- docker inspect services-adguard-home-1 -
 ssh root@192.168.0.200 "pct exec 204 -- docker inspect services-adguard-home-1 services-adguard-home-sync-1 --format '{{.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
 # /services-adguard-home-1 750000000 268435456 unless-stopped
 # /services-adguard-home-sync-1 250000000 67108864 unless-stopped
+```
+
+## Egress proxy
+
+Squid, the only way smith reaches the internet ([ADR-0032](../decisions/0032-hermes-network-egress.md)). It tunnels HTTPS to the domains of two allowlists and refuses everything else, without decrypting TLS. It runs in the `egress-proxy` LXC, installed from the Debian 13 packages by the [`squid` role](../../platform/roles/squid/tasks/main.yaml), not in Docker Compose ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)).
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Address, VMID | `192.168.0.206`, CT `206` | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
+| CPU, memory, disk | 1 core, 512 MiB, 8 GB | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
+| Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
+| Software | The `squid` package of Debian 13, upgraded by the [base role](platform.md#platform-base-role) with every other package. Docker and Alloy are installed as on every LXC; no Compose project runs | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md), [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
+| Port | `3128`, on every address of the LXC | |
+| Clients | `192.168.0.207` only, the address reserved for the `smith` LXC. Any other client, the LXC itself included, gets `403 Forbidden` | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
+| What it tunnels | `CONNECT <host>:443` when `<host>` is written exactly as an entry of either list. Plain HTTP, other ports, subdomains of an entry and IP addresses are denied | [ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
+| DNS | Squid resolves the names smith requests, with the LXC's DNS server | [ADR-0032](../decisions/0032-hermes-network-egress.md) |
+| Cache | None | |
+
+The `egress_proxy_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 512 MiB and 8 GB, or if any LXC other than `smith` takes CT `207` or `192.168.0.207`.
+
+### Allowlists
+
+| List | File in the LXC | Written by |
+|------|-----------------|------------|
+| Permanent | `/etc/squid/allowlist/permanent.txt` | Every deploy, from `squid_allowlist` in [`network/lxc.yaml`](../../network/lxc.yaml) |
+| Temporary | `/etc/squid/allowlist/temporary.txt` | The approval bot ([#146](https://github.com/JSisques/homelab/issues/146)). A deploy only creates it, empty, when it is missing |
+
+The permanent list:
+
+| Domain | For |
+|--------|-----|
+| `github.com`, `api.github.com`, `codeload.github.com`, `objects.githubusercontent.com` | Clones, the API, archives and release assets |
+| `api.anthropic.com` | Claude Code ([ADR-0035](../decisions/0035-hermes-credentials.md)) |
+| `opencode.ai` | The OpenCode Go endpoint ([#139](https://github.com/JSisques/homelab/issues/139)) |
+| `registry.npmjs.org` | npm packages, including those OpenCode downloads for its providers |
+
+Claude Code's telemetry host, `http-intake.logs.us5.datadoghq.com`, is left out on purpose: smith turns telemetry off with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)).
+
+To allow a domain permanently, add it to `squid_allowlist` and merge. The deploy writes the file, checks the configuration with `squid -k parse` and runs `squid -k reconfigure`, which loads it without closing open connections. To allow one only for a while, the owner approves it from Telegram (#146).
+
+### Access log
+
+Every request, allowed or denied, is logged twice in Squid's native format:
+
+| Where | Read by |
+|-------|---------|
+| `/var/log/squid/access.log`, rotated by Debian's logrotate | The approval bot (#146) |
+| The systemd journal of `squid.service` | Alloy, which ships it to Loki like every journal entry ([Grafana Alloy](platform.md#grafana-alloy)) |
+
+In Grafana, Explore, Loki, the denials and their domains:
+
+```logql
+{instance="egress-proxy", unit="squid.service"} |= "TCP_DENIED"
+```
+
+A denied line reads `... 192.168.0.207 TCP_DENIED/403 ... CONNECT example.com:443 - HIER_NONE/- text/html`.
+
+### Check the egress acceptance criteria
+
+After the deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked. The `Squid config` CI check already runs them against the role in a Debian 13 container ([repository.md](../repository.md#ci-checks)).
+
+```bash
+ssh root@192.168.0.200 'pct config 206' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
+# hostname: egress-proxy, cores: 1, memory: 512, rootfs: ...,size=8G, net0: ...ip=192.168.0.206/24..., tags: lxc;network
+ssh root@192.168.0.200 'pct exec 206 -- squid -k check && echo running'   # running
+```
+
+Until the `smith` LXC exists, the Proxmox host borrows its address to act as smith, and gives it back:
+
+```bash
+ssh root@192.168.0.200 'ip addr add 192.168.0.207/32 dev vmbr0
+  for d in api.github.com example.com; do
+    curl -s -o /dev/null -w "$d %{http_connect}\n" --interface 192.168.0.207 -x http://192.168.0.206:3128 https://$d
+  done
+  ip addr del 192.168.0.207/32 dev vmbr0'
+# api.github.com 200, example.com 403: Squid's answer to each CONNECT
+curl -s -o /dev/null -w '%{http_connect}\n' -x http://192.168.0.206:3128 https://api.github.com   # 403: any other LAN client is refused
+```
+
+The denial of `example.com` is in Loki with its domain:
+
+```bash
+curl -sG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="egress-proxy", unit="squid.service"} |= "CONNECT example.com:443"' | jq -r '.data.result[].values[][1]'
+# ... 192.168.0.207 TCP_DENIED/403 ... CONNECT example.com:443 ...
+```
+
+A release that changes `squid_allowlist` reloads Squid without restarting it: the main process and its start time are the same before and after the deploy, and the journal shows the reconfigure:
+
+```bash
+ssh root@192.168.0.200 'pct exec 206 -- systemctl show -p MainPID -p ActiveEnterTimestamp squid'   # the same values before and after
+ssh root@192.168.0.200 'pct exec 206 -- journalctl -u squid.service --since -1h -o cat' | grep 'Reconfiguring Squid Cache'
 ```
