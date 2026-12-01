@@ -995,20 +995,22 @@ jobs:
           sql() { docker compose --project-directory "$dir" -p engram exec -T postgres psql --username engram --dbname engram -tAc "$1"; }
           docker build -q -t smith-work-container ai/smith/work-container >/dev/null
           traefik=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' engram-traefik-1)
+          init=$(jq -nc '{jsonrpc: "2.0", id: 1, method: "initialize",
+            params: {protocolVersion: "2025-06-18", capabilities: {}, clientInfo: {name: "ci", version: "1"}}}')
+          initialized=$(jq -nc '{jsonrpc: "2.0", method: "notifications/initialized"}')
           # Runs the container for a project: engram mcp saves a memory with
-          # the topic_key given, and ends two seconds later, as when OpenCode
-          # ends. Its output and the entrypoint's go to $RUNNER_TEMP/smith-work.
+          # the topic_key given, and its stdin closes two seconds later, as
+          # when OpenCode ends. Its output and the entrypoint's go to
+          # $RUNNER_TEMP/smith-work.
           save() {
-            docker run --rm --network engram_default --add-host "$NAME:$traefik" \
-              -v "$dir/traefik/ci.crt:/ci.crt:ro" -e SSL_CERT_FILE=/ci.crt \
-              -e ENGRAM_CLOUD_TOKEN="$(cat "$RUNNER_TEMP/smith-token")" -e ENGRAM_PROJECT="$1" -e TOPIC="$2" \
-              smith-work-container bash -c '
-                {
-                  echo "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"ci\",\"version\":\"1\"}}}"
-                  echo "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"
-                  echo "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"mem_save\",\"arguments\":{\"title\":\"Work container check\",\"content\":\"Saved in the smith work container\",\"type\":\"discovery\",\"topic_key\":\"$TOPIC\"}}}"
-                  sleep 2
-                } | engram mcp' > "$RUNNER_TEMP/smith-work" 2>&1
+            local call
+            call=$(jq -nc --arg topic "$2" '{jsonrpc: "2.0", id: 2, method: "tools/call", params: {name: "mem_save",
+              arguments: {title: "Work container check", content: "Saved in the smith work container", type: "discovery", topic_key: $topic}}}')
+            { printf '%s\n' "$init" "$initialized" "$call"; sleep 2; } |
+              docker run --rm -i --network engram_default --add-host "$NAME:$traefik" \
+                -v "$dir/traefik/ci.crt:/ci.crt:ro" -e SSL_CERT_FILE=/ci.crt \
+                -e ENGRAM_CLOUD_TOKEN="$(cat "$RUNNER_TEMP/smith-token")" -e ENGRAM_PROJECT="$1" \
+                smith-work-container engram mcp > "$RUNNER_TEMP/smith-work" 2>&1
           }
           mutations() { sql "SELECT project FROM cloud_mutations WHERE entity = 'observation' AND payload->>'topic_key' = '$1'"; }
 
@@ -1016,7 +1018,7 @@ jobs:
           save skills "$topic" || fail ai/smith/work-container/entrypoint.sh "the container failed: $(tail -n 3 "$RUNNER_TEMP/smith-work")"
           grep -q '"Memory saved' "$RUNNER_TEMP/smith-work" || fail ai/smith/work-container/opencode.json "engram mcp did not save the memory"
           [ "$(mutations "$topic")" = skills ] ||
-            fail ai/smith/work-container/entrypoint.sh "the memory saved in skills had not reached Engram Cloud through POST /sync/mutations/push when the container exited"
+            fail ai/smith/work-container/entrypoint.sh "the memory saved in skills was not in cloud_mutations when the container exited"
           authors=$(sql "SELECT DISTINCT created_by FROM cloud_chunks WHERE project_name = 'skills' AND payload::text LIKE '%$topic%'")
           [ "$authors" = smith ] || fail docs/domains/ai.md "the memory in skills is attributed to '$authors', not smith"
 
