@@ -72,6 +72,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0065](0065-smith-lxc-and-the-proxmox-firewall.md) | An LXC declares its Proxmox firewall in its inventory, and smith reaches only the egress proxy and Engram Cloud | Accepted |
 | [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Accepted |
 | [0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md) | The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder | Accepted |
+| [0068](0068-smith-daemon-service-and-rules.md) | smith's daemon is a systemd service with Debian's python3-cryptography, and reads who changed an issue from its timeline and its edit history | Accepted |
 
 ## Statuses
 
