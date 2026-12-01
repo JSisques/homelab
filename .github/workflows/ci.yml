@@ -548,6 +548,9 @@ jobs:
         run: |
           status=0
           egress=platform/roles/base/tasks/egress.yaml
+          # Removed at the end, however the step ends: the next steps start
+          # their clients at smith's address.
+          trap 'docker rm -f smith >/dev/null' EXIT
           docker run -d --name smith --hostname smith --network lan --ip "$SMITH_IP" --privileged \
             -v "$PWD:/repo:ro" debian:trixie sleep infinity
           docker exec smith sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ansible-core >/dev/null'

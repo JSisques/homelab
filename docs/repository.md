@@ -171,7 +171,7 @@ curl -fsS -u "admin:$GRAFANA_PASSWORD" localhost:3000/api/datasources | jq -r '.
 for f in monitoring/monitoring/grafana/dashboards/*.json; do uid=$(jq -r .uid "$f"); curl -fsS -u "admin:$GRAFANA_PASSWORD" "localhost:3000/api/dashboards/uid/$uid" | jq -r '.meta.folderUid'; jq -r '[.. | objects | select(has("datasource")) | .datasource | objects | .uid // empty] | unique | join(" ")' "$f"; done; docker rm -f grafana-check  # homelab, then only prometheus or loki, for each dashboard
 docker run --rm -v "$PWD/monitoring/monitoring/blackbox:/etc/blackbox:ro" "$(yq '.services.blackbox.image' monitoring/monitoring/compose.yaml)" --config.file=/etc/blackbox/blackbox.yaml --config.check
 # AdGuard Home config: run the steps of the adguard-home job of ci.yml with RUNNER_TEMP=/tmp, after the render above
-# Squid config: run the steps of the squid job of ci.yml with RUNNER_TEMP=/tmp and its env set, then: docker rm -f egress-proxy smith telegram; docker network rm lan
+# Squid config: run the steps of the squid job of ci.yml with RUNNER_TEMP=/tmp and its env set, then: docker rm -f egress-proxy telegram; docker network rm lan
 # Engram config: run the steps of the engram job of ci.yml with RUNNER_TEMP=/tmp and its env set, then: docker compose -p engram down -v
 gitleaks git . --redact
 lychee --offline --no-progress --include-fragments README.md 'docs/**/*.md'
