@@ -133,7 +133,7 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-ap
 
 ### Engram LXC ([#147](https://github.com/JSisques/homelab/issues/147))
 
-Before the deploy, the `.env` of the control LXC needs `ENGRAM_CLOUD_TOKEN`, `ENGRAM_JWT_SECRET`, `ENGRAM_CLOUD_TOKEN_PEPPER`, `ENGRAM_POSTGRES_PASSWORD` and `CLOUDFLARE_DNS_API_TOKEN` ([Secrets](domains/ai.md#secrets)). After it, create the managed admin and smith once ([Managed users](domains/ai.md#managed-users)).
+Before the deploy, the `.env` of the control LXC needs `ENGRAM_CLOUD_TOKEN`, `ENGRAM_JWT_SECRET`, `ENGRAM_CLOUD_TOKEN_PEPPER`, `ENGRAM_POSTGRES_PASSWORD` and `CLOUDFLARE_DNS_API_TOKEN` ([Secrets](domains/ai.md#secrets)). After it, create the managed admin and smith once ([Managed users](domains/ai.md#managed-users)), keep the admin token in the password manager, and put smith's token in the `.env` as `SMITH_ENGRAM_TOKEN` ([smith credentials](domains/ai.md#smith-credentials)).
 
 - [ ] CT `205` exists with the resources of [ADR-0063](decisions/0063-engram-lxc-compose-and-managed-users.md), and every container restarts unless stopped:
 
@@ -207,8 +207,23 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-smith-accept
 
 ### smith credentials ([#150](https://github.com/JSisques/homelab/issues/150))
 
-Before the deploy, the `.env` of the control LXC needs the five `SMITH_` keys `ai/lxc.yaml` declares ([smith credentials](domains/ai.md#smith-credentials)): an empty one stops the deploy of the `smith` LXC.
+Release it only after the release with the `engram` and `smith` LXCs (v0.3.0) is deployed: smith's Engram token can only be issued by a running Engram Cloud, and an empty declared key stops the deploy of the `smith` LXC. Before merging the pull request, in this order:
 
+1. The `engram` LXC passes its checks above, and the managed admin and `smith` exist ([Managed users](domains/ai.md#managed-users)). The last call of step 2 prints smith's token: `SMITH_ENGRAM_TOKEN` in the owner's `.env`.
+2. The owner's `.env` sets the five `SMITH_` keys `ai/lxc.yaml` declares ([smith credentials](domains/ai.md#smith-credentials)). `SMITH_WORK_APP_PRIVATE_KEY`, `SMITH_NOTIFY_APP_PRIVATE_KEY`, `SMITH_TELEGRAM_BOT_TOKEN` and `SMITH_CLAUDE_CODE_OAUTH_TOKEN` are set since 2026-12-01; `SMITH_OPENCODE_API_KEY` stays out until the OpenCode Go account exists.
+3. The copy of the `.env` in the control LXC gets them, by editing it or by running the agent playbook again ([Install the agent](domains/control.md#install-the-agent)). Every key reads `set`, and no value is printed:
+
+   ```bash
+   ssh root@192.168.0.200 "pct exec 201 -- awk -F= '/^SMITH_/ {print \$1, (\$2 == \"\" ? \"empty\" : \"set\")}' /etc/deploy-agent/.env"
+   # SMITH_WORK_APP_PRIVATE_KEY set, SMITH_NOTIFY_APP_PRIVATE_KEY set, SMITH_TELEGRAM_BOT_TOKEN set,
+   # SMITH_ENGRAM_TOKEN set, SMITH_OPENCODE_API_KEY empty, SMITH_CLAUDE_CODE_OAUTH_TOKEN set
+   ```
+
+4. The ruleset is on `main` of the three pilot repositories ([Protect main of the pilot repositories](domains/ai.md#protect-main-of-the-pilot-repositories)).
+
+After the deploy:
+
+- [ ] The Apps pass their checks: `jsisques-smith` is installed only on the pilot repositories and cannot push to `main` nor merge, before or after the owner approves; `jsisques-smith-notify` opens an issue in `homelab` and cannot push ([the commands](domains/ai.md#check-the-credentials-acceptance-criteria)).
 - [ ] Only CT `207` holds the `SMITH_` keys, in a file only root reads:
 
   ```bash
