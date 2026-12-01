@@ -1289,9 +1289,10 @@ jobs:
     name: Python
     runs-on: ubuntu-latest
     env:
-      # The deploy agent (ADR-0020) and the approval bot of the egress proxy
-      # (ADR-0062). Both pin the same tools: pip fails if they drift apart.
-      PROJECTS: control/agent network/approval-bot
+      # The deploy agent (ADR-0020), the approval bot of the egress proxy
+      # (ADR-0062) and smith's daemon (ADR-0068). All pin the same tools: pip
+      # fails if they drift apart.
+      PROJECTS: control/agent network/approval-bot ai/smith/daemon
     steps:
       - uses: actions/checkout@v7.0.1
       # Debian 13, the template of every LXC, ships Python 3.13 (ADR-0028).
@@ -1299,7 +1300,9 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install tools
-        run: pip install -r control/agent/requirements-dev.txt -r network/approval-bot/requirements-dev.txt
+        run: >-
+          pip install -r control/agent/requirements-dev.txt -r network/approval-bot/requirements-dev.txt
+          -r ai/smith/daemon/requirements-dev.txt
       # Lint, formatting and tests of every project, each run in its own
       # folder so it reads its own pyproject.toml.
       - name: Lint
@@ -1308,6 +1311,193 @@ jobs:
         run: for p in $PROJECTS; do (cd "$p" && ruff format --check --diff) || exit 1; done
       - name: Test
         run: for p in $PROJECTS; do (cd "$p" && pytest) || exit 1; done
+
+  smith-daemon:
+    name: smith daemon
+    runs-on: ubuntu-latest
+    env:
+      CLIENT_IMAGE: python:3.14-slim
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # The smith_daemon role applied to a Debian 13 container running
+      # systemd, as the LXC does, the way platform/base.yaml applies it, with
+      # the inventory from Git and the ansible-core of Debian 13 (ADR-0045).
+      # The daemon then runs with Debian's python3-cryptography against a
+      # fake GitHub API (ADR-0068): it takes the issue the owner labelled,
+      # skips the one someone else labelled, keeps working on the one it took,
+      # and logs every request it attempts without the token.
+      - name: Apply the smith_daemon role and check the daemon
+        run: |
+          role=platform/roles/smith_daemon/tasks/main.yaml
+          code=ai/smith/daemon/src/smith_daemon/daemon.py
+          docker network create smith-ci
+          mkdir "$RUNNER_TEMP/github"
+          # Issue 1 labelled smith by the owner, issue 2 by someone else and
+          # older, so it is judged first. Records every request in
+          # calls.jsonl, with its auth scheme.
+          cat > "$RUNNER_TEMP/github/api.py" <<'EOF'
+          import json
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          from urllib.parse import parse_qs, urlsplit
+
+          BODY = "### Goal\n\nx\n\n### Acceptance criteria\n\n- [ ] y\n\n### Out of scope\n\nz\n"
+          labels = {1: {"smith"}, 2: {"smith"}}
+          appliers = {1: "JSisques", 2: "mallory"}
+
+          class Handler(BaseHTTPRequestHandler):
+              def reply(self, payload, status=200):
+                  data = json.dumps(payload).encode()
+                  self.send_response(status)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(data)))
+                  self.end_headers()
+                  self.wfile.write(data)
+
+              def record(self, body=None):
+                  scheme = self.headers.get("Authorization", "").split(" ")[0]
+                  with open("/github/calls.jsonl", "a") as f:
+                      f.write(json.dumps({"method": self.command, "path": self.path, "auth": scheme, "body": body}) + "\n")
+
+              def do_GET(self):
+                  self.record()
+                  url = urlsplit(self.path)
+                  parts = url.path.strip("/").split("/")
+                  if url.path == "/app/installations":
+                      return self.reply([{"id": 1}])
+                  if url.path == "/installation/repositories":
+                      return self.reply({"repositories": [{"full_name": "JSisques/skills"}]})
+                  if url.path == "/repos/JSisques/skills/issues":
+                      wanted = parse_qs(url.query)["labels"][0]
+                      return self.reply([
+                          {"number": n, "title": f"Issue {n}", "body": BODY,
+                           "labels": [{"name": name} for name in sorted(names)],
+                           "created_at": f"2026-12-01T09:0{3 - n}:00Z"}
+                          for n, names in labels.items() if wanted in names
+                      ])
+                  if parts[-1] == "timeline":
+                      return self.reply([{"event": "labeled", "actor": {"login": appliers[int(parts[-2])]},
+                                          "created_at": "2026-12-01T09:10:00Z", "label": {"name": "smith"}}])
+                  if parts[-1] == "comments":
+                      return self.reply([])
+                  self.reply({"message": "Not Found"}, 404)
+
+              def do_POST(self):
+                  body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"null")
+                  self.record(body)
+                  url = urlsplit(self.path)
+                  parts = url.path.strip("/").split("/")
+                  if url.path == "/app/installations/1/access_tokens":
+                      return self.reply({"token": "ghs_ci_secret", "expires_at": "2099-01-01T00:00:00Z"}, 201)
+                  if url.path == "/graphql":
+                      return self.reply({"data": {"repository": {"issue": {"userContentEdits": {"nodes": []}}}}})
+                  if parts[-1] == "labels":
+                      labels[int(parts[-2])] |= set(body["labels"])
+                      return self.reply([{"name": name} for name in body["labels"]])
+                  self.reply({"message": "Not Found"}, 404)
+
+              def log_message(self, *args):
+                  pass
+
+          ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+          EOF
+          docker run -d --name github --network smith-ci -v "$RUNNER_TEMP/github:/github" \
+            "$CLIENT_IMAGE" python /github/api.py >/dev/null
+
+          docker run -d --name smith --hostname smith --network smith-ci \
+            --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
+            -v "$PWD:/repo:ro" debian:trixie bash -c \
+            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv ansible-core >/dev/null && exec /sbin/init'
+          state=
+          for _ in $(seq 120); do
+            state=$(docker exec smith systemctl is-system-running 2>/dev/null || true)
+            case "$state" in running|degraded) break ;; esac
+            sleep 2
+          done
+          case "$state" in
+            running|degraded) ;;
+            *) echo "::error::systemd did not finish starting in the Debian 13 container: '$state'"; exit 1 ;;
+          esac
+          cat > "$RUNNER_TEMP/smith.yaml" <<'EOF'
+          - name: Apply the roles the inventory lists, as platform/base.yaml does
+            hosts: smith
+            connection: local
+            gather_facts: false
+            tasks:
+              - name: Apply the roles the inventory lists for the LXC
+                ansible.builtin.include_role:
+                  name: "{{ base_lxc_role }}"
+                loop: "{{ lxc_roles | default([]) }}"
+                loop_control:
+                  loop_var: base_lxc_role
+          EOF
+          docker cp "$RUNNER_TEMP/smith.yaml" smith:/smith.yaml
+          # The fake API, and a 5-second interval instead of 5 minutes.
+          yq '.all.hosts.smith.smith_daemon_api_url = "http://github:8080"
+            | .all.hosts.smith.smith_daemon_interval_seconds = 5' ai/lxc.yaml > "$RUNNER_TEMP/lxc.yaml"
+          docker cp "$RUNNER_TEMP/lxc.yaml" smith:/lxc.yaml
+          deploy() {
+            docker exec -e ANSIBLE_ROLES_PATH=/repo/platform/roles -e ANSIBLE_PYTHON_INTERPRETER=/usr/bin/python3 \
+              smith ansible-playbook -i /lxc.yaml /smith.yaml
+          }
+          deploy >/dev/null
+          # A second run changes nothing.
+          if ! deploy | grep -Eq 'smith +: ok=[0-9]+ +changed=0 +unreachable=0 +failed=0 '; then
+            echo "::error file=$role::a second run of the smith_daemon role reports changes"
+            exit 1
+          fi
+
+          # The secrets platform/services.yaml writes, with a key made here.
+          printf 'SMITH_WORK_APP_PRIVATE_KEY=%s\n' "$(openssl genrsa 2048 2>/dev/null | base64 -w0)" > "$RUNNER_TEMP/secrets"
+          docker exec smith mkdir -p /opt/services
+          docker cp "$RUNNER_TEMP/secrets" smith:/opt/services/.secrets
+          docker exec smith chmod 0600 /opt/services/.secrets
+          journal() {
+            docker exec smith journalctl -u smith-daemon.service -o cat --no-pager
+          }
+          for _ in $(seq 60); do
+            journal | grep -q '^INFO work pending JSisques/skills#1' && break
+            sleep 1
+          done
+          status=0
+          if ! journal | grep -q '^INFO taken JSisques/skills#1$'; then
+            journal | tail -n 20
+            echo "::error file=$code::the daemon did not take the issue the owner labelled smith"
+            exit 1
+          fi
+          if ! jq -e 'select(.method == "POST" and .path == "/repos/JSisques/skills/issues/1/labels"
+                and .body.labels == ["smith:working"])' "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
+            echo "::error file=$code::the issue it took was not labelled smith:working"
+            status=1
+          fi
+          if ! journal | grep -q '^INFO skipped JSisques/skills#2: .smith. was not applied by @JSisques but by mallory$' \
+            || jq -e 'select(.method == "POST" and (.path | startswith("/repos/JSisques/skills/issues/2/")))' \
+              "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
+            echo "::error file=$code::the issue someone else labelled was not left untouched"
+            status=1
+          fi
+          if [ "$(journal | grep -c '^INFO work pending JSisques/skills#1')" -lt 1 ]; then
+            echo "::error file=$code::the daemon did not keep the issue it took as the current one"
+            status=1
+          fi
+          if ! journal | grep -q '^INFO github attempt POST /repos/JSisques/skills/issues/1/labels$' \
+            || ! journal | grep -q '^INFO github done POST /repos/JSisques/skills/issues/1/labels status=200$'; then
+            echo "::error file=ai/smith/daemon/src/smith_daemon/github.py::the label it applied is not in the journal"
+            status=1
+          fi
+          if journal | grep -q ghs_ci_secret; then
+            echo "::error file=ai/smith/daemon/src/smith_daemon/github.py::the installation token is in the journal"
+            status=1
+          fi
+          if jq -e 'select((.path | startswith("/app/")) != (.auth == "Bearer"))' "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
+            echo "::error file=ai/smith/daemon/src/smith_daemon/github.py::the App JWT and the installation token were not used where GitHub expects them"
+            status=1
+          fi
+          pid=$(docker exec smith systemctl show -p MainPID --value smith-daemon.service)
+          if [ "$pid" = 0 ] || [ "$(docker exec smith stat -c %U "/proc/$pid")" = root ]; then
+            echo "::error file=platform/roles/smith_daemon/templates/smith-daemon.service.j2::the daemon runs as root"
+            status=1
+          fi
+          exit "$status"
 
   docs-links:
     name: Docs links

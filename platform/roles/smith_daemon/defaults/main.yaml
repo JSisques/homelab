@@ -1,0 +1,27 @@
+# Defaults of the smith_daemon role (ADR-0058, ADR-0068).
+
+# Where the daemon's code, from ai/smith/daemon/ in the repository, is copied.
+# It runs with the Python 3 of Debian 13 and its python3-cryptography.
+smith_daemon_dir: /opt/smith-daemon
+
+# The file platform/services.yaml writes the secrets of the LXC to
+# (ADR-0034). The daemon starts once it exists.
+smith_daemon_secrets: /opt/services/.secrets
+
+# The only login whose label and comments count (ADR-0030).
+smith_daemon_owner: JSisques
+
+# The Client ID of the work app, jsisques-smith. Not a secret
+# (docs/domains/ai.md#create-the-github-apps).
+smith_daemon_client_id: Iv23libDuy8tPAEXmGXi # gitleaks:allow: Client IDs are public
+
+# Seconds between polls while idle (ADR-0030).
+smith_daemon_interval_seconds: 300
+
+# The GitHub REST API. CI points it at a fake one.
+smith_daemon_api_url: https://api.github.com
+
+# GitHub is reached only through the egress proxy (ADR-0032), set from the
+# egress_proxy of the inventory, as the base role does for apt and Docker.
+smith_daemon_proxy_url: >-
+  {{ ('http://' ~ egress_proxy.name ~ ':' ~ egress_proxy.port) if egress_proxy is defined else '' }}

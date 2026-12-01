@@ -1,0 +1,41 @@
+# Written by the smith_daemon role of the homelab repository (ADR-0068).
+# Changes made here are lost on the next deploy.
+#
+# Polls GitHub every {{ smith_daemon_interval_seconds }} seconds while idle and
+# takes the issues {{ smith_daemon_owner }} labelled smith (ADR-0030). Its log,
+# every GitHub request included, goes to the journal, which Grafana Alloy
+# ships to Loki as unit="smith-daemon.service".
+[Unit]
+Description=smith's daemon
+After=network-online.target
+Wants=network-online.target
+# The private key is in the secrets of the LXC (ADR-0034). Until they exist,
+# a start is skipped; smith-daemon.path starts the daemon once they do.
+ConditionPathExists={{ smith_daemon_secrets }}
+# Retried forever: GitHub or the proxy being down must not stop it.
+StartLimitIntervalSec=0
+
+[Service]
+# Read by systemd before it drops to the dynamic user, which never reads the
+# secrets file itself.
+EnvironmentFile={{ smith_daemon_secrets }}
+Environment=PYTHONPATH={{ smith_daemon_dir }} PYTHONDONTWRITEBYTECODE=1
+{% if smith_daemon_proxy_url %}
+Environment=HTTPS_PROXY={{ smith_daemon_proxy_url }}
+{% endif %}
+ExecStart=/usr/bin/python3 -m smith_daemon \
+  --owner {{ smith_daemon_owner }} \
+  --client-id {{ smith_daemon_client_id }} \
+  --interval {{ smith_daemon_interval_seconds }} \
+  --api-url {{ smith_daemon_api_url }}
+Restart=always
+RestartSec=60
+# It needs only the network: no root, no writes.
+DynamicUser=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
