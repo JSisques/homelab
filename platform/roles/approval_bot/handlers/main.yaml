@@ -1,0 +1,7 @@
+# Handlers of the approval bot role. Before the secrets exist, the restart is
+# skipped by the ConditionPathExists of the unit, and succeeds.
+- name: Restart the approval bot
+  ansible.builtin.systemd_service:
+    name: approval-bot.service
+    state: restarted
+    daemon_reload: true

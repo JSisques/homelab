@@ -117,3 +117,14 @@ Details: [domains/network.md](domains/network.md#check-the-dns-acceptance-criter
   ```
 
 Details: [domains/network.md](domains/network.md#check-the-egress-acceptance-criteria).
+
+### Approval bot ([#146](https://github.com/JSisques/homelab/issues/146))
+
+Before the deploy, the `.env` of the control LXC needs `EGRESS_APPROVAL_TELEGRAM_BOT_TOKEN` and `EGRESS_APPROVAL_TELEGRAM_CHAT_ID` ([Create the bot](domains/network.md#create-the-bot)).
+
+- [ ] The bot runs: `ssh root@192.168.0.200 'pct exec 206 -- systemctl is-active approval-bot'` answers `active`.
+- [ ] A denial of `example.com` from smith's address sends the owner a Telegram message, and after **Allow for 24 hours** the same `CONNECT` is answered `200` within a minute.
+- [ ] A message to the bot from any other Telegram account changes nothing, and `ignored update from chat=<id>` is in the journal of `approval-bot.service`.
+- [ ] 24 hours later, `example.com` is answered `403` again, and the approval and the expiry are in Loki.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-approval-bot).

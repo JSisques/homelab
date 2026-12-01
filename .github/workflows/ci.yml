@@ -622,6 +622,147 @@ jobs:
             status=1
           fi
           exit "$status"
+      # The approval bot (ADR-0062) against a fake Telegram API, with
+      # approvals that last TTL seconds instead of 24 hours: a denial reaches
+      # the owner, a button pressed in another chat changes nothing, the
+      # owner's approval allows the domain within a minute, and it is denied
+      # again once it expires. Both are logged in the journal, for Loki.
+      - name: Check the approval bot
+        env:
+          TELEGRAM_IP: 192.168.0.60
+          OWNER_CHAT: "1001"
+          OTHER_CHAT: "2002"
+          TTL: "40"
+        run: |
+          status=0
+          code=network/approval-bot/src/approval_bot/bot.py
+          mkdir "$RUNNER_TEMP/telegram"
+          : > "$RUNNER_TEMP/telegram/updates.jsonl"
+          # Records every call in calls.jsonl, answers sendMessage with a new
+          # message ID, and getUpdates with the lines of updates.jsonl from
+          # the offset on.
+          cat > "$RUNNER_TEMP/telegram/api.py" <<'EOF'
+          import json, time
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+          class Handler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                  method = self.path.rsplit("/", 1)[-1]
+                  with open("/telegram/calls.jsonl", "a") as f:
+                      f.write(json.dumps({"method": method, "body": body}) + "\n")
+                  result = True
+                  if method == "sendMessage":
+                      with open("/telegram/calls.jsonl") as f:
+                          result = {"message_id": sum(1 for _ in f)}
+                  elif method == "getUpdates":
+                      with open("/telegram/updates.jsonl") as f:
+                          updates = [json.loads(line) for line in f if line.strip()]
+                      result = [u for u in updates if u["update_id"] >= body["offset"]]
+                      if not result:
+                          time.sleep(1)
+                  answer = json.dumps({"ok": True, "result": result}).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.end_headers()
+                  self.wfile.write(answer)
+
+          ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+          EOF
+          docker run -d --name telegram --network lan --ip "$TELEGRAM_IP" -v "$RUNNER_TEMP/telegram:/telegram" \
+            "$CLIENT_IMAGE" python /telegram/api.py >/dev/null
+
+          deploy() {
+            docker exec -e ANSIBLE_ROLES_PATH=/repo/platform/roles -e ANSIBLE_PYTHON_INTERPRETER=/usr/bin/python3 \
+              egress-proxy ansible-playbook -i "$1" /squid.yaml
+          }
+          answer() {
+            docker run --rm --network lan --ip "$SMITH_IP" -v "$RUNNER_TEMP/signal:/signal:ro" "$CLIENT_IMAGE" \
+              python /signal/connect.py "$PROXY_IP" "$1"
+          }
+          journal() {
+            docker exec egress-proxy journalctl -u approval-bot.service -o cat --no-pager
+          }
+          press() {
+            jq -cn --argjson id "$1" --argjson chat "$2" --arg data "$3" \
+              '{update_id: $id, callback_query: {id: "cb\($id)", from: {id: $chat},
+                message: {message_id: 1, chat: {id: $chat}}, data: $data}}' >> "$RUNNER_TEMP/telegram/updates.jsonl"
+          }
+          # Within $1 seconds, CONNECT example.org:443 is answered with $2.
+          within() {
+            deadline=$((SECONDS + $1))
+            while :; do
+              case "$(answer example.org)" in *" $2 "*) return 0 ;; esac
+              [ "$SECONDS" -lt "$deadline" ] || return 1
+              sleep 1
+            done
+          }
+
+          # The fake API, then the secrets platform/services.yaml writes. The
+          # deploy from network/lxc.yaml also takes example.org, added by the
+          # step above, out of the permanent list again.
+          yq ".all.hosts.egress-proxy.approval_bot_api_url = \"http://$TELEGRAM_IP:8080\"
+            | .all.hosts.egress-proxy.approval_bot_ttl_seconds = $TTL" network/lxc.yaml > "$RUNNER_TEMP/lxc-bot.yaml"
+          docker cp "$RUNNER_TEMP/lxc-bot.yaml" egress-proxy:/lxc-bot.yaml
+          deploy /lxc-bot.yaml >/dev/null
+          printf 'EGRESS_APPROVAL_TELEGRAM_BOT_TOKEN=123:ci\nEGRESS_APPROVAL_TELEGRAM_CHAT_ID=%s\n' "$OWNER_CHAT" > "$RUNNER_TEMP/secrets"
+          docker exec egress-proxy mkdir -p /opt/services
+          docker cp "$RUNNER_TEMP/secrets" egress-proxy:/opt/services/.secrets
+          docker exec egress-proxy chmod 0600 /opt/services/.secrets
+          for _ in $(seq 30); do
+            journal | grep -q '^INFO started' && break
+            sleep 1
+          done
+          if ! journal | grep -q '^INFO started'; then
+            journal | tail -n 20
+            echo "::error file=platform/roles/approval_bot/tasks/main.yaml::the approval bot did not start once the secrets existed"
+            exit 1
+          fi
+
+          answer example.org >/dev/null
+          for _ in $(seq 30); do
+            grep -q '"sendMessage".*example.org' "$RUNNER_TEMP/telegram/calls.jsonl" 2>/dev/null && break
+            sleep 1
+          done
+          sent=$(grep '"sendMessage"' "$RUNNER_TEMP/telegram/calls.jsonl" | grep example.org | head -n 1)
+          if [ -z "$sent" ] || [ "$(jq '.body.chat_id' <<<"$sent")" != "$OWNER_CHAT" ]; then
+            journal | tail -n 20
+            echo "::error file=$code::the denial of example.org was not sent to the owner's chat"
+            exit 1
+          fi
+          approve=$(jq -r '.body.reply_markup.inline_keyboard[0][0].callback_data' <<<"$sent")
+
+          press 1 "$OTHER_CHAT" "$approve"
+          for _ in $(seq 30); do
+            journal | grep -q "ignored update from chat=$OTHER_CHAT" && break
+            sleep 1
+          done
+          if ! journal | grep -q "ignored update from chat=$OTHER_CHAT" || ! within 1 403 \
+            || [ -n "$(docker exec egress-proxy cat /etc/squid/allowlist/temporary.txt)" ]; then
+            echo "::error file=$code::a button pressed in another chat changed something"
+            status=1
+          fi
+
+          press 2 "$OWNER_CHAT" "$approve"
+          if ! within 60 200; then
+            journal | tail -n 20
+            echo "::error file=$code::example.org is not allowed a minute after the owner approved it"
+            exit 1
+          fi
+          if ! journal | grep -q '^INFO approved domain=example.org expires='; then
+            echo "::error file=$code::the approval is not in the journal of approval-bot.service"
+            status=1
+          fi
+
+          if ! within $((TTL + 60)) 403; then
+            echo "::error file=$code::example.org is still allowed after its approval expired"
+            exit 1
+          fi
+          if ! journal | grep -q '^INFO expired domain=example.org'; then
+            echo "::error file=$code::the expiry is not in the journal of approval-bot.service"
+            status=1
+          fi
+          exit "$status"
 
   compose-restart:
     name: Compose restart policy
@@ -673,25 +814,26 @@ jobs:
   python:
     name: Python
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: control/agent
+    env:
+      # The deploy agent (ADR-0020) and the approval bot of the egress proxy
+      # (ADR-0062). Both pin the same tools: pip fails if they drift apart.
+      PROJECTS: control/agent network/approval-bot
     steps:
       - uses: actions/checkout@v7.0.1
-      # Debian 13, the template of the control LXC, ships Python 3.13
-      # (ADR-0028).
+      # Debian 13, the template of every LXC, ships Python 3.13 (ADR-0028).
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.13"
       - name: Install tools
-        run: pip install -r requirements-dev.txt
-      # The deploy agent (ADR-0020): lint, formatting and tests.
+        run: pip install -r control/agent/requirements-dev.txt -r network/approval-bot/requirements-dev.txt
+      # Lint, formatting and tests of every project, each run in its own
+      # folder so it reads its own pyproject.toml.
       - name: Lint
-        run: ruff check
+        run: for p in $PROJECTS; do (cd "$p" && ruff check) || exit 1; done
       - name: Check formatting
-        run: ruff format --check --diff
+        run: for p in $PROJECTS; do (cd "$p" && ruff format --check --diff) || exit 1; done
       - name: Test
-        run: pytest
+        run: for p in $PROJECTS; do (cd "$p" && pytest) || exit 1; done
 
   docs-links:
     name: Docs links

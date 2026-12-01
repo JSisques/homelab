@@ -34,8 +34,15 @@ all:
       cores: 1
       memory: 512
       disk: 8
+      # The approval bot after Squid, whose temporary list it writes (ADR-0062).
       lxc_roles:
         - squid
+        - approval_bot
+      # Read by the approval bot (docs/domains/network.md#approval-bot). Only
+      # this LXC holds them (ADR-0035).
+      secrets:
+        - EGRESS_APPROVAL_TELEGRAM_BOT_TOKEN
+        - EGRESS_APPROVAL_TELEGRAM_CHAT_ID
       # The smith LXC, reserved at CT 207 by ADR-0061.
       squid_clients:
         - 192.168.0.207

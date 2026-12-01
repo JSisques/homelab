@@ -1,0 +1,21 @@
+# Defaults of the approval bot role (ADR-0032, ADR-0062). The clients come
+# from squid_clients, in the inventory of the LXC that lists both roles.
+
+# Where the bot's code, from network/approval-bot/ in the repository, is
+# copied. It runs with the Python 3 of Debian 13 and no dependency.
+approval_bot_dir: /opt/approval-bot
+
+# The file platform/services.yaml writes the secrets of the LXC to
+# (ADR-0034). The bot starts once it exists.
+approval_bot_secrets: /opt/services/.secrets
+
+# The Squid files the bot reads and writes, as the squid role sets them.
+approval_bot_access_log: /var/log/squid/access.log
+approval_bot_lists_dir: /etc/squid/allowlist
+
+# How long an approval lasts: 24 hours (#146). Ending it when the issue ends
+# needs a signal from smith (ADR-0032) and is left to a follow-up issue.
+approval_bot_ttl_seconds: 86400
+
+# The Telegram Bot API. CI points it at a fake one.
+approval_bot_api_url: https://api.telegram.org

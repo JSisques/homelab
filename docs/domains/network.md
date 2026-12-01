@@ -159,7 +159,7 @@ ssh root@192.168.0.200 "pct exec 204 -- docker inspect services-adguard-home-1 s
 
 ## Egress proxy
 
-Squid, the only way smith reaches the internet ([ADR-0032](../decisions/0032-hermes-network-egress.md)). It tunnels HTTPS to the domains of two allowlists and refuses everything else, without decrypting TLS. It runs in the `egress-proxy` LXC, installed from the Debian 13 packages by the [`squid` role](../../platform/roles/squid/tasks/main.yaml), not in Docker Compose ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)).
+Squid, the only way smith reaches the internet ([ADR-0032](../decisions/0032-hermes-network-egress.md)). It tunnels HTTPS to the domains of two allowlists and refuses everything else, without decrypting TLS. It runs in the `egress-proxy` LXC, installed from the Debian 13 packages by the [`squid` role](../../platform/roles/squid/tasks/main.yaml), not in Docker Compose ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)). Next to it runs the [approval bot](#approval-bot).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
@@ -180,7 +180,7 @@ The `egress_proxy_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml
 | List | File in the LXC | Written by |
 |------|-----------------|------------|
 | Permanent | `/etc/squid/allowlist/permanent.txt` | Every deploy, from `squid_allowlist` in [`network/lxc.yaml`](../../network/lxc.yaml) |
-| Temporary | `/etc/squid/allowlist/temporary.txt` | The approval bot ([#146](https://github.com/JSisques/homelab/issues/146)). A deploy only creates it, empty, when it is missing |
+| Temporary | `/etc/squid/allowlist/temporary.txt` | The [approval bot](#approval-bot), for 24 hours per domain. A deploy only creates it, empty, when it is missing |
 
 The permanent list:
 
@@ -193,7 +193,7 @@ The permanent list:
 
 Claude Code's telemetry host, `http-intake.logs.us5.datadoghq.com`, is left out on purpose: smith turns telemetry off with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)).
 
-To allow a domain permanently, add it to `squid_allowlist` and merge. The deploy writes the file, checks the configuration with `squid -k parse` and runs `squid -k reconfigure`, which loads it without closing open connections. Until the reconfigure succeeds, `/etc/squid/reconfigure.pending` exists, and the next deploy runs it even if nothing else changed. To allow one only for a while, the owner approves it from Telegram (#146).
+To allow a domain permanently, add it to `squid_allowlist` and merge. The deploy writes the file, checks the configuration with `squid -k parse` and runs `squid -k reconfigure`, which loads it without closing open connections. Until the reconfigure succeeds, `/etc/squid/reconfigure.pending` exists, and the next deploy runs it even if nothing else changed. To allow one only for a while, the owner approves it from Telegram, through the [approval bot](#approval-bot).
 
 ### Access log
 
@@ -201,7 +201,7 @@ Every request, allowed or denied, is logged twice in Squid's native format:
 
 | Where | Read by |
 |-------|---------|
-| `/var/log/squid/access.log`, rotated by Debian's logrotate | The approval bot (#146) |
+| `/var/log/squid/access.log`, rotated by Debian's logrotate | The [approval bot](#approval-bot) |
 | The systemd journal of `squid.service` | Alloy, which ships it to Loki like every journal entry ([Grafana Alloy](platform.md#grafana-alloy)) |
 
 In Grafana, Explore, Loki, the denials and their domains:
@@ -211,6 +211,60 @@ In Grafana, Explore, Loki, the denials and their domains:
 ```
 
 A denied line reads `... 192.168.0.207 TCP_DENIED/403 ... CONNECT example.com:443 - HIER_NONE/- text/html`.
+
+### Approval bot
+
+Lets the owner allow, from Telegram, a domain the proxy denied smith, for 24 hours ([ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0062](../decisions/0062-approval-bot-systemd-service-with-buttons.md)). It is Python with no dependency, in [`network/approval-bot/`](../../network/approval-bot/), installed in the `egress-proxy` LXC by the [`approval_bot` role](../../platform/roles/approval_bot/tasks/main.yaml) as the systemd service `approval-bot.service`.
+
+1. It reads `/var/log/squid/access.log`. For a `TCP_DENIED` `CONNECT <host>:443` from an address in `squid_clients`, where `<host>` is a plain host name, it sends the owner a message with the domain and two buttons, **Allow for 24 hours** and **Deny**. It asks about each domain once while the question is open, and drops an unanswered question after 24 hours.
+2. **Allow** writes the domain to the temporary list and runs `squid -k reconfigure`: the domain is allowed at once. 24 hours later the bot removes it and reloads Squid again. Ending it earlier, when the issue ends, needs a signal from smith and is left to a follow-up issue.
+3. A button pressed in any chat other than the owner's changes nothing, and is logged.
+
+| Setting | Value |
+|---------|-------|
+| Secrets | `EGRESS_APPROVAL_TELEGRAM_BOT_TOKEN`, the token of a bot of its own, and `EGRESS_APPROVAL_TELEGRAM_CHAT_ID`, the owner's chat. Only `egress-proxy` declares them ([ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0035](../decisions/0035-hermes-credentials.md)) |
+| Start | `approval-bot.path` starts the service once `platform/services.yaml` has written `/opt/services/.secrets`. It restarts 10 seconds after any failure |
+| State | `/var/lib/approval-bot/state.json`, the approved domains with their expiry, the open questions and the Telegram offset. `temporary.txt` is rewritten from it, so a domain added to the file by hand is removed |
+| Telegram | Long polling of `api.telegram.org` from the LXC itself, not through Squid. Nothing listens on the LXC |
+
+#### Create the bot
+
+Once, before the deploy of the release that adds it:
+
+1. In Telegram, send `/newbot` to [@BotFather](https://t.me/BotFather), and save the token it answers as `EGRESS_APPROVAL_TELEGRAM_BOT_TOKEN` in the `.env` of the control LXC.
+2. Send any message to the new bot, then read the owner's chat ID from it, and save it as `EGRESS_APPROVAL_TELEGRAM_CHAT_ID`:
+
+   ```bash
+   curl -s "https://api.telegram.org/bot<token>/getUpdates" | jq '.result[].message.chat.id'   # such as 123456789
+   ```
+
+3. Give the bot its picture, [`network/approval-bot/avatar.svg`](../../network/approval-bot/avatar.svg): render it as a PNG, then send `/setuserpic` to @BotFather, choose the bot and send the PNG as a photo:
+
+   ```bash
+   docker run --rm -v "$PWD/network/approval-bot:/in:ro" -v "$PWD:/out" alpine:3.22 sh -c 'apk add -q rsvg-convert && rsvg-convert -w 512 -h 512 /in/avatar.svg -o /out/approval-bot.png'
+   ```
+
+After changing the token, the bot needs a restart to read it:
+
+```bash
+ssh root@192.168.0.200 'pct exec 206 -- systemctl restart approval-bot'
+```
+
+#### Logs
+
+Every line of the bot is in the journal of `approval-bot.service`, which Alloy ships to Loki. In Grafana, Explore, Loki, the approvals and expiries:
+
+```logql
+{instance="egress-proxy", unit="approval-bot.service"} |~ "approved|expired"
+```
+
+| Line | When |
+|------|------|
+| `asked domain=example.com` | The owner was sent the question |
+| `approved domain=example.com expires=2026-12-02T10:00:00Z` | The owner allowed it |
+| `refused domain=example.com` | The owner denied it |
+| `expired domain=example.com` | Its 24 hours ended, and it was removed |
+| `ignored update from chat=<id>` | A message or button from any chat other than the owner's |
 
 ### Check the egress acceptance criteria
 
@@ -246,4 +300,39 @@ A release that changes `squid_allowlist` reloads Squid without restarting it: th
 ```bash
 ssh root@192.168.0.200 'pct exec 206 -- systemctl show -p MainPID -p ActiveEnterTimestamp squid'   # the same values before and after
 ssh root@192.168.0.200 'pct exec 206 -- journalctl -u squid.service --since -1h -o cat' | grep 'Reconfiguring Squid Cache'
+```
+
+### Check the approval bot
+
+After the deploy of the release that adds it, with the [bot created](#create-the-bot). The `Squid config` CI check already runs the same steps against a fake Telegram API, with approvals of 40 seconds ([repository.md](../repository.md#ci-checks)).
+
+```bash
+ssh root@192.168.0.200 'pct exec 206 -- systemctl is-active approval-bot'   # active
+```
+
+A denial reaches the owner, and an approval allows the domain within a minute. With smith's address borrowed by the host as above, request `example.com`, press **Allow for 24 hours** on the message the bot sends, and request it again:
+
+```bash
+connect() {
+  ssh root@192.168.0.200 'ip addr add 192.168.0.207/32 dev vmbr0
+    curl -s -o /dev/null -w "%{http_connect}\n" --interface 192.168.0.207 -x http://192.168.0.206:3128 https://example.com
+    ip addr del 192.168.0.207/32 dev vmbr0'
+}
+connect   # 403, and a Telegram message about example.com
+connect   # 200, after pressing Allow
+ssh root@192.168.0.200 'pct exec 206 -- cat /etc/squid/allowlist/temporary.txt'   # example.com
+```
+
+A message from any other Telegram account changes nothing: send the bot any text from it, then:
+
+```bash
+ssh root@192.168.0.200 'pct exec 206 -- journalctl -u approval-bot.service --since -10min -o cat' | grep 'ignored update'   # ignored update from chat=<its ID>
+```
+
+The approval and, 24 hours later, its expiry are in Loki, and the domain is denied again:
+
+```bash
+curl -sG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="egress-proxy", unit="approval-bot.service"} |~ "domain=example.com"' --data-urlencode 'start='$(date -d '-25 hours' +%s)'000000000' | jq -r '.data.result[].values[][1]'
+# INFO expired domain=example.com, then INFO approved domain=example.com expires=...
+connect   # 403
 ```
