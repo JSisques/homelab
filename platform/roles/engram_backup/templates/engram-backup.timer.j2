@@ -1,0 +1,17 @@
+# Written by the engram_backup role of the homelab repository (ADR-0064).
+# Changes made here are lost on the next deploy.
+#
+# Once a day. Persistent: a run missed while the LXC was off starts at the
+# next boot, so the EngramBackupStale alert (26 hours) fires only when runs
+# fail, not for one missed slot.
+[Unit]
+Description=Back up the Engram database to S3, every day
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#backup
+
+[Timer]
+OnCalendar={{ engram_backup_schedule }}
+Persistent=true
+Unit=engram-backup.service
+
+[Install]
+WantedBy=timers.target

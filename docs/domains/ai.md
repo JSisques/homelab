@@ -14,7 +14,7 @@ Engram Cloud, its Postgres and a Traefik of its own, in one Compose project: [`a
 | Name | `engram.homelab.jsisques.net`, resolved only by AdGuard Home | [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [network.md](network.md#records) |
 | Published port | `443`, Traefik's. Nothing else | [ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md) |
 | Firewall | None yet: every LAN device reaches `443`. Built with the `smith` LXC ([#149](https://github.com/JSisques/homelab/issues/149)) | [ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md) |
-| Backup | None yet ([#148](https://github.com/JSisques/homelab/issues/148)) | [ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md) |
+| Backup | Every day at `03:30`, encrypted with age, to `s3://jsisques-homelab-engram-backup` ([Backup](#backup)) | [ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md), [ADR-0064](../decisions/0064-engram-backup-with-age-to-its-own-bucket.md) |
 
 | Service | Image | Listens on | CPU, memory limit |
 |---------|-------|------------|-------------------|
@@ -37,8 +37,11 @@ Declared only by `engram` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to 
 | `ENGRAM_CLOUD_TOKEN_PEPPER` | Engram Cloud | Hashes managed tokens. Different from the JWT secret: `openssl rand -hex 32` |
 | `ENGRAM_POSTGRES_PASSWORD` | Postgres, and Engram Cloud's database URL | `openssl rand -hex 32`. Hex only, since it goes into a URL. Postgres reads it only when it creates its database, so changing it later also needs `ALTER USER engram PASSWORD` |
 | `CLOUDFLARE_DNS_API_TOKEN` | Traefik, as `CF_DNS_API_TOKEN` | A Cloudflare API token with **Zone / DNS / Edit** on the `jsisques.net` zone only ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
+| `ENGRAM_BACKUP_AWS_ACCESS_KEY_ID`, `ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY` | `engram-backup`, outside Compose | The access key of the `homelab-engram-backup` IAM user ([Create the backup bucket](#create-the-backup-bucket)). Never the state bucket's |
 
 Changing `ENGRAM_CLOUD_TOKEN_PEPPER` invalidates every managed token.
+
+`ENGRAM_BACKUP_AGE_IDENTITY`, the key that decrypts the backups, is in the `.env` too, but no LXC declares it, so it never leaves the control LXC ([Backup](#backup)).
 
 ### Projects
 
@@ -105,6 +108,146 @@ export ENGRAM_CLOUD_TOKEN='...'   # the ENGRAM_CLOUD_TOKEN of the .env
 engram sync --cloud --project homelab            # push
 engram sync --cloud --import --project homelab   # pull
 ```
+
+### Backup
+
+Every day at `03:30`, `engram-backup.timer` dumps the Engram database, encrypts the dump with age and uploads it to S3 ([ADR-0064](../decisions/0064-engram-backup-with-age-to-its-own-bucket.md)). Installed by the [`engram_backup`](../../platform/roles/engram_backup/) role, which the `engram` inventory lists in `lxc_roles`.
+
+| Setting | Value |
+|---------|-------|
+| Dump | `pg_dump --format custom` of the `engram` database, run in the `postgres` container. Piped straight into age: the plain dump never touches the disk |
+| Encryption | age, for the public key `engram_backup_recipient` in [`ai/lxc.yaml`](../../ai/lxc.yaml). The LXC cannot decrypt its own dumps: the identity that can is `ENGRAM_BACKUP_AGE_IDENTITY`, only in the `.env` and the owner's password manager |
+| Object | `s3://jsisques-homelab-engram-backup/engram/<UTC date and time>.dump.age`, uploaded only once the dump is complete |
+| Retention | A dump is hidden 30 days after it is written, and deleted 30 days after that, as an overwritten one is ([`lifecycle.json`](../../ai/backup-bucket/lifecycle.json)) |
+| Access key | `homelab-engram-backup`: list the bucket, read and write its objects, nothing else, and no delete ([`iam-policy.json`](../../ai/backup-bucket/iam-policy.json)) |
+| Metric | `engram_backup_last_success_timestamp_seconds`, written only once the upload succeeds; [`EngramBackupStale`](monitoring.md#backup-alert) fires when it is over 26 hours old or missing |
+| Log | The journal of `engram-backup.service`, in Loki as `{instance="engram", unit="engram-backup.service"}` |
+
+Up to 24 hours of memories can be lost. The identity cannot be regenerated: if both the `.env` and the password manager lose it, every dump is unreadable.
+
+#### Create the backup bucket
+
+Done once, from the owner's laptop, signed in to the AWS CLI with an identity that can create buckets and IAM users, as for the [state bucket](platform.md#create-the-state-bucket), which also covers the `eu-south-2` opt-in. Run it from the repository root, since the policy paths are relative. If the bucket name is taken, change it in the `engram_backup` role defaults, `iam-policy.json` and this document.
+
+First the key pair, with [age](https://age-encryption.org/) (`winget install FiloSottile.age` on Windows). `age-keygen` prints the public key and writes the identity:
+
+```bash
+age-keygen -o engram-backup.key   # "Public key: age1...": engram_backup_recipient in ai/lxc.yaml
+cat engram-backup.key             # the AGE-SECRET-KEY-1... line: ENGRAM_BACKUP_AGE_IDENTITY in the .env, and the password manager
+rm engram-backup.key
+```
+
+```powershell
+age-keygen -o engram-backup.key   # "Public key: age1...": engram_backup_recipient in ai/lxc.yaml
+Get-Content engram-backup.key     # the AGE-SECRET-KEY-1... line: ENGRAM_BACKUP_AGE_IDENTITY in the .env, and the password manager
+Remove-Item engram-backup.key
+```
+
+Then the bucket and its IAM user:
+
+```bash
+BUCKET=jsisques-homelab-engram-backup
+REGION=eu-south-2
+
+aws s3api create-bucket --bucket "$BUCKET" --region "$REGION" \
+  --create-bucket-configuration LocationConstraint="$REGION"
+aws s3api put-public-access-block --bucket "$BUCKET" \
+  --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-versioning --bucket "$BUCKET" \
+  --versioning-configuration Status=Enabled
+aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" \
+  --lifecycle-configuration file://ai/backup-bucket/lifecycle.json
+
+aws iam create-user --user-name homelab-engram-backup
+aws iam put-user-policy --user-name homelab-engram-backup --policy-name engram-backup \
+  --policy-document file://ai/backup-bucket/iam-policy.json
+aws iam create-access-key --user-name homelab-engram-backup  # ENGRAM_BACKUP_AWS_ACCESS_KEY_ID and _SECRET_ACCESS_KEY in the .env
+```
+
+```powershell
+$BUCKET = "jsisques-homelab-engram-backup"
+$REGION = "eu-south-2"
+
+aws s3api create-bucket --bucket $BUCKET --region $REGION `
+  --create-bucket-configuration LocationConstraint=$REGION
+aws s3api put-public-access-block --bucket $BUCKET `
+  --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+aws s3api put-bucket-versioning --bucket $BUCKET `
+  --versioning-configuration Status=Enabled
+aws s3api put-bucket-lifecycle-configuration --bucket $BUCKET `
+  --lifecycle-configuration file://ai/backup-bucket/lifecycle.json
+
+aws iam create-user --user-name homelab-engram-backup
+aws iam put-user-policy --user-name homelab-engram-backup --policy-name engram-backup `
+  --policy-document file://ai/backup-bucket/iam-policy.json
+aws iam create-access-key --user-name homelab-engram-backup  # ENGRAM_BACKUP_AWS_ACCESS_KEY_ID and _SECRET_ACCESS_KEY in the .env
+```
+
+#### First backup
+
+The timer runs only at night, and `EngramBackupStale` fires while no backup has succeeded. Right after the deploy that adds the role, start one by hand and read its log:
+
+```bash
+ssh root@192.168.0.200 'pct exec 205 -- systemctl start engram-backup.service'
+ssh root@192.168.0.200 'pct exec 205 -- journalctl -u engram-backup.service -n 5 -o cat'
+# engram-backup: uploaded s3://jsisques-homelab-engram-backup/engram/<date>.dump.age, <n> bytes
+```
+
+#### Restore
+
+Into the `engram` LXC, a new one included: a deploy that recreates it starts an empty Engram Cloud, whose database the restore replaces. The `.env` must hold the same `ENGRAM_CLOUD_TOKEN_PEPPER` as when the dump was made, or every managed token, smith's and the admin's, stops working. From any machine on the LAN, with the AWS CLI signed in with an identity that can read the bucket and `ENGRAM_BACKUP_AGE_IDENTITY` in the environment. The `Engram config` CI check runs the same commands on every pull request ([repository.md](../repository.md)).
+
+```bash
+aws s3 ls s3://jsisques-homelab-engram-backup/engram/   # the newest is last
+dump=engram/<UTC date and time>.dump.age
+
+# Decrypted on this machine: the LXC never holds the identity
+aws s3 cp "s3://jsisques-homelab-engram-backup/$dump" - |
+  age --decrypt --identity <(printf '%s\n' "$ENGRAM_BACKUP_AGE_IDENTITY") > engram.dump
+scp engram.dump root@192.168.0.200:/root/engram.dump && rm engram.dump
+
+# Engram Cloud stopped, the database emptied, the dump restored, Engram Cloud started
+ssh root@192.168.0.200 'pct push 205 /root/engram.dump /root/engram.dump && rm /root/engram.dump
+  pct exec 205 -- sh -c "cd /opt/services &&
+    docker compose stop engram &&
+    docker compose exec -T postgres dropdb --username engram --force engram &&
+    docker compose exec -T postgres createdb --username engram engram &&
+    docker compose exec -T postgres pg_restore --username engram --dbname engram --exit-on-error < /root/engram.dump &&
+    docker compose start engram"
+  pct exec 205 -- rm /root/engram.dump'
+```
+
+Then the owner and smith pull their projects as before: every memory comes back with who wrote it.
+
+### Check the backup acceptance criteria
+
+After the [first backup](#first-backup), from any machine on the LAN, signed in to the AWS CLI as the owner:
+
+```bash
+# A dump is in the bucket, and it is age's, not readable without the identity
+aws s3 ls s3://jsisques-homelab-engram-backup/engram/
+aws s3 cp s3://jsisques-homelab-engram-backup/engram/<date>.dump.age - | head -c 21; echo   # age-encryption.org/v1
+
+# The metric reaches Prometheus, and EngramBackupStale is inactive
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=time() - engram_backup_last_success_timestamp_seconds' | jq -r '.data.result[].value[1]'   # seconds, under 93600
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "backup") | .rules[] | "\(.name) \(.health) \(.state)"'
+# EngramBackupStale ok inactive
+
+# The log reaches Loki
+curl -sG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="engram", unit="engram-backup.service"} |= "uploaded"' | jq -r '.data.result[].values[][1]'
+```
+
+The backup's access key reaches no other bucket. With its key in the environment, instead of the owner's:
+
+```bash
+AWS_ACCESS_KEY_ID=$ENGRAM_BACKUP_AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY \
+  aws s3 ls s3://jsisques-homelab-tofu-state/   # AccessDenied
+AWS_ACCESS_KEY_ID=$ENGRAM_BACKUP_AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY \
+  aws s3 ls s3://jsisques-homelab-engram-backup/engram/   # the dumps
+```
+
+The restore itself, into an empty database, is checked by CI on every pull request ([Restore](#restore)).
 
 ### Check the acceptance criteria
 

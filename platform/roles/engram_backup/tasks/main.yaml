@@ -1,0 +1,53 @@
+# The daily encrypted dump of the Engram database to S3 (ADR-0057,
+# ADR-0064): age and the AWS CLI from the Debian 13 packages, the
+# engram-backup script, and its systemd timer. Applied by platform/base.yaml
+# to an LXC that lists it in lxc_roles, after the base role, which installs
+# Docker and creates the textfile directory of Alloy. Every task is
+# idempotent: a second run reports no changes.
+#
+# The access key is written by platform/services.yaml, after this role. The
+# timer only starts the backup at night, by which time it exists; a run
+# without it fails, and EngramBackupStale fires.
+
+- name: Check the inventory sets the age recipient
+  ansible.builtin.assert:
+    that:
+      - engram_backup_recipient is match('^age1[0-9a-z]{58}$')
+    fail_msg: >-
+      {{ inventory_hostname }} lists the engram_backup role without a valid
+      engram_backup_recipient, the age1... public key (ADR-0064)
+    quiet: true
+
+- name: Install age and the AWS CLI
+  ansible.builtin.apt:
+    name:
+      - age
+      - awscli
+
+- name: Install the backup script
+  ansible.builtin.copy:
+    src: engram-backup.sh
+    dest: /usr/local/sbin/engram-backup
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the systemd units of the backup
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - engram-backup.service
+    - engram-backup.timer
+  notify: Restart the backup timer
+
+# Only the timer is started: it starts the service once a day.
+- name: Start the backup timer, now and at every boot
+  ansible.builtin.systemd_service:
+    name: engram-backup.timer
+    state: started
+    enabled: true
+    daemon_reload: true

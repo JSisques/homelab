@@ -1,0 +1,23 @@
+# Written by the engram_backup role of the homelab repository (ADR-0064).
+# Changes made here are lost on the next deploy.
+#
+# Dumps the Engram database, encrypts it with age and uploads it to S3. Started
+# by engram-backup.timer, or by hand with `systemctl start`. Its log goes to the
+# journal, which Grafana Alloy ships to Loki as unit="engram-backup.service".
+[Unit]
+Description=Back up the Engram database to S3
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#backup
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=ENGRAM_BACKUP_BUCKET={{ engram_backup_bucket }}
+Environment=ENGRAM_BACKUP_RECIPIENT={{ engram_backup_recipient }}
+Environment=AWS_DEFAULT_REGION={{ engram_backup_region }}
+ExecStart=/usr/local/sbin/engram-backup
+# Root, to read the secrets and use Docker, with /usr and /etc read-only and
+# its own /tmp, where the encrypted dump waits for its upload.
+ProtectSystem=full
+PrivateTmp=true
+NoNewPrivileges=true
