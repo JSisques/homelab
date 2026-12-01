@@ -1,0 +1,85 @@
+# The way out of an LXC with no DNS and no internet except the egress proxy,
+# as smith (ADR-0032, ADR-0065). Included by the base role, before any
+# package is installed, only for an LXC whose inventory sets egress_proxy.
+# platform/base.yaml also gives every task the proxy in its environment, for
+# the keys downloaded with get_url.
+
+# The names it reaches, since it cannot resolve them. Proxmox rewrites only
+# its own block of /etc/hosts, so this one stays.
+- name: Write the proxy and the names the LXC reaches to /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} homelab: names reached with no DNS (ADR-0065)"
+    block: |
+      {{ egress_proxy.ip }} {{ egress_proxy.name }}
+      {% for host in static_hosts | default([]) %}
+      {{ host.ip }} {{ host.name }}
+      {% endfor %}
+
+# Squid tunnels only HTTPS (ADR-0061), so apt uses the HTTPS address of the
+# same Debian mirror, which the permanent allowlist holds. Release files are
+# still checked against the Debian keyring.
+- name: Send apt through the egress proxy
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/80egress-proxy
+    mode: "0644"
+    content: |
+      Acquire::http::Proxy "{{ base_egress_proxy_url }}";
+      Acquire::https::Proxy "{{ base_egress_proxy_url }}";
+
+- name: Read Debian packages over HTTPS
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/debian.sources
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: https://deb.debian.org/debian
+      Suites: trixie trixie-updates
+      Components: contrib main
+      Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+      Types: deb
+      URIs: https://deb.debian.org/debian-security
+      Suites: trixie-security
+      Components: contrib main
+      Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+# The Docker daemon pulls images through the proxy. Written before Docker is
+# installed, so it starts with it. The base role restarts a daemon that
+# reports another proxy, so a run that fails after a change still converges.
+- name: Create the Docker daemon drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.d
+    state: directory
+    mode: "0755"
+
+- name: Send the Docker daemon through the egress proxy
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker.service.d/egress-proxy.conf
+    mode: "0644"
+    content: |
+      [Service]
+      Environment="HTTP_PROXY={{ base_egress_proxy_url }}"
+      Environment="HTTPS_PROXY={{ base_egress_proxy_url }}"
+      Environment="NO_PROXY={{ base_egress_no_proxy }}"
+
+# Every container started with the Docker CLI as root gets HTTP_PROXY,
+# HTTPS_PROXY and NO_PROXY from here. With the proxy's address, not its name:
+# a container does not get the LXC's /etc/hosts and has no DNS. A container
+# that reaches Engram Cloud gets its name with --add-host.
+- name: Create the Docker CLI configuration directory
+  ansible.builtin.file:
+    path: /root/.docker
+    state: directory
+    mode: "0700"
+
+- name: Send every container through the egress proxy
+  ansible.builtin.copy:
+    dest: /root/.docker/config.json
+    mode: "0600"
+    content: "{{ {'proxies': {'default': base_egress_container_proxies}} | to_nice_json }}\n"
+  vars:
+    base_egress_container_proxies:
+      httpProxy: "{{ base_egress_container_proxy_url }}"
+      httpsProxy: "{{ base_egress_container_proxy_url }}"
+      noProxy: "{{ base_egress_no_proxy }}"

@@ -10,3 +10,13 @@ all:
       # .env.example (ADR-0034).
       secrets:
         - DB_PASSWORD
+      # Inbound only from one address; outbound limited to one destination.
+      firewall:
+        inbound:
+          - source: 192.168.0.0/24
+            port: 5432
+            comment: Postgres from the LAN
+        outbound:
+          - dest: 192.168.0.205
+            port: 443
+            comment: The web LXC

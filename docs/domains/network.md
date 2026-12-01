@@ -190,6 +190,7 @@ The permanent list:
 | `api.anthropic.com` | Claude Code ([ADR-0035](../decisions/0035-hermes-credentials.md)) |
 | `opencode.ai` | The OpenCode Go endpoint ([#139](https://github.com/JSisques/homelab/issues/139)) |
 | `registry.npmjs.org` | npm packages, including those OpenCode downloads for its providers |
+| `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `smith` LXC itself, over HTTPS: Debian, Docker and Grafana Alloy, as the platform base role installs them ([Egress](ai.md#egress), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md)) |
 
 Claude Code's telemetry host, `http-intake.logs.us5.datadoghq.com`, is left out on purpose: smith turns telemetry off with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)).
 

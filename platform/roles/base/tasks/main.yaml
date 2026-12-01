@@ -16,6 +16,13 @@
   register: base_python
   changed_when: "'installed' in base_python.stdout"
 
+# Before any package is installed: an LXC behind the egress proxy has no
+# other way out (ADR-0032, ADR-0065). Python is already in the Debian 13
+# template, so the step above needs no network there.
+- name: Send the LXC through the egress proxy
+  ansible.builtin.include_tasks: egress.yaml
+  when: egress_proxy is defined
+
 - name: Read the distribution
   ansible.builtin.setup:
     gather_subset: [min]
@@ -106,13 +113,34 @@
 - name: Apply a changed Docker configuration
   ansible.builtin.meta: flush_handlers
 
+# Behind the egress proxy (ADR-0065), a daemon started before its drop-in
+# changed still uses the old proxy. docker info reports the one it runs with.
+- name: Read the egress proxy the Docker daemon uses
+  ansible.builtin.command: docker info --format json
+  register: base_docker_proxy
+  changed_when: false
+  when: egress_proxy is defined
+
+- name: Restart Docker with the egress proxy
+  ansible.builtin.systemd_service:
+    name: docker
+    state: restarted
+    daemon_reload: true
+  when: >-
+    egress_proxy is defined and
+    ((base_docker_proxy.stdout | from_json).HTTPSProxy != base_egress_proxy_url or
+     (base_docker_proxy.stdout | from_json).NoProxy != base_egress_no_proxy)
+
 # A daemon.json Docker rejects stops the daemon, so the run checks the driver
-# Docker reports, not the file.
+# Docker reports, not the file. Behind the egress proxy, it also checks the
+# proxy Docker reports.
 - name: Check Docker sends container logs to the journal
   ansible.builtin.command: docker info --format json
   register: base_docker_info
   changed_when: false
-  failed_when: (base_docker_info.stdout | from_json).LoggingDriver != "journald"
+  failed_when: >-
+    (base_docker_info.stdout | from_json).LoggingDriver != "journald" or
+    (egress_proxy is defined and (base_docker_info.stdout | from_json).HTTPSProxy != base_egress_proxy_url)
 
 # Grafana Alloy, the same on every LXC and on the host (ADR-0048).
 - name: Apply the Alloy role

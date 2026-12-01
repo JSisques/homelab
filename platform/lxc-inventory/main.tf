@@ -27,6 +27,27 @@ locals {
         disk = try(tonumber(lookup(host, "disk", 8)), null)
         # Last octet, when the address is in 192.168.0.0/24.
         octet = try(tonumber(regex("^192\\.168\\.0\\.([0-9]{1,3})$", tostring(host.ip))[0]), null)
+        # Optional (ADR-0065): null when unset, and when set to anything but
+        # the shape below, which local.invalid_firewalls reports. Inbound
+        # rules accept TCP from a source; outbound ones, when the key is set,
+        # are the only TCP destinations allowed.
+        has_firewall = lookup(host, "firewall", null) != null
+        firewall = try({
+          inbound = [
+            for rule in lookup(host.firewall, "inbound", []) : {
+              source  = tostring(rule.source)
+              port    = tonumber(rule.port)
+              comment = tostring(rule.comment)
+            }
+          ]
+          outbound = lookup(host.firewall, "outbound", null) == null ? null : [
+            for rule in host.firewall.outbound : {
+              dest    = tostring(rule.dest)
+              port    = tonumber(rule.port)
+              comment = tostring(rule.comment)
+            }
+          ]
+        }, null)
       }
     ]
   ])
@@ -64,6 +85,22 @@ locals {
     if anytrue([for value in [host.vmid, host.ip, host.cores, host.memory] : value == null])
   ]
 
+  # A firewall that is not the expected shape, or a rule whose address is not
+  # an IPv4 address or network, or whose port is not a whole number from 1 to
+  # 65535. A name is refused: the Proxmox firewall filters by address.
+  invalid_firewalls = [
+    for host in local.hosts : "${host.name} (${host.file})"
+    if host.has_firewall && try(anytrue([
+      for rule in concat(
+        [for rule in host.firewall.inbound : { address = rule.source, port = rule.port }],
+        [for rule in try([for rule in host.firewall.outbound : rule], []) : { address = rule.dest, port = rule.port }],
+      ) :
+      !can(cidrnetmask(strcontains(rule.address, "/") ? rule.address : "${rule.address}/32")) ||
+      length(regexall("^[0-9.]+(/[0-9]+)?$", rule.address)) == 0 ||
+      rule.port < 1 || rule.port > 65535 || floor(rule.port) != rule.port
+    ]), true)
+  ]
+
   invalid_disk = [
     for host in local.hosts : "${host.name} (${host.file})"
     if try(host.disk < 1 || floor(host.disk) != host.disk, true)
@@ -89,7 +126,7 @@ locals {
 }
 
 output "hosts" {
-  description = "Every LXC, by name, with its domain, vmid, ip, cores, memory and disk."
+  description = "Every LXC, by name, with its domain, vmid, ip, cores, memory, disk and firewall."
   value       = { for name, hosts in local.by_name : name => hosts[0] }
 
   precondition {
@@ -100,6 +137,11 @@ output "hosts" {
   precondition {
     condition     = length(local.invalid_disk) == 0
     error_message = "The disk of an LXC must be a whole number of GB: ${join("; ", local.invalid_disk)}."
+  }
+
+  precondition {
+    condition     = length(local.invalid_firewalls) == 0
+    error_message = "The firewall of an LXC must list inbound rules with source, port and comment, and outbound rules with dest, port and comment; every address an IPv4 address or network, every port a number from 1 to 65535 (ADR-0065): ${join("; ", local.invalid_firewalls)}."
   }
 
   precondition {

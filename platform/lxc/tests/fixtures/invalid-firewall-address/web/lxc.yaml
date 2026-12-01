@@ -1,0 +1,12 @@
+all:
+  hosts:
+    web:
+      vmid: 205
+      ip: 192.168.0.205
+      cores: 2
+      memory: 1024
+      firewall:
+        outbound:
+          - dest: engram.homelab.jsisques.net
+            port: 443
+            comment: The firewall filters by address, never by name

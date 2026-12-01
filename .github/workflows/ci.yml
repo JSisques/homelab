@@ -537,6 +537,87 @@ jobs:
             status=1
           fi
           exit "$status"
+      # smith has no DNS and no way out but the proxy (ADR-0032), so the base
+      # role sends apt, Docker and its containers through it (ADR-0065). A
+      # Debian 13 container at smith's address gets the base role's egress
+      # tasks from ai/lxc.yaml, then loses its DNS: apt must still fetch the
+      # packages the base role installs, from the repositories it adds, and
+      # only through the proxy. The firewall itself is Proxmox's, checked
+      # after deploy (docs/post-release-checks.md).
+      - name: Check smith installs its packages through the proxy
+        run: |
+          status=0
+          egress=platform/roles/base/tasks/egress.yaml
+          docker run -d --name smith --hostname smith --network lan --ip "$SMITH_IP" --privileged \
+            -v "$PWD:/repo:ro" debian:trixie sleep infinity
+          docker exec smith sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ansible-core >/dev/null'
+          # Docker bind-mounts /etc/hosts, which the role must replace, and
+          # /etc/resolv.conf, emptied so no name resolves. The package lists
+          # fetched above are removed.
+          docker exec smith sh -c 'umount /etc/hosts && : > /etc/resolv.conf && rm -rf /var/lib/apt/lists/*'
+          cat > "$RUNNER_TEMP/smith.yaml" <<'EOF'
+          - name: Apply the egress tasks of the base role, as platform/base.yaml does
+            hosts: smith
+            connection: local
+            gather_facts: false
+            tasks:
+              - name: Send the LXC through the egress proxy
+                ansible.builtin.include_role:
+                  name: base
+                  tasks_from: egress
+          EOF
+          docker cp "$RUNNER_TEMP/smith.yaml" smith:/smith.yaml
+          deploy() {
+            docker exec -e ANSIBLE_ROLES_PATH=/repo/platform/roles -e ANSIBLE_PYTHON_INTERPRETER=/usr/bin/python3 \
+              smith ansible-playbook -i /repo/ai/lxc.yaml /smith.yaml
+          }
+          deploy
+          if ! deploy | grep -Eq 'smith +: ok=[0-9]+ +changed=0 +unreachable=0 +failed=0 '; then
+            echo "::error file=$egress::a second run of the egress tasks reports changes"
+            status=1
+          fi
+          if docker exec smith getent hosts deb.debian.org >/dev/null; then
+            echo "::error::deb.debian.org resolves in the smith container: the check would not prove the proxy is used"
+            exit 1
+          fi
+          # The Docker and Grafana repositories, with their keys, as the base
+          # and Alloy roles add them, downloaded the way get_url does: with
+          # the proxy in the environment, as platform/base.yaml gives it.
+          docker exec smith sh -c '
+            set -e
+            export https_proxy=http://egress-proxy.homelab.jsisques.net:3128
+            mkdir -p /etc/apt/keyrings
+            get() { python3 -c "import sys, urllib.request; open(sys.argv[2], \"wb\").write(urllib.request.urlopen(sys.argv[1]).read())" "$1" "$2"; }
+            get https://download.docker.com/linux/debian/gpg /etc/apt/keyrings/docker.asc
+            get https://apt.grafana.com/gpg.key /etc/apt/keyrings/grafana.asc
+            printf "%s\n" "Types: deb" "URIs: https://download.docker.com/linux/debian" "Suites: trixie" \
+              "Components: stable" "Signed-By: /etc/apt/keyrings/docker.asc" > /etc/apt/sources.list.d/docker.sources
+            printf "%s\n" "Types: deb" "URIs: https://apt.grafana.com" "Suites: stable" \
+              "Components: main" "Signed-By: /etc/apt/keyrings/grafana.asc" > /etc/apt/sources.list.d/grafana.sources
+          ' || { echo "::error file=network/lxc.yaml::smith could not download the Docker or Grafana repository key through the proxy"; status=1; }
+          if ! docker exec smith sh -c 'apt-get update -q 2>&1 | tee /dev/stderr | grep -Eq "^(W|E):" && exit 1
+              DEBIAN_FRONTEND=noninteractive apt-get install -y -q --download-only docker-ce containerd.io docker-compose-plugin alloy >/dev/null'; then
+            echo "::error file=network/lxc.yaml::smith could not fetch the packages of the base role through the proxy"
+            status=1
+          fi
+          for host in deb.debian.org download.docker.com apt.grafana.com; do
+            if ! docker exec egress-proxy journalctl -u squid.service --no-pager | grep -q "$SMITH_IP TCP_TUNNEL/200 .* CONNECT $host:443"; then
+              echo "::error file=$egress::no tunnel to $host from smith in the journal of squid.service"
+              status=1
+            fi
+          done
+          # Containers reach the proxy by its address: they get neither the
+          # LXC's /etc/hosts nor DNS. Engram Cloud is reached directly.
+          if ! docker exec smith python3 -c '
+          import json
+          proxies = json.load(open("/root/.docker/config.json"))["proxies"]["default"]
+          assert proxies["httpsProxy"] == proxies["httpProxy"] == "http://192.168.0.206:3128", proxies
+          assert "engram.homelab.jsisques.net" in proxies["noProxy"].split(","), proxies
+          '; then
+            echo "::error file=$egress::the Docker CLI does not give containers the proxy by address, or sends Engram Cloud through it"
+            status=1
+          fi
+          exit "$status"
       # First a deploy whose configuration Squid rejects: it fails, and the
       # running proxy keeps its rules. Then the same list change with a valid
       # configuration: it is allowed at once, without restarting Squid,

@@ -117,6 +117,7 @@ Ansible configures the installed host instead of the community `post-pve-install
 | Reboot window | The script and timers of the [host reboot window](#host-reboot-window). Only the timers are started. The `host.prom` that ADR-0046 wrote in CT `201` is removed, when CT `201` is running |
 | NAS mounted | The SMB share `homelab` on `192.168.0.111` ([ADR-0022](../decisions/0022-ip-addressing-plan.md)) is added as the Proxmox storage `nas`, with content `backup`. Proxmox mounts it at `/mnt/pve/nas` and mounts it again after every boot. The password is kept in `/etc/pve/priv/storage/nas.pw`, readable only by `root`, and never in the repository |
 | LXC template downloaded | `debian-13-standard_13.6-1_amd64.tar.zst` ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)) is downloaded to the `local` storage with `pveam`, which checks it against the signed Proxmox index. It runs only while the template is missing. See [LXC base module](#lxc-base-module) |
+| Datacenter firewall on | `pvesh set /cluster/firewall/options --enable 1 --policy_in ACCEPT --policy_out ACCEPT`, and the host's own firewall off, with `pvesh set /nodes/pve/firewall/options --enable 0`, each only when it differs. Only an LXC that declares a [firewall](#firewall) is filtered ([ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md)) |
 
 ### `.env` keys
 
@@ -450,22 +451,48 @@ all:
       disk: 32       # GB, optional: 8 when unset
       secrets:       # optional: the .env keys this LXC receives
         - MONITORING_GRAFANA_PASSWORD
+      firewall:      # optional: the Proxmox firewall, see Firewall
+        inbound:
+          - source: 192.168.0.0/24
+            port: 3000
+            comment: Grafana from the LAN
 ```
 
-OpenTofu builds the container from the first five keys; all but `disk` are required, and any other host variable is for Ansible. `secrets` is only checked here; Ansible delivers it ([Secrets of an LXC](#secrets-of-an-lxc)). Every plan, and the `OpenTofu` CI check, fails when:
+OpenTofu builds the container from the first five keys and `firewall`; all but `disk` and `firewall` are required, and any other host variable is for Ansible. `secrets` is only checked here; Ansible delivers it ([Secrets of an LXC](#secrets-of-an-lxc)). Every plan, and the `OpenTofu` CI check, fails when:
 
 - a required key is missing, or `disk` is not a whole number of GB;
 - `secrets` is not a list of `.env` key names, or names a key that is not in [`.env.example`](../../.env.example) as a `KEY=` line ([ADR-0034](../decisions/0034-per-lxc-secrets.md));
 - a name, IP address or VMID is used twice, in one file or across files;
 - an address is outside `192.168.0.201` – `192.168.0.250` ([ADR-0022](../decisions/0022-ip-addressing-plan.md));
-- the VMID is not the last octet of the address.
+- the VMID is not the last octet of the address;
+- `firewall` is not the shape below, a rule's address is not an IPv4 address or network, or its port is not a number from 1 to 65535.
+
+### Firewall
+
+An LXC that sets `firewall` in its `lxc.yaml` goes through the Proxmox firewall, written by OpenTofu with the LXC base module ([ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md)). Its rules are applied on the host, where root in the container cannot change them. Every rule is TCP, and replies to an accepted connection are always let through.
+
+| Key | Rule | When unset |
+|-----|------|------------|
+| `firewall.inbound` | `{source, port, comment}`: accepted from that address or network | Nothing inbound |
+| `firewall.outbound` | `{dest, port, comment}`: accepted to that address or network. Everything else outbound is dropped, DNS included | Everything outbound is accepted |
+
+Without declaring them, every LXC with a firewall accepts the monitoring paths: Prometheus scraping Alloy on `12345` from `192.168.0.202`, and, when `outbound` is set, Alloy pushing to Loki on `192.168.0.202:3100`. The IP and MAC filters are on, so the container cannot use another address; DHCP, router advertisements and IPv6 neighbour discovery are off. Drops are not logged.
+
+| LXC | Inbound | Outbound |
+|-----|---------|----------|
+| [`engram`](ai.md#engram-lxc) | `443` from the LAN | Open |
+| [`smith`](ai.md#smith-lxc) | Nothing | The egress proxy and Engram Cloud |
+
+A container's firewall works only while the datacenter firewall is on. `root` turns it on in [Configure the host](#configure-the-host), with every datacenter policy at `ACCEPT` and the host's own firewall off, so the host and every LXC without `firewall` keep their traffic. The OpenTofu token needs only `VM.Config.Network`, already in its role, for the rest.
+
+Turning a firewall on or off for an existing LXC reboots it once: `bpg/proxmox` reboots a container after any change to its interface.
 
 ### Container settings
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
 | Template | `local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst`, the latest Debian 13 template on 2026-11-29, downloaded by [Configure the host](#configure-the-host) | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md) |
-| Network | `eth0` on `vmbr0`, the address from `lxc.yaml` with `/24`, gateway `192.168.0.1` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
+| Network | `eth0` on `vmbr0`, the address from `lxc.yaml` with `/24`, gateway `192.168.0.1`. Through the Proxmox firewall only when `lxc.yaml` sets `firewall` ([Firewall](#firewall)) | [ADR-0022](../decisions/0022-ip-addressing-plan.md), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Disk | `disk` GB from `lxc.yaml`, 8 when unset, on `local-lvm`. A larger value grows the disk in place. A smaller one is also planned in place, but Proxmox cannot shrink a disk, so the deploy agent refuses the plan and marks the release as failed ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | |
 | Privileges | Unprivileged | |
 | Features | `nesting`, which Docker needs in an unprivileged container. The only feature flag a token other than `root@pam` may set, and only through `VM.Allocate` | |
@@ -519,6 +546,8 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 | [`platform/roles/squid/tasks/main.yaml`](../../platform/roles/squid/tasks/main.yaml) | The `squid` role, listed only by `egress-proxy`: Squid from the Debian packages ([Egress proxy](network.md#egress-proxy)) |
 | [`platform/roles/approval_bot/tasks/main.yaml`](../../platform/roles/approval_bot/tasks/main.yaml) | The `approval_bot` role, listed only by `egress-proxy`, after `squid`: the approval bot as a systemd service ([Approval bot](network.md#approval-bot)) |
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
+| [`platform/roles/base/tasks/egress.yaml`](../../platform/roles/base/tasks/egress.yaml) | Only for an LXC whose inventory sets `egress_proxy`, as `smith`: its way out through the egress proxy ([Egress](ai.md#egress)) |
+| [`platform/roles/base/defaults/main.yaml`](../../platform/roles/base/defaults/main.yaml) | The proxy addresses and the environment `platform/base.yaml` gives every task, empty for an LXC without `egress_proxy` |
 | [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Docker when `daemon.json` changes |
 | [`platform/roles/base/files/container-metrics.sh`](../../platform/roles/base/files/container-metrics.sh) | Writes the [container state](#container-state) to `containers.prom`, installed as `/usr/local/sbin/container-metrics` |
 | [`platform/roles/base/files/container-metrics.timer`](../../platform/roles/base/files/container-metrics.timer) | Runs [`container-metrics.service`](../../platform/roles/base/files/container-metrics.service) every minute |
@@ -534,6 +563,7 @@ Ansible reaches each container through the host ([ADR-0038](../decisions/0038-an
 | Change | How |
 |--------|-----|
 | Python | Installed first, with a raw command, if the template lacks it; every other task needs it |
+| Egress proxy | Only with `egress_proxy` in the inventory, before any package: `/etc/hosts`, apt over HTTPS through the proxy, and the proxy for Docker and its containers ([Egress](ai.md#egress), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md)). The run fails unless `docker info` reports the proxy, and restarts Docker while it reports another |
 | Debian 13 only | The run stops before any change on any other distribution or release |
 | Time zone | `Europe/Madrid`, the same as the host |
 | Docker repository | `https://download.docker.com/linux/debian`, `trixie`, `stable`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`. If Docker replaces the key, the run fails until the checksum in the role is updated |

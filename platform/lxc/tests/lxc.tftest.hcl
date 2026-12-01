@@ -61,4 +61,119 @@ run "container" {
     condition     = proxmox_virtual_environment_container.this.tags == tolist(["lxc", "web"])
     error_message = "The container must be tagged with its type and its domain."
   }
+
+  assert {
+    condition     = proxmox_virtual_environment_container.this.network_interface[0].firewall == false && length(proxmox_virtual_environment_firewall_options.this) == 0 && length(proxmox_virtual_environment_firewall_rules.this) == 0
+    error_message = "A container that declares no firewall must get none."
+  }
+}
+
+# A container whose outbound is limited, as smith's is (ADR-0032, ADR-0065):
+# inbound and outbound dropped except the declared rules and the monitoring
+# paths every LXC uses.
+run "container_with_outbound_firewall" {
+  command = plan
+
+  module {
+    source = "./platform/lxc"
+  }
+
+  variables {
+    name   = "smith"
+    domain = "ai"
+    vmid   = 207
+    ip     = "192.168.0.207"
+    cores  = 2
+    memory = 4096
+    disk   = 32
+    firewall = {
+      inbound = []
+      outbound = [
+        { dest = "192.168.0.206", port = 3128, comment = "Egress proxy" },
+        { dest = "192.168.0.205", port = 443, comment = "Engram Cloud" },
+      ]
+    }
+  }
+
+  assert {
+    condition     = proxmox_virtual_environment_container.this.network_interface[0].firewall == true
+    error_message = "The container's interface must go through the Proxmox firewall."
+  }
+
+  assert {
+    condition = (
+      proxmox_virtual_environment_firewall_options.this[0].container_id == 207 &&
+      proxmox_virtual_environment_firewall_options.this[0].enabled == true &&
+      proxmox_virtual_environment_firewall_options.this[0].input_policy == "DROP" &&
+      proxmox_virtual_environment_firewall_options.this[0].output_policy == "DROP"
+    )
+    error_message = "The firewall must be on, and drop what no rule accepts, inbound and outbound."
+  }
+
+  assert {
+    condition = (
+      proxmox_virtual_environment_firewall_options.this[0].ipfilter == true &&
+      proxmox_virtual_environment_firewall_options.this[0].macfilter == true &&
+      proxmox_virtual_environment_firewall_options.this[0].dhcp == false &&
+      proxmox_virtual_environment_firewall_options.this[0].radv == false
+    )
+    error_message = "The container must not use another address or MAC, nor serve DHCP or router advertisements."
+  }
+
+  assert {
+    condition = [
+      for rule in proxmox_virtual_environment_firewall_rules.this[0].rule :
+      "${rule.type} ${rule.action} ${rule.proto} ${coalesce(rule.source, "-")} ${coalesce(rule.dest, "-")}:${rule.dport}"
+      ] == [
+      "in ACCEPT tcp 192.168.0.202 -:12345",
+      "out ACCEPT tcp - 192.168.0.202:3100",
+      "out ACCEPT tcp - 192.168.0.206:3128",
+      "out ACCEPT tcp - 192.168.0.205:443",
+    ]
+    error_message = "The rules must be Prometheus scraping Alloy, Alloy pushing to Loki, then the declared rules, and nothing else."
+  }
+}
+
+# A container that only limits what reaches it, as engram does (ADR-0065):
+# its outbound stays open.
+run "container_with_inbound_firewall" {
+  command = plan
+
+  module {
+    source = "./platform/lxc"
+  }
+
+  variables {
+    name   = "engram"
+    domain = "ai"
+    vmid   = 205
+    ip     = "192.168.0.205"
+    cores  = 2
+    memory = 1024
+    disk   = 16
+    firewall = {
+      inbound = [
+        { source = "192.168.0.0/24", port = 443, comment = "HTTPS from the LAN" },
+      ]
+    }
+  }
+
+  assert {
+    condition = (
+      proxmox_virtual_environment_firewall_options.this[0].input_policy == "DROP" &&
+      proxmox_virtual_environment_firewall_options.this[0].output_policy == "ACCEPT"
+    )
+    error_message = "Without outbound rules, only the inbound must be dropped."
+  }
+
+  assert {
+    condition = [
+      for rule in proxmox_virtual_environment_firewall_rules.this[0].rule :
+      "${rule.type} ${rule.action} ${rule.proto} ${coalesce(rule.source, "-")} ${coalesce(rule.dest, "-")}:${rule.dport}"
+      ] == [
+      "in ACCEPT tcp 192.168.0.202 -:12345",
+      "in ACCEPT tcp 192.168.0.0/24 -:443",
+    ]
+    error_message = "With an open outbound, the rules must be Prometheus scraping Alloy, then the declared inbound rules."
+  }
 }

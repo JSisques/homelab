@@ -1,7 +1,10 @@
 # The LXC containers of the ai domain built so far: engram, where Engram Cloud
-# runs with its Postgres and a Traefik of its own (ADR-0057). Its address is
-# the one AdGuard Home resolves engram.homelab.jsisques.net to (ADR-0060), and
-# its size is fixed by ADR-0063. See docs/domains/ai.md.
+# runs with its Postgres and a Traefik of its own (ADR-0057), and smith, the
+# issue-to-pull-request agent (ADR-0058). engram's address is the one AdGuard
+# Home resolves engram.homelab.jsisques.net to (ADR-0060), and its size is
+# fixed by ADR-0063; smith's address is the only client the egress proxy
+# accepts (ADR-0061), and its size is fixed by ADR-0065. See
+# docs/domains/ai.md.
 all:
   hosts:
     engram:
@@ -30,3 +33,41 @@ all:
       # identity that decrypts is ENGRAM_BACKUP_AGE_IDENTITY in the .env,
       # which no LXC receives (docs/domains/ai.md#backup).
       engram_backup_recipient: age1n5ulm8a9rndutv05mln6ga9fskg6vvt0vfsdnnafhwlqr80amsksc8rcmw
+      # The Proxmox firewall (ADR-0065): only Traefik's 443 from the LAN,
+      # smith included, reaches it, besides Prometheus, which the LXC module
+      # adds. Its outbound stays open, for Let's Encrypt, the backup bucket
+      # and its images.
+      firewall:
+        inbound:
+          - source: 192.168.0.0/24
+            port: 443
+            comment: Engram Cloud through Traefik, from the LAN (ADR-0063)
+
+    smith:
+      vmid: 207
+      ip: 192.168.0.207
+      cores: 2
+      memory: 4096
+      disk: 32
+      # The Proxmox firewall (ADR-0032, ADR-0065): nothing reaches it, and it
+      # reaches only the egress proxy and Engram Cloud, besides the
+      # monitoring paths the LXC module adds. Everything else is dropped, DNS
+      # included.
+      firewall:
+        outbound:
+          - dest: 192.168.0.206
+            port: 3128
+            comment: The egress proxy, smith's only way to the internet (ADR-0032)
+          - dest: 192.168.0.205
+            port: 443
+            comment: Engram Cloud, directly, never through another proxy (ADR-0031)
+      # With no DNS, the base role writes these names to /etc/hosts, and
+      # sends apt, Docker and every container through the proxy (ADR-0065).
+      # The addresses are the ones the firewall above allows.
+      egress_proxy:
+        name: egress-proxy.homelab.jsisques.net
+        ip: 192.168.0.206
+        port: 3128
+      static_hosts:
+        - name: engram.homelab.jsisques.net
+          ip: 192.168.0.205

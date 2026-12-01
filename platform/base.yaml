@@ -15,6 +15,9 @@
     ansible_password: "{{ lookup('ansible.builtin.env', 'PROXMOX_ROOT_PASSWORD') }}"
     ansible_python_interpreter: /usr/bin/python3
     proxmox_vmid: "{{ vmid }}"
+  # The egress proxy, for an LXC that has no other way out, as smith
+  # (ADR-0065); nothing for every other LXC. From the base role's defaults.
+  environment: "{{ base_egress_environment }}"
   roles:
     - base
   tasks:

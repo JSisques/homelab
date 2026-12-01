@@ -130,6 +130,39 @@
       args:
         creates: /var/lib/vz/template/cache/{{ lxc_template }}
 
+    # The firewall of an LXC, which OpenTofu writes from its inventory, takes
+    # effect only while the datacenter firewall is on (ADR-0065). Turning it
+    # on needs Sys.Modify, which the OpenTofu token does not get, so root does
+    # it here. The datacenter policies accept everything and the host's own
+    # firewall stays off, so only an LXC that declares a firewall is filtered:
+    # the host and every other LXC keep their traffic as before.
+    - name: Read the datacenter and host firewall options
+      ansible.builtin.command: pvesh get {{ item }} --output-format json
+      loop:
+        - /cluster/firewall/options
+        - /nodes/{{ inventory_hostname }}/firewall/options
+      register: host_firewall_options
+      changed_when: false
+
+    - name: Turn on the datacenter firewall, accepting everything by default
+      ansible.builtin.command: >-
+        pvesh set /cluster/firewall/options --enable 1
+        --policy_in ACCEPT --policy_out ACCEPT
+      vars:
+        options: "{{ host_firewall_options.results[0].stdout | from_json }}"
+      when: >-
+        options.enable | default(0) | int != 1 or
+        options.policy_in | default('DROP') != 'ACCEPT' or
+        options.policy_out | default('ACCEPT') != 'ACCEPT'
+      changed_when: true
+
+    - name: Keep the host's own firewall off
+      ansible.builtin.command: pvesh set /nodes/{{ inventory_hostname }}/firewall/options --enable 0
+      vars:
+        options: "{{ host_firewall_options.results[1].stdout | from_json }}"
+      when: options.enable | default(1) | int != 0
+      changed_when: true
+
     # Grafana Alloy, with the same role and settings as every LXC (ADR-0048):
     # the system metrics of the machine, and host.prom in its textfile
     # directory. Before the reboot window, whose metric needs that directory.
