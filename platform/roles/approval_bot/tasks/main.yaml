@@ -1,0 +1,51 @@
+# The approval bot of the egress proxy (ADR-0032, ADR-0062): a systemd
+# service running network/approval-bot/ with the Python 3 of Debian 13.
+# Applied by platform/base.yaml to an LXC that lists it in lxc_roles, after
+# the squid role. Every task is idempotent: a second run reports no changes.
+#
+# platform/services.yaml writes the token after this role, so the service is
+# started by approval-bot.path once the secrets exist, not by this role.
+
+- name: Check the inventory lists the clients
+  ansible.builtin.assert:
+    that:
+      - squid_clients | default([]) | length > 0
+    fail_msg: "{{ inventory_hostname }} lists the approval_bot role without squid_clients (ADR-0062)"
+    quiet: true
+
+- name: Create the directory of the approval bot
+  ansible.builtin.file:
+    path: "{{ approval_bot_dir }}/approval_bot"
+    state: directory
+    mode: "0755"
+
+# Only the Python files: a cache left in the checkout never reaches the LXC.
+- name: Copy the approval bot
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ approval_bot_dir }}/approval_bot/"
+    mode: "0644"
+  loop: "{{ query('ansible.builtin.fileglob', role_path ~ '/../../../network/approval-bot/src/approval_bot/*.py') | sort }}"
+  notify: Restart the approval bot
+
+- name: Write the systemd units of the approval bot
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    mode: "0644"
+  loop:
+    - approval-bot.service
+    - approval-bot.path
+  notify: Restart the approval bot
+
+- name: Watch for the secrets, now and at every boot
+  ansible.builtin.systemd_service:
+    name: approval-bot.path
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Enable the approval bot at every boot
+  ansible.builtin.systemd_service:
+    name: approval-bot.service
+    enabled: true

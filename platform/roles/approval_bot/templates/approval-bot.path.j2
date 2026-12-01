@@ -1,0 +1,12 @@
+# Written by the approval_bot role of the homelab repository (ADR-0062).
+# Starts the approval bot once platform/services.yaml has written the secrets
+# of the LXC, which happens after the role on the first deploy.
+[Unit]
+Description=Start the approval bot once the secrets of the LXC exist
+
+[Path]
+PathExists={{ approval_bot_secrets }}
+Unit=approval-bot.service
+
+[Install]
+WantedBy=multi-user.target

@@ -517,6 +517,7 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 |------|----------|
 | [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml`, then the roles each LXC lists as `lxc_roles` |
 | [`platform/roles/squid/tasks/main.yaml`](../../platform/roles/squid/tasks/main.yaml) | The `squid` role, listed only by `egress-proxy`: Squid from the Debian packages ([Egress proxy](network.md#egress-proxy)) |
+| [`platform/roles/approval_bot/tasks/main.yaml`](../../platform/roles/approval_bot/tasks/main.yaml) | The `approval_bot` role, listed only by `egress-proxy`, after `squid`: the approval bot as a systemd service ([Approval bot](network.md#approval-bot)) |
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
 | [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Docker when `daemon.json` changes |
 | [`platform/roles/base/files/container-metrics.sh`](../../platform/roles/base/files/container-metrics.sh) | Writes the [container state](#container-state) to `containers.prom`, installed as `/usr/local/sbin/container-metrics` |
