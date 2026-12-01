@@ -28,7 +28,7 @@
     content: "{% for domain in squid_allowlist %}{{ domain }}\n{% endfor %}"
     dest: "{{ squid_lists_dir }}/permanent.txt"
     mode: "0644"
-  notify: Reconfigure Squid
+  register: squid_permanent
 
 # Only when missing: its entries belong to the approval bot, and a deploy
 # must not remove them.
@@ -44,7 +44,18 @@
     src: squid.conf.j2
     dest: /etc/squid/squid.conf
     mode: "0644"
-  notify: Reconfigure Squid
+  register: squid_config
+
+# Kept until the reconfigure succeeds, so a run that fails after writing
+# the files, or on a configuration Squid rejects, leaves it for the next
+# run. Otherwise that run would find the files unchanged and Squid would
+# keep the old lists, a removed domain still allowed.
+- name: Record a pending reconfigure
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ squid_pending }}"
+    mode: "0644"
+  when: squid_permanent.changed or squid_config.changed
 
 - name: Install Squid
   ansible.builtin.apt:
@@ -57,8 +68,29 @@
     state: started
     enabled: true
 
-- name: Apply a changed Squid configuration
-  ansible.builtin.meta: flush_handlers
+- name: Read the pending reconfigure
+  ansible.builtin.stat:
+    path: "{{ squid_pending }}"
+  register: squid_pending_file
+
+# A configuration Squid rejects fails the run here, before Squid is told to
+# load it, so the running proxy keeps the previous one.
+- name: Check the Squid configuration
+  ansible.builtin.command: squid -k parse
+  changed_when: false
+  when: squid_pending_file.stat.exists
+
+# Reloads the configuration and both allowlists without closing the
+# connections already open (ADR-0032).
+- name: Run squid -k reconfigure
+  ansible.builtin.command: squid -k reconfigure
+  changed_when: true
+  when: squid_pending_file.stat.exists
+
+- name: Clear the pending reconfigure
+  ansible.builtin.file:
+    path: "{{ squid_pending }}"
+    state: absent
 
 # systemd reports a Squid that exits at once as started, so the run checks
 # the process itself.

@@ -193,7 +193,7 @@ The permanent list:
 
 Claude Code's telemetry host, `http-intake.logs.us5.datadoghq.com`, is left out on purpose: smith turns telemetry off with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)).
 
-To allow a domain permanently, add it to `squid_allowlist` and merge. The deploy writes the file, checks the configuration with `squid -k parse` and runs `squid -k reconfigure`, which loads it without closing open connections. To allow one only for a while, the owner approves it from Telegram (#146).
+To allow a domain permanently, add it to `squid_allowlist` and merge. The deploy writes the file, checks the configuration with `squid -k parse` and runs `squid -k reconfigure`, which loads it without closing open connections. Until the reconfigure succeeds, `/etc/squid/reconfigure.pending` exists, and the next deploy runs it even if nothing else changed. To allow one only for a while, the owner approves it from Telegram (#146).
 
 ### Access log
 

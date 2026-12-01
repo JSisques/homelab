@@ -14,7 +14,7 @@
 | Port and filter | `3128`. Only `CONNECT` to port `443`, allowed when the host of the request is written exactly as an entry of the permanent or the temporary list. Hosts are compared without DNS lookups (`dstdomain -n`), so a subdomain or an IP address matches no entry |
 | Permanent list | `squid_allowlist` in `network/lxc.yaml`, written to `/etc/squid/allowlist/permanent.txt` on every deploy |
 | Temporary list | `/etc/squid/allowlist/temporary.txt`, created empty when missing and never written by a deploy. The approval bot owns it ([#146](https://github.com/JSisques/homelab/issues/146)) |
-| Reload | A deploy that changes the configuration or the permanent list runs `squid -k parse`, then `squid -k reconfigure` |
+| Reload | A deploy that changes the configuration or the permanent list runs `squid -k parse`, then `squid -k reconfigure`. The change is recorded in `/etc/squid/reconfigure.pending` until the reconfigure succeeds, so a deploy that fails in between leaves it to the next one |
 | Access log | `/var/log/squid/access.log`, for the approval bot, and the systemd journal, which Alloy ships to Loki as `unit="squid.service"` ([ADR-0047](0047-monitoring-stack.md)) |
 | Claude Code telemetry | `http-intake.logs.us5.datadoghq.com`, recorded in [ADR-0035](0035-hermes-credentials.md), is not allowed. smith turns Claude Code's telemetry off instead |
 
@@ -32,6 +32,7 @@ The base allowlist: `github.com`, `api.github.com`, `codeload.github.com`, `obje
 - Squid is upgraded with every other package by the base role's `apt dist-upgrade`.
 - The deploy agent's [health check](../domains/control.md#health-check) only reads Docker containers, so it does not see Squid. The role fails the deploy if `squid -k parse` rejects the configuration or `squid -k check` finds no running Squid.
 - A configuration Squid rejects fails the deploy before Squid is told to load it. The running proxy keeps the previous one, but would not start with the new one after a reboot until it is fixed.
+- Without the pending record, a deploy that wrote the files and then failed would leave the next one with nothing changed to notice: Squid would keep the old lists, and a domain removed from them would stay allowed.
 - A new permanent domain is a change to `network/lxc.yaml`, reviewed like any other.
 - smith must set `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` for Claude Code. If it does not, its telemetry is denied and shows in Loki.
 - The `smith` LXC must use CT `207` and `192.168.0.207`, or the proxy refuses it.

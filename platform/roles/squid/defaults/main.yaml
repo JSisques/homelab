@@ -16,3 +16,7 @@ squid_allowlist: []
 # squid_allowlist on every run; temporary.txt belongs to the approval bot
 # (#146) and is only created, empty, when it is missing.
 squid_lists_dir: /etc/squid/allowlist
+
+# Exists while a changed configuration or list waits for squid -k
+# reconfigure, so a failed run leaves the reconfigure to the next one.
+squid_pending: /etc/squid/reconfigure.pending
