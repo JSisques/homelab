@@ -1,6 +1,6 @@
 # ADR-0067: The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md): OpenCode 2 from `@opencode/cli`, gentle-ai and CodeGraph in the image, and no `OPENCODE_API_KEY`
 - **Date:** 2026-12-01
 
 ## Decision

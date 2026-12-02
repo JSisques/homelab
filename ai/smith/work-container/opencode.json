@@ -2,11 +2,28 @@
   "$schema": "https://opencode.ai/config.json",
   "autoupdate": false,
   "share": "disabled",
+  "model": "claude-agent/sonnet",
+  "small_model": "claude-agent/sonnet",
   "mcp": {
-    "engram": {
+    "codegraph": {
       "type": "local",
-      "command": ["engram", "mcp"],
-      "enabled": true
+      "command": ["codegraph", "serve", "--mcp"]
     }
+  },
+  "agent": {
+    "gentle-orchestrator": { "model": "claude-agent/opus", "variant": "medium" },
+    "gentle-ai-verify": { "model": "claude-agent/opus", "variant": "medium" },
+    "jd-judge-a": { "model": "claude-agent/opus", "variant": "medium" },
+    "review-refuter": { "model": "claude-agent/opus", "variant": "medium" },
+    "review-risk": { "model": "claude-agent/opus", "variant": "medium" },
+    "gentleman": { "model": "claude-agent/sonnet", "variant": "medium" },
+    "gentle-ai-explore": { "model": "claude-agent/sonnet", "variant": "medium" },
+    "gentle-ai-worker": { "model": "claude-agent/sonnet", "variant": "medium" },
+    "jd-fix-agent": { "model": "claude-agent/sonnet", "variant": "medium" },
+    "jd-judge-b": { "model": "claude-agent/sonnet", "variant": "medium" },
+    "review-readability": { "model": "claude-agent/sonnet", "variant": "medium" },
+    "review-reliability": { "model": "claude-agent/sonnet", "variant": "medium" },
+    "review-resilience": { "model": "claude-agent/sonnet", "variant": "medium" },
+    "review-validator": { "model": "claude-agent/sonnet", "variant": "medium" }
   }
 }

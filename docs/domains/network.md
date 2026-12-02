@@ -188,7 +188,7 @@ The permanent list:
 |--------|-----|
 | `github.com`, `api.github.com`, `codeload.github.com`, `objects.githubusercontent.com` | Clones, the API, archives and release assets |
 | `api.anthropic.com` | Claude Code ([ADR-0035](../decisions/0035-hermes-credentials.md)) |
-| `opencode.ai` | The OpenCode Go endpoint ([#139](https://github.com/JSisques/homelab/issues/139)) |
+| `opencode.ai` | OpenCode's own service. Added for the OpenCode Go endpoint ([#139](https://github.com/JSisques/homelab/issues/139)), which smith no longer uses ([ADR-0069](../decisions/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)). Removed once the [access log](#access-log) shows OpenCode 2 never reaches it |
 | `registry.npmjs.org` | npm packages, including those OpenCode downloads for its providers |
 | `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `smith` LXC itself, over HTTPS: Debian, Docker and Grafana Alloy, as the platform base role installs them ([Egress](ai.md#egress), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md)) |
 | `ghcr.io`, `pkg-containers.githubusercontent.com` | The [smith work container image](ai.md#work-container-image): the registry, and the host it redirects layer downloads to ([ADR-0067](../decisions/0067-smith-work-container-image-built-by-ci-on-ghcr.md)) |

@@ -36,9 +36,9 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0030](0030-hermes-issue-to-pull-request-agent.md) | Hermes turns labelled issues into pull requests, and only the owner merges | Amended by ADR-0058 |
 | [0031](0031-hermes-engram-memory-scope.md) | Hermes shares Engram memory only for the projects it works on | Amended by ADR-0057 and ADR-0058 |
 | [0032](0032-hermes-network-egress.md) | Hermes cannot reach the LAN, and reaches the internet only through an allowlist proxy | Amended by ADR-0058 |
-| [0033](0033-hermes-models-and-budget.md) | Hermes runs on fixed-cost subscriptions, with Opus only for orchestration and verification | Amended by ADR-0058 |
+| [0033](0033-hermes-models-and-budget.md) | Hermes runs on fixed-cost subscriptions, with Opus only for orchestration and verification | Amended by ADR-0058, ADR-0069 |
 | [0034](0034-per-lxc-secrets.md) | Each LXC receives only the secrets it declares | Accepted |
-| [0035](0035-hermes-credentials.md) | Hermes credentials are generated once from the owner's PC and stored in the `.env` | Amended by ADR-0058 |
+| [0035](0035-hermes-credentials.md) | Hermes credentials are generated once from the owner's PC and stored in the `.env` | Amended by ADR-0058, ADR-0069 |
 | [0036](0036-opentofu-root-module-at-repository-root.md) | The OpenTofu root module lives at the repository root | Accepted |
 | [0037](0037-tailscale-second-access-path.md) | Tailscale is a second access path alongside WireGuard | Accepted (placement proposed) |
 | [0038](0038-ansible-reaches-lxc-through-the-host.md) | Ansible reaches every LXC through the Proxmox host, with `pct exec` | Accepted |
@@ -70,9 +70,10 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0063](0063-engram-lxc-compose-and-managed-users.md) | The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand | Accepted |
 | [0064](0064-engram-backup-with-age-to-its-own-bucket.md) | The Engram database is dumped daily, encrypted with age for a public recipient, to a bucket of its own made by hand | Accepted |
 | [0065](0065-smith-lxc-and-the-proxmox-firewall.md) | An LXC declares its Proxmox firewall in its inventory, and smith reaches only the egress proxy and Engram Cloud | Accepted |
-| [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Accepted |
-| [0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md) | The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder | Accepted |
+| [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Amended by ADR-0069 |
+| [0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md) | The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder | Amended by ADR-0069 |
 | [0068](0068-smith-daemon-service-and-rules.md) | smith's daemon is a systemd service with Debian's python3-cryptography, and reads who changed an issue from its timeline and its edit history | Accepted |
+| [0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md) | The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude | Accepted |
 
 ## Statuses
 

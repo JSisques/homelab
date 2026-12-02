@@ -1,13 +1,24 @@
 #!/bin/sh
-# Enrolls the project of this run, so Engram's autosync replicates it, runs
-# the command, then waits for autosync to push what the run saved. The daemon
-# names the project in ENGRAM_PROJECT, one of those granted to smith
-# (docs/domains/ai.md#managed-users). Without it, the command runs alone and
-# its memories are lost with the container.
+# Indexes the clone with CodeGraph, enrolls the project of this run, so
+# Engram's autosync replicates it, runs the command, then waits for autosync
+# to push what the run saved. The daemon names the project in ENGRAM_PROJECT,
+# one of those granted to smith (docs/domains/ai.md#managed-users). Without
+# it, the command runs alone and its memories are lost with the container.
 set -eu
 
+# Every run on a clone starts from a new CodeGraph index, and leaves none: an
+# index written while pull request code ran is never read again (ADR-0069).
+# A failed init stops the run instead of running without the index.
+if [ -e .git ]; then
+  rm -rf .codegraph
+  gentle-ai codegraph init --cwd "$PWD" >/dev/null
+  trap 'rm -rf "$PWD/.codegraph"' EXIT
+fi
+
 if [ -z "${ENGRAM_PROJECT:-}" ]; then
-  exec "$@"
+  status=0
+  "$@" || status=$?
+  exit "$status"
 fi
 
 engram cloud config --server "$ENGRAM_CLOUD_SERVER" >/dev/null

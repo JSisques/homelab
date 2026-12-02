@@ -1174,9 +1174,8 @@ jobs:
       - name: Build the image
         run: docker build -t "$IMAGE" "$CONTEXT"
       # Each tool answers with the version the Dockerfile pins, so what
-      # Renovate updates is what runs (ADR-0067). OpenCode starts Engram's MCP
-      # server from its configuration.
-      - name: Check the pinned versions and the Engram MCP server
+      # Renovate updates is what runs (ADR-0067).
+      - name: Check the pinned versions
         run: |
           status=0
           pin() { sed -n "s/^ARG $1=//p" "$CONTEXT/Dockerfile"; }
@@ -1187,17 +1186,78 @@ jobs:
             fi
           }
           run() { docker run --rm "$IMAGE" "$@"; }
-          node=$(sed -n 's|^FROM node:\([0-9.]*\)-.*|\1|p' "$CONTEXT/Dockerfile")
+          # The work container and the stage that downloads gentle-ai share it.
+          node=$(awk -F'[:-]' '/^FROM node:/ { print $2; exit }' "$CONTEXT/Dockerfile")
           engram=$(sed -n 's|^FROM ghcr.io/gentleman-programming/engram:v\([0-9.]*\)@.*|\1|p' "$CONTEXT/Dockerfile")
           expect node "$(run node --version)" "v$node"
           expect pnpm "$(run pnpm --version)" "$(pin PNPM_VERSION)"
-          expect opencode "$(run opencode --version)" "$(pin OPENCODE_VERSION)"
+          expect opencode "$(run opencode --version)" "opencode v$(pin OPENCODE_VERSION)"
           expect claude "$(run claude --version)" "$(pin CLAUDE_CODE_VERSION) (Claude Code)"
+          expect codegraph "$(run codegraph --version)" "$(pin CODEGRAPH_VERSION)"
+          expect gentle-ai "$(run gentle-ai --version)" "gentle-ai $(pin GENTLE_AI_VERSION)"
           expect engram "$(run engram version)" "engram $engram"
-          if ! run opencode mcp list 2>&1 | grep -q 'engram.*connected'; then
-            echo "::error file=$CONTEXT/opencode.json::OpenCode does not connect to Engram's MCP server"
-            status=1
-          fi
+          exit "$status"
+      # gentle-ai as ADR-0069 sets it up: every agent on the Claude model
+      # opencode.json gives it, native review on, telemetry off, and only the
+      # local MCP servers of Engram and CodeGraph. A remote one, such as
+      # Context7, would be a way out for the Claude token.
+      - name: Check gentle-ai, the models and the MCP servers
+        run: |
+          status=0
+          fail() { echo "::error file=$1::$2"; status=1; }
+          # OpenCode's first call starts its background server, which connects
+          # the MCP servers after it answers.
+          out=$RUNNER_TEMP/opencode
+          mkdir "$out" && chmod 777 "$out"
+          docker run --rm --entrypoint sh -v "$out:/out" "$IMAGE" -c '
+            opencode debug agents > /out/agents.json
+            opencode debug config > /out/config.json
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              opencode mcp list > /out/mcp.txt 2>&1
+              grep -q "engram.*connected" /out/mcp.txt && grep -q "codegraph.*connected" /out/mcp.txt && break
+              sleep 3
+            done'
+          wrong=$(jq -r --slurpfile agents "$out/agents.json" '
+            (.agent | to_entries[]) as $want
+            | ($agents[0][] | select(.id == $want.key) | .model) as $got
+            | (if $got then "\($got.providerID)/\($got.id) \($got.variant)" else "no model" end) as $runs
+            | select($runs != "\($want.value.model) \($want.value.variant)")
+            | "\($want.key) runs on \($runs), not \($want.value.model) \($want.value.variant)"' \
+            "$CONTEXT/opencode.json")
+          [ -z "$wrong" ] || fail "$CONTEXT/opencode.json" "$(echo "$wrong" | paste -sd ';' -)"
+          missing=$(jq -r '.agent | keys[]' "$CONTEXT/opencode.json" | sort |
+            comm -13 - <(jq -r '.[].id | select(startswith("gentle") or startswith("jd-") or startswith("review-"))' "$out/agents.json" | sort))
+          [ -z "$missing" ] || fail "$CONTEXT/opencode.json" "gentle-ai agents without a model here: $(echo "$missing" | xargs)"
+          servers=$(jq -r '[.[].info.mcp.servers // {} | keys[]] | unique | join(" ")' "$out/config.json")
+          [ "$servers" = "codegraph engram" ] || fail "$CONTEXT/Dockerfile" "the MCP servers are '$servers', not 'codegraph engram'"
+          for server in engram codegraph; do
+            grep -q "$server.*connected" "$out/mcp.txt" || fail "$CONTEXT/opencode.json" "OpenCode does not connect to the $server MCP server"
+          done
+          review=$(docker run --rm "$IMAGE" gentle-ai review mode status | head -n 1)
+          [ "$review" = "receipt-driven development: on (decided by default)" ] || fail "$CONTEXT/Dockerfile" "native review is '$review'"
+          telemetry=$(docker run --rm "$IMAGE" gentle-ai telemetry status | head -n 1)
+          [ "$telemetry" = "telemetry: disabled (source: state)" ] || fail "$CONTEXT/Dockerfile" "gentle-ai's telemetry is '$telemetry'"
+          exit "$status"
+      # Every run on a clone starts from a new CodeGraph index and leaves
+      # none, even when the clone holds one from before (ADR-0069).
+      - name: Check the CodeGraph index of every run
+        run: |
+          status=0
+          fail() { echo "::error file=$CONTEXT/entrypoint.sh::$1"; status=1; }
+          docker volume create smith-clone >/dev/null
+          docker run --rm --user 0 -v smith-clone:/workspace --entrypoint chown "$IMAGE" 1000:1000 /workspace
+          in_clone() { docker run --rm -v smith-clone:/workspace "$@"; }
+          in_clone --entrypoint sh "$IMAGE" -c 'git init -q && echo "export const a = 1;" > a.ts && git add a.ts &&
+            git -c user.name=ci -c user.email=ci@example.com commit -qm init'
+          in_clone "$IMAGE" sh -c 'codegraph status | grep -q "Files: *1" && touch .codegraph/from-run-1' ||
+            fail "the first run did not start with an index of the clone"
+          # Expanded by the container's shell, in the clone.
+          # shellcheck disable=SC2016
+          in_clone --entrypoint sh "$IMAGE" -c '[ ! -e .codegraph ] && [ -z "$(git status --porcelain)" ]' ||
+            fail "the first run left an index or changes in the clone"
+          in_clone --entrypoint sh "$IMAGE" -c 'mkdir -p .codegraph && touch .codegraph/left-behind'
+          in_clone "$IMAGE" sh -c '[ ! -e .codegraph/left-behind ] && codegraph status | grep -q "Files: *1"' ||
+            fail "the second run read an index left in the clone"
           exit "$status"
       # No GitHub credential, nor any other, is in the image: not in its
       # environment, not in its history, not in any layer, even one a later

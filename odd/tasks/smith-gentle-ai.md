@@ -1,0 +1,36 @@
+Objective: issue #157, gentle-ai in the smith work container: OpenCode with the gentle-ai orchestrator, models per agent, Engram Cloud, CodeGraph and native review (ADR-0033). Done before #153 at the owner's request (L2).
+Branch: feat/smith-gentle-ai. Delivery: single-pr (one behaviour: the configured image, its checks and docs; size exception explained if over 400 lines).
+Test runner: hadolint, docker build + the CI job "smith work container" steps run locally (Docker Desktop, Git Bash), actionlint, lychee --offline, Renovate local extract.
+
+## Specs
+
+- S1: "`gentle-ai install` runs while the image is built, non-interactive (`--agent opencode --scope global` with the components the owner uses, previewed with `--dry-run`), at a pinned version updated by Renovate. The configuration holds no secrets; credentials still arrive only at run time (#151)"
+- S2 (rewritten by L4): "Models per agent, as ADR-0033 says: the gentle-ai orchestrator and verification on Claude Opus through the Claude Code binary". Exploration and implementation: "Vamos a usar claude para todo mejoor, no tengo suscripción de opencode go" (L4). Every agent runs on `claude-agent/<model>` with variant `medium`: Opus for `gentle-orchestrator` (ADR-0033) and for the agents the owner runs on Opus (`gentle-ai-verify`, `jd-judge-a`, `review-refuter`, `review-risk`); Sonnet for every other agent. Amends ADR-0033.
+- S3: "Engram points at `https://engram.homelab.jsisques.net` with the smith managed token, never at a local Engram server"
+- S4: "**CodeGraph:** every run starts with `gentle-ai codegraph init --cwd <worktree>`. No index is kept between runs: an index written by a container that ran pull request code is never reused"
+- S5: "**Native review (RDD) stays enabled.** Without a terminal it reviews high-risk changes without asking. Its Opus use counts in the quota logged per issue (#154)"
+- AC1: "`opencode` in the container lists the gentle-ai agents, each with the model this issue sets"
+- AC2: "A run on a sample repository creates `.codegraph/` at start, and a second run starts without it"
+- AC3: "`gentle-ai review mode status` reports review as enabled"
+- AC4: "A memory saved during a run lands in Engram Cloud under a granted project, with a `smith/` `topic_key`"
+- AC5: "Renovate detects the pinned gentle-ai version"
+- DoD1: "Documentation updated in the same PR, as the documentation policy requires"
+- DoD2: "Any new check is added in the same PR as the first code it checks (ADR-0023)"
+- Assumption A1 (evidence L3): S2 needs OpenCode 2. The `claude-agent` provider, which runs the unmodified Claude Code binary, exists in OpenCode v2.4.3 and not in v1.19.6. npm `opencode-ai` stops at 1.19.6; OpenCode 2 is `@opencode/cli`. The image moves to it, which amends ADR-0067.
+- Assumption A2: a run that needs a model answer (AC4 through a model) needs the real Claude token: post-release check. AC4's path without a model is the existing "Engram config" CI step. With no OpenCode Go, `SMITH_OPENCODE_API_KEY` and #139 are no longer needed.
+- Assumption A3: "the components the owner uses" minus Context7. Context7 is a remote MCP server (`https://mcp.context7.com/mcp`) that receives free-text queries; allowing it in the egress proxy would give an injected instruction a channel to carry the Claude token out, which ADR-0058's accepted risk rules out. Components: engram, skills, gga, persona; CodeGraph installed by npm, since `gentle-ai install` has no flag for community tools.
+
+## Tasks
+
+- T1 [S1-S5, A1, A3] inline: Dockerfile on OpenCode 2 (`@opencode/cli` 2.4.3) with gentle-ai 5.1.0 (release binary checked against checksums.txt, own stage) installed at build, `configure.mjs` merging `opencode.json` (models, settings, CodeGraph MCP) and appending smith's AGENTS.md, CodeGraph 1.6.7, telemetry off; entrypoint deletes, inits and deletes `.codegraph/` on a clone. Status: done (see commit in L6). Image builds; configure: "14 agents with their models"
+- T2 [AC1, AC2, AC3, AC5, DoD2] inline: CI job "smith work container": pinned versions (+codegraph, gentle-ai), new step "Check gentle-ai, the models and the MCP servers", new step "Check the CodeGraph index of every run". Status: done. Run locally through a docker:cli harness (bash -e -o pipefail, yq-extracted step scripts): 4 steps GREEN. RED: model mismatch (verify opus vs sonnet) fails with "gentle-ai-verify runs on claude-agent/opus medium, not claude-agent/sonnet medium"; Context7 added fails "the MCP servers are 'codegraph context7 engram'"; entrypoint without delete fails both CodeGraph claims; agent without model fails the build in configure.mjs. hadolint, shellcheck, actionlint clean; no line over 160. AC5: Renovate 43 local extract finds Gentleman-Programming/gentle-ai (github-releases, extractVersion), @opencode/cli, @colbymchenry/codegraph
+- T3 [DoD1] inline: ADR-0069 (amends 0033, 0035, 0066, 0067), ai.md, network.md, repository.md, post-release checks, decisions README; `SMITH_OPENCODE_API_KEY` out of .env.example; inventory comments and tftest message. Status: done. lychee --offline 0 errors; git diff --check clean; gitleaks on the changed files: no leaks
+- Risk: item 2 (what runs next to the Claude token, the MCP servers it can reach) and item 5 (dependencies and the image the LXC runs). Independent verifier required. Not run locally: the "Engram config" CI step (needs its Engram Cloud harness; the entrypoint path it uses is unchanged) and `tofu test` (only an error message changed).
+
+## Log
+
+- L1 (2026-12-02, user): "TEnemos que hacer la issue https://github.com/JSisques/homelab/issues/153"
+- L2 (2026-12-02, user answer): #157 is open and #153 depends on it: "Do #157 first".
+- L3 (evidence, 2026-12-02): `gh api repos/anomalyco/opencode/git/trees/v2.4.3` has `packages/core/src/plugin/provider/claude-agent/`; the v1.19.6 tree has no claude-agent. opencode.ai/docs/providers: "Claude Agent runs Claude Code on your machine, so install Claude Code 2.1.248 or later", models `claude-agent/opus#high`. `npm view @opencode/cli version` = 2.4.3. gentle-ai v5.1.0 release asset `gentle-ai_5.1.0_linux_amd64.tar.gz` with `checksums.txt`. The owner's gentle-ai state: components engram, skills, context7, gga, persona; community tool codegraph.
+- L4 (2026-12-02, user answer to the OpenCode Go model question): "Vamos a usar claude para todo mejoor, no tengo suscripción de opencode go"
+- L5 (evidence, scratch image node:24.23.0 + @opencode/cli 2.4.3 + gentle-ai 5.1.0): `gentle-ai install --agent opencode --scope global --component engram,skills,context7,gga,persona` with `GENTLE_AI_ENGRAM_BIN=/usr/local/bin/engram` exits 0 and writes 14 agents (gentle-orchestrator default, gentleman, gentle-ai-explore/worker/verify, jd-*, review-*) with no `model`; MCP `engram` = `/usr/local/bin/engram mcp --tools=agent`. Writing `model_assignments` to `~/.gentle-ai/state.json` and running `gentle-ai sync` changes nothing: only the TUI writes models, so the image sets them. `gentle-ai review mode status`: "receipt-driven development: on (decided by default)". `opencode debug agents` lists agents. OpenCode Go IDs checked in models.dev (`opencode-go`), unused after L4. The owner's CodeGraph MCP: `codegraph serve --mcp`, npm `@colbymchenry/codegraph` (latest 1.6.7).

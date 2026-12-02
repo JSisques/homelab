@@ -1,6 +1,6 @@
 # ADR-0033: Hermes runs on fixed-cost subscriptions, with Opus only for orchestration and verification
 
-- **Status:** Accepted. Amended by [ADR-0058](0058-smith-agent-daemon-and-work-container.md): the Claude Code token lives only in the disposable work container
+- **Status:** Accepted. Amended by [ADR-0058](0058-smith-agent-daemon-and-work-container.md): the Claude Code token lives only in the disposable work container. Amended by [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md): there is no OpenCode Go subscription, and every agent runs on Claude, Opus or Sonnet
 - **Date:** 2026-11-28
 
 ## Decision
