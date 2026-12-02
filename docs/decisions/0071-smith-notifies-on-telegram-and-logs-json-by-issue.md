@@ -16,7 +16,7 @@
 | An issue or a pull request is blocked | `<repo>#<n> blocked: <reason> <link>`, the reason of its comment |
 | A run reports an exhausted quota | `<where>: a quota is exhausted. smith stops and tries again at <time> UTC, on the same models.`, once per pause |
 
-A send that fails is logged and never stops the cycle: the owner still has the comment on GitHub. The token never reaches a log line.
+Each message gets one attempt: a send that fails is logged as `notify_failed` and never stops the cycle, and it is not retried. A ready pull request and a block still reach the owner on GitHub, through the review request and the `smith is blocked` comment. An exhausted quota has no GitHub counterpart: when that message is lost, the pause is seen only in the log, by its `quota_exhausted` line. The token never reaches a log line.
 
 **Telegram through Squid.** `api.telegram.org` joins the permanent allowlist of the egress proxy, which the daemon reaches through `HTTPS_PROXY`, as it reaches GitHub. Squid allows by source address, so the work container can reach it too, with no token of its own.
 
@@ -51,6 +51,7 @@ sum by (issue) (sum_over_time({unit="smith-daemon.service"} | json | event="usag
 - The journal is no longer `LEVEL message` text: a reader uses `jq`, or Loki's `json` parser. The CI check reads it the same way.
 - The tokens are the input, output, reasoning and cache tokens of Claude Code, not the quota Anthropic counts, which it does not publish. They show which issues use the most, and whether a cap is needed ([ADR-0033](0033-hermes-models-and-budget.md)).
 - A run that ends before OpenCode starts, or an image older than this decision, logs `usage_unknown`.
+- A notification lost while Telegram or the proxy is down is not sent again. For an exhausted quota, the owner learns of the pause only from the log until smith resumes.
 
 ## Alternatives rejected
 

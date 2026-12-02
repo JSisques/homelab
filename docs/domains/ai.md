@@ -485,7 +485,7 @@ smith's bot, `@JSisquesSmithBot`, sends the owner's chat (`SMITH_TELEGRAM_CHAT_I
 | An issue or a pull request is blocked | `JSisques/skills#7 blocked: <reason> https://github.com/JSisques/skills/issues/7` |
 | A run reports an exhausted quota | `JSisques/skills#7: a quota is exhausted. smith stops and tries again at 14:05 UTC, on the same models.`, once per pause |
 
-A send that fails is a `notify_failed` line in the log, and the daemon goes on: the comment on GitHub is still there.
+Each message gets one attempt. A send that fails is a `notify_failed` line in the log, is not retried, and the daemon goes on. A ready pull request and a block are also on GitHub, as the review request and the `smith is blocked` comment; an exhausted quota is only in the log, as its `quota_exhausted` line.
 
 #### Logs
 

@@ -77,7 +77,8 @@ class Telegram:
 
 class TelegramNotifier:
     """Logs every notification, then sends it. A failed send is logged and
-    never stops the cycle: the owner still has the comment on GitHub."""
+    never stops the cycle. It is not retried: a ready pull request and a
+    block are also on GitHub, an exhausted quota only in the log (ADR-0071)."""
 
     def __init__(self, telegram: Telegram) -> None:
         self._telegram = telegram
