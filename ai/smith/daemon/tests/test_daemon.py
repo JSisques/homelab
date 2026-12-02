@@ -148,8 +148,29 @@ def test_it_refuses_to_start_without_the_private_key(monkeypatch, caplog):
     from smith_daemon.__main__ import main
 
     monkeypatch.delenv("SMITH_WORK_APP_PRIVATE_KEY", raising=False)
-    assert main(["--owner", OWNER, "--client-id", "Iv23x"]) == 1
+    assert main(["--owner", OWNER, "--client-id", "Iv23x", "--image", "smith:x"]) == 1
     assert "SMITH_WORK_APP_PRIVATE_KEY" in caplog.text
+
+
+def test_it_refuses_to_start_without_the_work_container_credentials(monkeypatch, caplog):
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from smith_daemon.__main__ import main
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    monkeypatch.setenv("SMITH_WORK_APP_PRIVATE_KEY", base64.b64encode(pem).decode())
+    monkeypatch.delenv("SMITH_CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    monkeypatch.setenv("SMITH_ENGRAM_TOKEN", "egc_live_x")
+    assert main(["--owner", OWNER, "--client-id", "Iv23x", "--image", "smith:x"]) == 1
+    assert "SMITH_CLAUDE_CODE_OAUTH_TOKEN" in caplog.text
 
 
 def test_comments_by_someone_else_never_reach_the_worker(github):

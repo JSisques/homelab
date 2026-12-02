@@ -1,0 +1,214 @@
+"""smith's work (ADR-0070): an issue becomes a pull request, and each smith
+pull request is worked until it is merged or closed, within 3 CI attempts.
+
+A run prepares the clones, starts the work container, and then, outside the
+container, pushes and writes to GitHub. What a comment says is decided here,
+never copied from the run's output, which can carry text from the repository.
+"""
+
+import logging
+from collections.abc import Callable
+from datetime import datetime
+from typing import Protocol
+
+from smith_daemon.daemon import BLOCKED, WORKING, GitHubPort, Job, Notifier, QuotaPause, block
+from smith_daemon.model import Issue, PullRequest
+from smith_daemon.rules import (
+    ReviewJob,
+    attempt_number,
+    issue_number,
+    pending,
+    review_section,
+    work_prompt,
+)
+from smith_daemon.runner import Outcome
+from smith_daemon.workspace import GitError, Run
+
+log = logging.getLogger("smith_daemon")
+
+ATTEMPTS = 3
+DELIVERY = """
+## How to deliver
+
+Commit your work on the current branch with Conventional Commits messages. Do
+not push, open pull requests or call the GitHub API: smith does that after you
+finish.
+"""
+
+
+class SmithGitHub(GitHubPort, Protocol):
+    def bot_login(self) -> str: ...
+    def bot_identity(self, repo: str) -> tuple[str, str]: ...
+    def git_token(self, repo: str) -> str: ...
+    def default_branch(self, repo: str) -> str: ...
+    def issue(self, repo: str, number: int) -> Issue: ...
+    def smith_pull_requests(self, repo: str) -> list[PullRequest]: ...
+    def create_pull_request(
+        self, repo: str, head: str, base: str, title: str, body: str
+    ) -> int: ...
+    def request_review(self, repo: str, number: int, login: str) -> None: ...
+
+
+class Clones(Protocol):
+    def prepare(
+        self,
+        repo: str,
+        number: int,
+        token: str,
+        base: str,
+        identity: tuple[str, str],
+        existing: bool,
+    ) -> Run: ...
+    def collect(self, run: Run) -> list[str]: ...
+    def push(self, run: Run, token: str) -> str: ...
+    def remove(self, run: Run) -> None: ...
+
+
+class Container(Protocol):
+    def run(self, name: str, work, project: str, prompt: str) -> Outcome: ...
+
+
+def attempt_comment(sha: str, attempt: int) -> str:
+    return f"smith pushed {sha}: CI attempt {attempt} of {ATTEMPTS}."
+
+
+class Smith:
+    def __init__(
+        self,
+        github: SmithGitHub,
+        owner: str,
+        clones: Clones,
+        container: Container,
+        notifier: Notifier,
+        pause: QuotaPause,
+        clock: Callable[[], datetime],
+    ) -> None:
+        self.github = github
+        self.owner = owner
+        self.clones = clones
+        self.container = container
+        self.notifier = notifier
+        self.pause = pause
+        self.clock = clock
+        self._jobs: dict[tuple[str, int], ReviewJob] = {}
+
+    # An issue (Worker)
+
+    def run(self, issue: Issue, prompt: str) -> bool:
+        repo, number = issue.repo, issue.number
+        ref = f"{repo}#{number}"
+        base = self.github.default_branch(repo)
+        outcome, commits, run = self._run(repo, number, base, prompt + DELIVERY, existing=False)
+        try:
+            if outcome.quota:
+                self.pause.start(self.clock(), ref)
+                return False
+            reason = _failure(outcome, commits)
+            if reason:
+                block(self.github, self.notifier, issue, reason)
+                return True
+            token = self.github.git_token(repo)
+            sha = self.clones.push(run, token)
+            body = f"Closes #{number}\n\n" + "\n".join(f"- {subject}" for subject in commits)
+            pr = self.github.create_pull_request(repo, run.branch, base, commits[0], body)
+            self.github.request_review(repo, pr, self.owner)
+            self.github.comment(repo, pr, attempt_comment(sha, 1))
+            self.github.comment(repo, number, f"smith opened #{pr} for this issue.")
+            self.github.remove_label(repo, number, WORKING)
+            self.notifier.notify(f"{ref}: pull request #{pr} is ready for review.")
+            log.info("opened %s#%s for %s", repo, pr, ref)
+            return True
+        finally:
+            self.clones.remove(run)
+
+    # The review queue (ReviewQueue)
+
+    def pending(self) -> list[Job]:
+        bot = self.github.bot_login()
+        prs = [
+            pr
+            for repo in self.github.repositories()
+            for pr in self.github.smith_pull_requests(repo)
+        ]
+        jobs = pending(prs, bot, self.owner)
+        self._jobs = {(job.pr.repo, job.pr.number): job for job in jobs}
+        return [Job("review", job.pr.repo, job.pr.number) for job in jobs]
+
+    def review(self, job: Job) -> bool:
+        review = self._jobs.get((job.repo, job.number))
+        if review is None:
+            return False
+        pr = review.pr
+        ref = f"{pr.repo}#{pr.number}"
+        made = attempt_number(pr, self.github.bot_login(), self.owner) - 1
+        if review.failing and made >= ATTEMPTS:
+            self._block_pull_request(
+                pr,
+                f"CI is still failing after {ATTEMPTS} attempts: {', '.join(review.failing)}. "
+                f"The pull request stays open; comment on it to have smith try again.",
+            )
+            return True
+        if BLOCKED in pr.labels:
+            # The owner commented after the block: that comment reset the counter.
+            self.github.remove_label(pr.repo, pr.number, BLOCKED)
+        number = issue_number(pr.head)
+        assert number is not None
+        issue = self.github.issue(pr.repo, number)
+        prompt = (
+            work_prompt(issue, self.github.comments(pr.repo, number), self.owner)
+            + "\n"
+            + review_section(review)
+            + DELIVERY
+        )
+        outcome, commits, run = self._run(pr.repo, number, pr.base, prompt, existing=True)
+        try:
+            if outcome.quota:
+                self.pause.start(self.clock(), ref)
+                return False
+            reason = _failure(outcome, commits)
+            if reason:
+                self._block_pull_request(pr, reason)
+                return True
+            sha = self.clones.push(run, self.github.git_token(pr.repo))
+            self.github.comment(pr.repo, pr.number, attempt_comment(sha, made + 1))
+            self.notifier.notify(f"{ref}: smith pushed review work.")
+            return True
+        finally:
+            self.clones.remove(run)
+
+    # Shared
+
+    def _run(
+        self, repo: str, number: int, base: str, prompt: str, existing: bool
+    ) -> tuple[Outcome, list[str], Run]:
+        token = self.github.git_token(repo)
+        identity = self.github.bot_identity(repo)
+        run = self.clones.prepare(repo, number, token, base, identity, existing)
+        name = f"smith-run-{repo.split('/', 1)[1]}-{number}"
+        try:
+            outcome = self.container.run(name, run.work, repo.split("/", 1)[1], prompt)
+            commits = [] if outcome.quota or outcome.status else self.clones.collect(run)
+        except (GitError, OSError):
+            self.clones.remove(run)
+            raise
+        return outcome, commits, run
+
+    def _block_pull_request(self, pr: PullRequest, reason: str) -> None:
+        self.github.comment(pr.repo, pr.number, f"smith is blocked: {reason}")
+        self.notifier.notify(f"{pr.repo}#{pr.number} blocked: {reason}")
+        # Applied again even if present, so the owner's next comment is newer.
+        if BLOCKED in pr.labels:
+            self.github.remove_label(pr.repo, pr.number, BLOCKED)
+        self.github.add_label(pr.repo, pr.number, BLOCKED)
+        log.info("blocked %s#%s: %s", pr.repo, pr.number, reason)
+
+
+def _failure(outcome: Outcome, commits: list[str]) -> str | None:
+    """Why a finished run produced nothing to push, or None."""
+    if outcome.timed_out:
+        return "the run reached its 2-hour limit and was stopped."
+    if outcome.status != 0:
+        return f"the run failed with exit status {outcome.status}."
+    if not commits:
+        return "the run made no new commit on its branch."
+    return None

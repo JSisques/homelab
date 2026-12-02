@@ -8,9 +8,9 @@ from io import BytesIO
 from urllib.error import HTTPError, URLError
 
 import pytest
-from conftest import BOT, COMPLETE_BODY, OWNER, STRANGER, at
+from conftest import BOT, COMPLETE_BODY, OWNER, STRANGER, EmptyReviewQueue, at
 
-from smith_daemon.daemon import Daemon, EmptyReviewQueue, LogNotifier
+from smith_daemon.daemon import Daemon, LogNotifier
 from smith_daemon.github import GitHub, GitHubError
 from smith_daemon.model import Comment, Event, Issue
 from smith_daemon.rules import judge, missing_sections, work_prompt

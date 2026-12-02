@@ -1,0 +1,165 @@
+"""The container and the clones against recorded commands: credentials never
+in argv, the container always removed, pushes never forced (S1, S6, AC3)."""
+
+from pathlib import Path
+
+import pytest
+
+from smith_daemon.runner import Docker, Finished
+from smith_daemon.workspace import GitError, Run, Workspace
+
+ENV = {
+    "PATH": "/usr/bin",
+    "HOME": "/var/lib/smith-daemon",
+    "SMITH_CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-secret",
+    "SMITH_ENGRAM_TOKEN": "egc_live_secret",
+    "SMITH_WORK_APP_PRIVATE_KEY": "private",
+    "SMITH_TELEGRAM_BOT_TOKEN": "telegram",
+}
+
+
+class Commands:
+    def __init__(self, answer=None):
+        self.seen: list[tuple[list[str], dict]] = []
+        self.answer = answer or (lambda argv: Finished(0, ""))
+
+    def __call__(self, argv, env, timeout):
+        self.seen.append((list(argv), dict(env)))
+        return self.answer(argv)
+
+
+def docker(commands: Commands) -> Docker:
+    return Docker(
+        "ghcr.io/jsisques/smith-work-container:tree",
+        ENV,
+        engram_ip="192.168.0.205",
+        proxy="http://192.168.0.206:3128",
+        run=commands,
+    )
+
+
+def test_a_run_passes_only_the_two_credentials_and_never_in_argv():
+    commands = Commands()
+    docker(commands).run("smith-run-skills-7", Path("/w"), "skills", "Do it.")
+    argv, env = commands.seen[0]
+    assert argv[:2] == ["docker", "run"]
+    assert "sk-ant-oat01-secret" not in " ".join(argv)
+    assert "egc_live_secret" not in " ".join(argv)
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-secret"
+    assert env["ENGRAM_CLOUD_TOKEN"] == "egc_live_secret"
+    assert not any(name.startswith("SMITH_") for name in env)
+    assert "private" not in env.values() and "telegram" not in env.values()
+    for flag in ("--rm", "--label", "smith.run=1", "--cpus", "2", "--memory", "3g"):
+        assert flag in argv
+    assert "/w:/workspace" in argv
+    assert "ENGRAM_PROJECT=skills" in argv
+    image = argv.index("ghcr.io/jsisques/smith-work-container:tree")
+    assert argv[image + 1 : image + 3] == ["opencode", "run"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        lambda argv: Finished(0, "done"),
+        lambda argv: Finished(1, "boom"),
+        lambda argv: Finished(-1, "", timed_out=True),
+    ],
+)
+def test_the_container_is_removed_after_every_run(answer):
+    commands = Commands(answer)
+    docker(commands).run("smith-run-skills-7", Path("/w"), "skills", "Do it.")
+    assert commands.seen[-1][0] == ["docker", "rm", "--force", "smith-run-skills-7"]
+
+
+def test_the_container_is_removed_when_the_run_raises():
+    def answer(argv):
+        if argv[1] == "run":
+            raise OSError("docker is gone")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    with pytest.raises(OSError):
+        docker(commands).run("smith-run-skills-7", Path("/w"), "skills", "Do it.")
+    assert commands.seen[-1][0] == ["docker", "rm", "--force", "smith-run-skills-7"]
+
+
+def test_leftover_run_containers_are_removed_at_start():
+    commands = Commands(
+        lambda argv: Finished(0, "a1\nb2\n") if argv[1] == "ps" else Finished(0, "")
+    )
+    docker(commands).remove_leftovers()
+    assert commands.seen[0][0][-1] == "label=smith.run=1"
+    assert [argv for argv, _ in commands.seen[1:]] == [
+        ["docker", "rm", "--force", "a1"],
+        ["docker", "rm", "--force", "b2"],
+    ]
+
+
+def test_an_exhausted_quota_is_read_from_the_output():
+    commands = Commands(lambda argv: Finished(1, "Claude usage limit reached. Resets 5pm."))
+    outcome = docker(commands).run("n", Path("/w"), "skills", "Do it.")
+    assert outcome.quota
+
+
+class Git:
+    def __init__(self, ancestor: bool = True):
+        self.seen: list[tuple[list[str], dict, Path | None]] = []
+        self.ancestor = ancestor
+
+    def __call__(self, argv, env, cwd):
+        self.seen.append((list(argv), dict(env), cwd))
+        if argv[1:3] == ["merge-base", "--is-ancestor"] and not self.ancestor:
+            raise GitError("not an ancestor")
+        if "log" in argv:
+            return "feat: one\nfix: two\n"
+        return "deadbeef\n"
+
+
+def test_the_token_reaches_git_only_through_the_environment(tmp_path):
+    git = Git()
+    workspace = Workspace(tmp_path, git=git)
+    run = workspace.prepare("JSisques/skills", 7, "ghs_secret", "main", ("bot", "b@x"), False)
+    workspace.collect(run)
+    workspace.push(run, "ghs_secret")
+    for argv, env, _ in git.seen:
+        assert not any("ghs_secret" in part for part in argv)
+        assert not any("ghs_secret" in value for value in env.values())
+    authed = [env for argv, env, _ in git.seen if env]
+    assert all(env["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraHeader" for env in authed)
+    assert len(authed) == 3, "the two clones and the push"
+    assert not list(tmp_path.rglob("*ghs_secret*"))
+
+
+def test_work_is_fetched_over_file_and_pushed_without_force(tmp_path):
+    git = Git()
+    workspace = Workspace(tmp_path, git=git)
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), False)
+    assert workspace.collect(run) == ["feat: one", "fix: two"]
+    workspace.push(run, "t")
+    fetch = next(argv for argv, _, _ in git.seen if "fetch" in argv)
+    assert f"file://{run.work}" in fetch
+    push = next(argv for argv, _, cwd in git.seen if "push" in argv)
+    assert not any(part in ("--force", "-f") or part.startswith("+") for part in push)
+    assert next(cwd for argv, _, cwd in git.seen if "push" in argv) == run.push
+
+
+def test_a_rewritten_branch_gives_nothing_to_push(tmp_path):
+    workspace = Workspace(tmp_path, git=Git(ancestor=False))
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), False)
+    assert workspace.collect(run) == []
+
+
+def test_review_work_checks_out_the_existing_branch(tmp_path):
+    git = Git()
+    Workspace(tmp_path, git=git).prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), True)
+    checkout = next(argv for argv, _, _ in git.seen if "checkout" in argv)
+    assert checkout[-2:] == ["smith/7", "origin/smith/7"]
+
+
+def test_the_run_directory_is_removed(tmp_path):
+    workspace = Workspace(tmp_path, git=Git())
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), False)
+    assert run.root.exists()
+    workspace.remove(run)
+    assert not run.root.exists()
+    assert isinstance(run, Run)

@@ -5,18 +5,26 @@ functions, so a model never decides any of them (ADR-0058)."""
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 
-from smith_daemon.model import Comment, Event, Issue
+from smith_daemon.model import CheckRun, Comment, Event, Issue, PullRequest, Review, ReviewComment
 
 LABEL = "smith"
 WORKING = "smith:working"
 BLOCKED = "smith:blocked"
 SECTIONS = ("Goal", "Acceptance criteria", "Out of scope")
 
+# Claude Code's usage-limit messages, matched case-insensitive (S5). An
+# assumption until a real limit is seen, so they stay together in one constant;
+# transient errors like `overloaded` are never a quota.
+QUOTA_PATTERNS = ("usage limit", "limit reached")
+
 # What GitHub writes in an issue form section left empty.
 _NO_RESPONSE = "_No response_"
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _CHANGES = {"edited": "edited", "renamed": "renamed"}
+_ATTEMPT = re.compile(r"^smith pushed [0-9a-f]+: CI attempt \d+ of 3\.$")
+_SMITH_HEAD = re.compile(r"^smith/(\d+)$")
 
 
 @dataclass(frozen=True)
@@ -102,8 +110,19 @@ def owner_approved(issue: Issue, events: list[Event], owner: str) -> bool:
     return BLOCKED not in issue.labels or blocked is None or blocked.at < applied.at
 
 
-def judge(issue: Issue, events: list[Event], owner: str) -> Verdict:
-    """Whether smith may take `issue`, from its labels, events and body."""
+def judge(
+    issue: Issue,
+    events: list[Event],
+    owner: str,
+    smith_pull_request: bool = False,
+) -> Verdict:
+    """Whether smith may take `issue`, from its labels, events and body. An
+    issue with a `smith/<n>` pull request (any state) is not taken again."""
+    if smith_pull_request:
+        return Verdict(
+            False,
+            ignore_reason=f"a pull request from `smith/{issue.number}` already exists",
+        )
     applied = last_labelled(events, LABEL)
     if applied is None or applied.actor != owner:
         who = applied.actor if applied else "nobody"
@@ -126,9 +145,16 @@ def judge(issue: Issue, events: list[Event], owner: str) -> Verdict:
     return Verdict(True)
 
 
+def owners_words(text: Comment | Review | ReviewComment, owner: str) -> bool:
+    """Whether the owner wrote it and nobody else edited it since (S7)."""
+    return text.author == owner and (text.editor is None or text.editor == owner)
+
+
 def owner_comments(comments: Iterable[Comment], owner: str) -> list[Comment]:
-    """Only the owner's comments: anyone else's never reach the model."""
-    return [c for c in comments if c.author == owner]
+    """Only the owner's comments that the owner last edited (S7): anyone
+    else's words never reach the model, and an edit by someone else re-opens
+    the comment to them."""
+    return [c for c in comments if owners_words(c, owner)]
 
 
 def work_prompt(issue: Issue, comments: Iterable[Comment], owner: str) -> str:
@@ -137,4 +163,128 @@ def work_prompt(issue: Issue, comments: Iterable[Comment], owner: str) -> str:
     parts = [f"# {issue.title}", "", issue.body.strip()]
     for comment in owner_comments(comments, owner):
         parts += ["", f"## Comment from @{owner}", "", comment.body.strip()]
+    return "\n".join(parts) + "\n"
+
+
+def quota_exhausted(output: str) -> bool:
+    """Whether the run's output carries a usage-limit message (S5)."""
+    lowered = output.lower()
+    return any(pattern in lowered for pattern in QUOTA_PATTERNS)
+
+
+def issue_number(head: str) -> int | None:
+    """The issue number in a `smith/<n>` head ref, or None for any other ref."""
+    match = _SMITH_HEAD.match(head)
+    return int(match.group(1)) if match else None
+
+
+def failing_checks(checks: Iterable[CheckRun]) -> list[str]:
+    """The names of the check runs concluded `failure` or `timed_out`, never their output."""
+    return [c.name for c in checks if c.conclusion in ("failure", "timed_out")]
+
+
+def _reset_point(pr: PullRequest, owner: str) -> datetime:
+    """The first owner comment or review newer than the last `smith:blocked`,
+    or the pull request's creation: the attempt counter starts there."""
+    blocked = last_labelled(pr.events, BLOCKED)
+    since = blocked.at if blocked is not None else None
+    times = [
+        c.at
+        for c in pr.comments
+        if c.author == owner and c.at is not None and (since is None or c.at > since)
+    ]
+    times += [r.at for r in pr.reviews if r.author == owner and (since is None or r.at > since)]
+    return min(times, default=pr.created_at)
+
+
+def attempt_number(pr: PullRequest, bot: str, owner: str) -> int:
+    """The next CI attempt to post: one plus the bot's attempt comments,
+    `smith pushed <sha>: CI attempt <k> of 3.`, after the reset point."""
+    reset = _reset_point(pr, owner)
+    count = sum(
+        1
+        for c in pr.comments
+        if c.author == bot and c.at is not None and c.at > reset and _ATTEMPT.match(c.body)
+    )
+    return count + 1
+
+
+def last_push(pr: PullRequest, bot: str) -> datetime:
+    """When smith last pushed: its latest attempt comment, or the pull
+    request's creation if it posted none (it posts one after every push)."""
+    times = [
+        c.at for c in pr.comments if c.author == bot and c.at is not None and _ATTEMPT.match(c.body)
+    ]
+    return max(times, default=pr.created_at)
+
+
+def blocked_on_owner(pr: PullRequest, owner: str) -> bool:
+    """Whether `smith:blocked` is applied and no owner comment or review came
+    after it: the pull request is not worked until the owner speaks."""
+    if BLOCKED not in pr.labels:
+        return False
+    blocked = last_labelled(pr.events, BLOCKED)
+    if blocked is None:
+        return True
+    newer = [
+        c.at for c in pr.comments if c.author == owner and c.at is not None and c.at > blocked.at
+    ]
+    newer += [r.at for r in pr.reviews if r.author == owner and r.at > blocked.at]
+    return not newer
+
+
+@dataclass(frozen=True)
+class ReviewJob:
+    """One pull request's pending work: a run handles it all together (D4)."""
+
+    pr: PullRequest
+    conflict: bool
+    failing: tuple[str, ...]
+    comments: tuple[Comment, ...]
+    reviews: tuple[Review, ...]
+    review_comments: tuple[ReviewComment, ...]
+
+
+def pending(prs: Iterable[PullRequest], bot: str, owner: str) -> list[ReviewJob]:
+    """The review queue (D4): the smith pull requests, oldest first, that have
+    work: a merge conflict, red CI on the head, or owner feedback newer than
+    the last push. A `mergeable` of None is unknown, skipped this poll."""
+    jobs: list[ReviewJob] = []
+    for pr in sorted(prs, key=lambda p: p.created_at):
+        if pr.author != bot or issue_number(pr.head) is None:
+            continue
+        if pr.mergeable is None or blocked_on_owner(pr, owner):
+            continue
+        pushed_at = last_push(pr, bot)
+        comments = tuple(
+            c for c in owner_comments(pr.comments, owner) if c.at is not None and c.at > pushed_at
+        )
+        reviews = tuple(
+            r for r in pr.reviews if owners_words(r, owner) and r.body.strip() and r.at > pushed_at
+        )
+        review_comments = tuple(
+            c for c in pr.review_comments if owners_words(c, owner) and c.at > pushed_at
+        )
+        conflict = pr.mergeable is False
+        failing = tuple(failing_checks(pr.checks))
+        if not (conflict or failing or comments or reviews or review_comments):
+            continue
+        jobs.append(ReviewJob(pr, conflict, failing, comments, reviews, review_comments))
+    return jobs
+
+
+def review_section(job: ReviewJob) -> str:
+    """The `## Review work` section of a review prompt: the conflict, the
+    failing check names (never their output), and the owner's feedback."""
+    parts = ["## Review work", ""]
+    if job.conflict:
+        parts.append(f"- Merge `origin/{job.pr.base}` and resolve the conflict.")
+    if job.failing:
+        parts.append(f"- CI is failing: {', '.join(job.failing)}.")
+    for c in job.comments:
+        parts.append(f"- Feedback from @{c.author}: {c.body}")
+    for r in job.reviews:
+        parts.append(f"- Review from @{r.author}: {r.body}")
+    for c in job.review_comments:
+        parts.append(f"- Feedback from @{c.author} at {c.path}:{c.line}: {c.body}")
     return "\n".join(parts) + "\n"
