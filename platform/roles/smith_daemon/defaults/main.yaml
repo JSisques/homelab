@@ -25,3 +25,35 @@ smith_daemon_api_url: https://api.github.com
 # egress_proxy of the inventory, as the base role does for apt and Docker.
 smith_daemon_proxy_url: >-
   {{ ('http://' ~ egress_proxy.name ~ ':' ~ egress_proxy.port) if egress_proxy is defined else '' }}
+
+# The work container reaches the proxy by address: it has no DNS and no
+# /etc/hosts entry for its name (ADR-0065, ADR-0070).
+smith_daemon_run_proxy_url: >-
+  {{ ('http://' ~ egress_proxy.ip ~ ':' ~ egress_proxy.port) if egress_proxy is defined else '' }}
+
+# The address of engram.homelab.jsisques.net, from static_hosts, which the
+# work container gets with --add-host.
+smith_daemon_engram_ip: >-
+  {{ (static_hosts | default([]) | selectattr('name', 'equalto', 'engram.homelab.jsisques.net')
+      | map(attribute='ip') | first) | default('', true) }}
+
+# The work container image of the commit being deployed: its tag is the Git
+# tree of the folder (ADR-0067), read from the clone Ansible runs from.
+smith_daemon_image: >-
+  ghcr.io/jsisques/smith-work-container:{{
+  lookup('ansible.builtin.pipe', 'git -C ' ~ (role_path ~ '/../../..') | quote ~ ' rev-parse HEAD:ai/smith/work-container') }}
+
+# The user the daemon runs as: UID 1000, the work container's user, so the
+# clones it mounts belong to the container, in the docker group (ADR-0070).
+smith_daemon_user: smith-daemon
+smith_daemon_uid: 1000
+
+# The limits of a run (ADR-0070): 2 hours, 2 CPUs and 3 GiB of the 4 GiB of
+# the LXC.
+smith_daemon_run_timeout_seconds: 7200
+smith_daemon_run_cpus: "2"
+smith_daemon_run_memory: 3g
+
+# Where repositories are cloned from and pushed to. CI points it at a local
+# Git repository.
+smith_daemon_git_url: https://github.com

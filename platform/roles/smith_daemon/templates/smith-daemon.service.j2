@@ -27,11 +27,29 @@ ExecStart=/usr/bin/python3 -m smith_daemon \
   --owner {{ smith_daemon_owner }} \
   --client-id {{ smith_daemon_client_id }} \
   --interval {{ smith_daemon_interval_seconds }} \
-  --api-url {{ smith_daemon_api_url }}
+  --api-url {{ smith_daemon_api_url }} \
+  --image {{ smith_daemon_image }} \
+  --state-dir /var/lib/smith-daemon \
+  --run-timeout {{ smith_daemon_run_timeout_seconds }} \
+  --cpus {{ smith_daemon_run_cpus }} \
+  --memory {{ smith_daemon_run_memory }} \
+{% if smith_daemon_engram_ip %}
+  --engram-ip {{ smith_daemon_engram_ip }} \
+{% endif %}
+{% if smith_daemon_run_proxy_url %}
+  --proxy {{ smith_daemon_run_proxy_url }} \
+{% endif %}
+  --git-url {{ smith_daemon_git_url }}
 Restart=always
 RestartSec=60
-# It needs only the network: no root, no writes.
-DynamicUser=true
+# Its own user, UID 1000, in the docker group to start the work container,
+# which makes it root in the LXC (ADR-0070). It writes only its state
+# directory: the clones of a run and the quota pause.
+User={{ smith_daemon_user }}
+Group=docker
+StateDirectory=smith-daemon
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/smith-daemon
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
