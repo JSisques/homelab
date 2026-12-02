@@ -36,6 +36,7 @@ The two credentials go in the docker CLI's environment, from `SMITH_CLAUDE_CODE_
 |---------|-------|
 | Reports Claude Code's usage limit | Pauses all work for 1 hour, kept in `/var/lib/smith-daemon/quota-paused-until`, notifies once, then tries the same work again on the same models |
 | Reaches 2 hours, fails, or makes no new commit on `smith/<n>` | Blocks the issue, or the pull request for review work, naming which |
+| Made commits GitHub refuses, such as a change to `.github/workflows/`, which the work app may not make | Blocks the issue or the pull request: the same run would be refused again |
 | Made commits | Pushes them; for an issue, opens the pull request (title: the first commit; body: `Closes #<n>` and the commits), asks the owner to review it, and removes `smith:working` from the issue |
 
 An issue with a `smith/<n>` pull request, in any state, is not taken again, and one still `smith:working` loses the label instead of running. An issue whose `smith/<n>` branch exists without a pull request, because a write to GitHub failed after the push, is blocked before any run: a new run could not push over it, and the owner opens the pull request or deletes the branch.

@@ -123,7 +123,12 @@ class Smith:
                 block(self.github, self.notifier, issue, reason)
                 return True
             token = self.github.git_token(repo)
-            sha = self.clones.push(run, token)
+            try:
+                sha = self.clones.push(run, token)
+            except GitError as error:
+                log.warning("push refused %s: %s", ref, error)
+                block(self.github, self.notifier, issue, _refused(number))
+                return True
             body = f"Closes #{number}\n\n" + "\n".join(f"- {subject}" for subject in commits)
             pr = self.github.create_pull_request(repo, run.branch, base, commits[0], body)
             self.github.request_review(repo, pr, self.owner)
@@ -199,7 +204,12 @@ class Smith:
             if reason:
                 self._block_pull_request(pr, reason)
                 return True
-            sha = self.clones.push(run, self.github.git_token(pr.repo))
+            try:
+                sha = self.clones.push(run, self.github.git_token(pr.repo))
+            except GitError as error:
+                log.warning("push refused %s: %s", ref, error)
+                self._block_pull_request(pr, _refused(number))
+                return True
             self.github.comment(pr.repo, pr.number, attempt_comment(sha, made + 1))
             self.notifier.notify(f"{ref}: smith pushed review work.")
             return True
@@ -231,6 +241,15 @@ class Smith:
             self.github.remove_label(pr.repo, pr.number, BLOCKED)
         self.github.add_label(pr.repo, pr.number, BLOCKED)
         log.info("blocked %s#%s: %s", pr.repo, pr.number, reason)
+
+
+def _refused(number: int) -> str:
+    """Why a push GitHub refused stops the work: the same run would be refused
+    again. Git's own message stays in the journal."""
+    return (
+        f"GitHub refused the push to `smith/{number}`. The work app cannot change "
+        f"`.github/workflows/`, and `smith/{number}` only moves forward."
+    )
 
 
 def _failure(outcome: Outcome, commits: list[str]) -> str | None:

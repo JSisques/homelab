@@ -14,7 +14,7 @@ from smith_daemon.github import GitHubError
 from smith_daemon.model import CheckRun, Comment, Event, PullRequest
 from smith_daemon.runner import Outcome
 from smith_daemon.worker import Smith, attempt_comment
-from smith_daemon.workspace import Run
+from smith_daemon.workspace import GitError, Run
 
 REPO = "JSisques/skills"
 
@@ -407,3 +407,29 @@ def test_a_stranger_comment_does_not_reset_the_attempts(world):  # S3, S7
     )
     assert not daemon.run_once()
     assert clones.prepared == []
+
+
+def refuse(run, token):
+    raise GitError(
+        "push exited 1: refusing to allow a GitHub App to update workflow without `workflows`"
+    )
+
+
+def test_a_refused_push_does_not_rerun_the_issue_forever(world):  # verifier recheck
+    github, clones, container, *_, daemon = world
+    github.add_issue(7)
+    clones.push = refuse
+    daemon.serve(interval=0, sleep=lambda _: None, cycles=4)
+    assert len(container.prompts) == 1
+    assert ("add_label", REPO, 7, "smith:blocked") in github.writes
+
+
+def test_a_refused_push_does_not_rerun_review_work_forever(world):  # verifier recheck
+    github, clones, container, *_, daemon = world
+    github.add_issue(7)
+    github.issues[(REPO, 7)] = replace(github.issues[(REPO, 7)], labels=frozenset())
+    github.prs[9] = smith_pr(checks=(CheckRun("python", "failure"),))
+    clones.push = refuse
+    daemon.serve(interval=0, sleep=lambda _: None, cycles=4)
+    assert len(container.prompts) == 1
+    assert ("add_label", REPO, 9, "smith:blocked") in github.writes
