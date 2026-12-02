@@ -82,9 +82,11 @@ class QuotaPause:
 
     def until(self) -> datetime | None:
         try:
-            return datetime.fromisoformat(self._path.read_text().strip())
+            until = datetime.fromisoformat(self._path.read_text().strip())
         except (OSError, ValueError):
             return None
+        # A time written by hand without a zone is read as UTC.
+        return until if until.tzinfo else until.replace(tzinfo=UTC)
 
     def active(self, now: datetime) -> bool:
         until = self.until()
@@ -201,6 +203,12 @@ class Daemon:
                         LABEL,
                         self.owner,
                     )
+                    continue
+                # The pull request was opened, and a write after it failed:
+                # its work is done, never run again.
+                if self.github.has_smith_pull_request(repo, issue.number):
+                    self.github.remove_label(repo, issue.number, WORKING)
+                    log.info("done %s: it has a `smith/%s` pull request", _ref(issue), issue.number)
                     continue
                 reason = change_reason(events, self.owner)
                 if reason is None:

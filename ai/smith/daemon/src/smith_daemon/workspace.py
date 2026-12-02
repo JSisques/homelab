@@ -126,6 +126,11 @@ class Workspace:
         subjects of its new commits, oldest first. None when the branch does
         not descend from where the run started, as a rewrite would not."""
         git = self._git
+        # A `.git` file in work/ would send the fetch to any repository it
+        # names: only the directory the clone made is read.
+        if not (run.work / ".git").is_dir() or (run.work / ".git").is_symlink():
+            log.warning("work/.git of %s#%s is not the clone's directory", run.repo, run.number)
+            return []
         source = f"file://{run.work}"
         git(
             [

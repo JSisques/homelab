@@ -16,7 +16,7 @@ ConditionPathExists={{ smith_daemon_secrets }}
 StartLimitIntervalSec=0
 
 [Service]
-# Read by systemd before it drops to the dynamic user, which never reads the
+# Read by systemd before it drops to the daemon's user, which never reads the
 # secrets file itself.
 EnvironmentFile={{ smith_daemon_secrets }}
 Environment=PYTHONPATH={{ smith_daemon_dir }} PYTHONDONTWRITEBYTECODE=1

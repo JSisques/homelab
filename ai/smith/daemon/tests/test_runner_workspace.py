@@ -95,6 +95,12 @@ def test_leftover_run_containers_are_removed_at_start():
     ]
 
 
+def test_a_usage_limit_printed_early_in_the_output_is_not_a_quota():
+    output = "rules.py: QUOTA_PATTERNS = ('usage limit', ...)\n" + "work\n" * 40 + "done\n"
+    commands = Commands(lambda argv: Finished(0, output))
+    assert not docker(commands).run("n", Path("/w"), "skills", "Do it.").quota
+
+
 def test_an_exhausted_quota_is_read_from_the_output():
     commands = Commands(lambda argv: Finished(1, "Claude usage limit reached. Resets 5pm."))
     outcome = docker(commands).run("n", Path("/w"), "skills", "Do it.")
@@ -108,6 +114,8 @@ class Git:
 
     def __call__(self, argv, env, cwd):
         self.seen.append((list(argv), dict(env), cwd))
+        if argv[1] == "clone" and "--bare" not in argv:
+            (Path(argv[-1]) / ".git").mkdir(parents=True)
         if argv[1:3] == ["merge-base", "--is-ancestor"] and not self.ancestor:
             raise GitError("not an ancestor")
         if "log" in argv:
@@ -147,6 +155,16 @@ def test_a_rewritten_branch_gives_nothing_to_push(tmp_path):
     workspace = Workspace(tmp_path, git=Git(ancestor=False))
     run = workspace.prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), False)
     assert workspace.collect(run) == []
+
+
+def test_a_git_file_in_work_is_never_followed(tmp_path):
+    git = Git()
+    workspace = Workspace(tmp_path, git=git)
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), False)
+    (run.work / ".git").rmdir()
+    (run.work / ".git").write_text("gitdir: /var/lib/smith-daemon/elsewhere.git\n")
+    assert workspace.collect(run) == []
+    assert not any("fetch" in argv for argv, _, _ in git.seen)
 
 
 def test_review_work_checks_out_the_existing_branch(tmp_path):

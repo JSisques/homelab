@@ -1436,8 +1436,9 @@ jobs:
       # the inventory from Git and the ansible-core of Debian 13 (ADR-0045).
       # The daemon then runs with Debian's python3-cryptography against a
       # fake GitHub API (ADR-0068): it takes the issue the owner labelled,
-      # skips the one someone else labelled, keeps working on the one it took,
-      # and logs every request it attempts without the token.
+      # skips the one someone else labelled, and logs every request it
+      # attempts without the token. Then it runs the issue (ADR-0070), up to
+      # its pull request.
       - name: Apply the smith_daemon role and check the daemon
         run: |
           role=platform/roles/smith_daemon/tasks/main.yaml
@@ -1486,6 +1487,9 @@ jobs:
                       return self.reply({"repositories": [{"full_name": "JSisques/skills"}]})
                   if url.path == "/repos/JSisques/skills":
                       return self.reply({"default_branch": "main"})
+                  if url.path.startswith("/repos/JSisques/skills/git/matching-refs/heads/smith/"):
+                      # Asked before a run: no smith branch yet.
+                      return self.reply([])
                   if url.path == "/repos/JSisques/skills/pulls":
                       query = parse_qs(url.query)
                       if "head" in query:

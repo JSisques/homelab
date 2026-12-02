@@ -16,6 +16,7 @@ from smith_daemon.model import Issue, PullRequest
 from smith_daemon.rules import (
     ReviewJob,
     attempt_number,
+    change_reason,
     issue_number,
     pending,
     review_section,
@@ -41,6 +42,8 @@ class SmithGitHub(GitHubPort, Protocol):
     def bot_identity(self, repo: str) -> tuple[str, str]: ...
     def git_token(self, repo: str) -> str: ...
     def default_branch(self, repo: str) -> str: ...
+    def has_branch(self, repo: str, branch: str) -> bool: ...
+    def issue_events(self, repo: str, number: int) -> list: ...
     def issue(self, repo: str, number: int) -> Issue: ...
     def smith_pull_requests(self, repo: str) -> list[PullRequest]: ...
     def create_pull_request(
@@ -97,6 +100,18 @@ class Smith:
     def run(self, issue: Issue, prompt: str) -> bool:
         repo, number = issue.repo, issue.number
         ref = f"{repo}#{number}"
+        # A branch without a pull request: an earlier run pushed, then a
+        # write to GitHub failed. A new run could not push over it, so the
+        # owner decides, instead of a run every poll.
+        if self.github.has_branch(repo, f"smith/{number}"):
+            block(
+                self.github,
+                self.notifier,
+                issue,
+                f"`smith/{number}` already exists without a pull request. Open one from it, "
+                f"or delete the branch and apply `smith` again.",
+            )
+            return True
         base = self.github.default_branch(repo)
         outcome, commits, run = self._run(repo, number, base, prompt + DELIVERY, existing=False)
         try:
@@ -141,18 +156,33 @@ class Smith:
         pr = review.pr
         ref = f"{pr.repo}#{pr.number}"
         made = attempt_number(pr, self.github.bot_login(), self.owner) - 1
-        if review.failing and made >= ATTEMPTS:
+        feedback = review.comments or review.reviews or review.review_comments
+        if made >= ATTEMPTS and not feedback:
+            # Every push is an attempt, a conflict's included; only the owner's
+            # words move a pull request past the third.
+            stuck = (
+                f"CI is still failing after {ATTEMPTS} attempts: {', '.join(review.failing)}."
+                if review.failing
+                else f"The merge conflict remains after {ATTEMPTS} attempts."
+            )
             self._block_pull_request(
                 pr,
-                f"CI is still failing after {ATTEMPTS} attempts: {', '.join(review.failing)}. "
-                f"The pull request stays open; comment on it to have smith try again.",
+                f"{stuck} The pull request stays open; comment on it to have smith try again.",
+            )
+            return True
+        number = issue_number(pr.head)
+        assert number is not None
+        # The issue's text reaches this prompt again: an edit by anyone but
+        # the owner since the label stops it, as it stops an issue (ADR-0030).
+        reason = change_reason(self.github.issue_events(pr.repo, number), self.owner)
+        if reason:
+            self._block_pull_request(
+                pr, f"{reason} Then comment on this pull request to have smith continue."
             )
             return True
         if BLOCKED in pr.labels:
             # The owner commented after the block: that comment reset the counter.
             self.github.remove_label(pr.repo, pr.number, BLOCKED)
-        number = issue_number(pr.head)
-        assert number is not None
         issue = self.github.issue(pr.repo, number)
         prompt = (
             work_prompt(issue, self.github.comments(pr.repo, number), self.owner)

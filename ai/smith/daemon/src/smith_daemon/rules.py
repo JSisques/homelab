@@ -166,10 +166,15 @@ def work_prompt(issue: Issue, comments: Iterable[Comment], owner: str) -> str:
     return "\n".join(parts) + "\n"
 
 
+# Claude Code prints its usage limit where the run stops: only the last lines
+# are read, so a file the run printed earlier cannot pause smith.
+QUOTA_TAIL_LINES = 20
+
+
 def quota_exhausted(output: str) -> bool:
-    """Whether the run's output carries a usage-limit message (S5)."""
-    lowered = output.lower()
-    return any(pattern in lowered for pattern in QUOTA_PATTERNS)
+    """Whether the end of the run's output carries a usage-limit message (S5)."""
+    tail = "\n".join(output.splitlines()[-QUOTA_TAIL_LINES:]).lower()
+    return any(pattern in tail for pattern in QUOTA_PATTERNS)
 
 
 def issue_number(head: str) -> int | None:

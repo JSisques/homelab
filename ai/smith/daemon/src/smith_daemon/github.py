@@ -349,6 +349,13 @@ class GitHub:
         item, _ = self._send("GET", f"/repos/{repo}/issues/{number}", self._auth(repo))
         return _issue(repo, item)
 
+    def has_branch(self, repo: str, branch: str) -> bool:
+        """Whether `branch` exists on GitHub. matching-refs answers a list,
+        empty or with longer names, never 404."""
+        path = f"/repos/{repo}/git/matching-refs/heads/{quote(branch)}"
+        answer, _ = self._send("GET", path, self._auth(repo))
+        return any(ref.get("ref") == f"refs/heads/{branch}" for ref in answer or [])
+
     def has_smith_pull_request(self, repo: str, number: int) -> bool:
         """Whether a pull request from `smith/<number>` exists, in any state."""
         owner = repo.split("/", 1)[0]
