@@ -1,0 +1,145 @@
+"""Runs the work container, one at a time (ADR-0058, ADR-0069, ADR-0070).
+
+Only two credentials reach it, through the environment of the docker CLI and
+`-e NAME`, never argv: the Claude Code token and the Engram token. Every run
+container carries the label smith.run=1 and is removed when the run ends,
+whatever happened, and any left from a crash is removed at start (S6, AC3).
+"""
+
+import logging
+import subprocess
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from smith_daemon.rules import quota_exhausted
+
+log = logging.getLogger("smith_daemon")
+
+LABEL = "smith.run=1"
+# The daemon's names, from the secrets of the LXC, and the names the tools in
+# the container read (ADR-0067).
+TOKENS = {
+    "CLAUDE_CODE_OAUTH_TOKEN": "SMITH_CLAUDE_CODE_OAUTH_TOKEN",
+    "ENGRAM_CLOUD_TOKEN": "SMITH_ENGRAM_TOKEN",
+}
+_PROXY_NAMES = ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")
+
+
+@dataclass(frozen=True)
+class Finished:
+    """What a command did: its exit status, its output, and whether it was
+    stopped at the timeout."""
+
+    status: int
+    output: str
+    timed_out: bool = False
+
+
+# Runs `argv` with `env` as its whole environment; stops it at `timeout`.
+Execute = Callable[[list[str], Mapping[str, str], float | None], Finished]
+
+
+def execute(argv: list[str], env: Mapping[str, str], timeout: float | None) -> Finished:
+    process = subprocess.Popen(
+        argv, env=dict(env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+    )
+    try:
+        output, _ = process.communicate(timeout=timeout)
+        return Finished(process.returncode, output or "")
+    except subprocess.TimeoutExpired:
+        name = argv[argv.index("--name") + 1] if "--name" in argv else None
+        if name:
+            subprocess.run(
+                ["docker", "stop", "--time", "30", name], capture_output=True, check=False
+            )
+        output, _ = process.communicate()
+        return Finished(process.returncode or -1, output or "", timed_out=True)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    status: int
+    timed_out: bool
+    quota: bool
+
+
+class Docker:
+    def __init__(
+        self,
+        image: str,
+        environ: Mapping[str, str],
+        timeout: float = 7200,
+        cpus: str = "2",
+        memory: str = "3g",
+        engram_ip: str | None = None,
+        proxy: str | None = None,
+        run: Execute = execute,
+    ) -> None:
+        self._image = image
+        self._timeout = timeout
+        self._cpus = cpus
+        self._memory = memory
+        self._engram_ip = engram_ip
+        self._proxy = proxy
+        self._run = run
+        # Only what the docker CLI needs, and the two tokens under the names
+        # the container reads. Every other secret of the daemon stays out.
+        self._env = {name: environ[name] for name in ("PATH", "HOME") if name in environ}
+        for inside, outside in TOKENS.items():
+            self._env[inside] = environ.get(outside, "")
+
+    def remove_leftovers(self) -> None:
+        found = self._run(
+            ["docker", "ps", "--all", "--quiet", "--filter", f"label={LABEL}"], self._env, 60
+        )
+        for container in found.output.split():
+            self._run(["docker", "rm", "--force", container], self._env, 60)
+
+    def run(self, name: str, work: Path, project: str, prompt: str) -> Outcome:
+        argv = [
+            "docker",
+            "run",
+            "--rm",
+            "--name",
+            name,
+            "--label",
+            LABEL,
+            "--cpus",
+            self._cpus,
+            "--memory",
+            self._memory,
+            "--pids-limit",
+            "1024",
+            "--volume",
+            f"{work}:/workspace",
+        ]
+        if self._engram_ip:
+            argv += ["--add-host", f"engram.homelab.jsisques.net:{self._engram_ip}"]
+        if self._proxy:
+            for proxy_name in _PROXY_NAMES:
+                argv += ["--env", f"{proxy_name}={self._proxy}"]
+            argv += ["--env", "NO_PROXY=engram.homelab.jsisques.net,localhost,127.0.0.1"]
+        for inside in TOKENS:
+            argv += ["--env", inside]
+        argv += ["--env", f"ENGRAM_PROJECT={project}", self._image]
+        # The entrypoint waits for Claude Code's models when the command starts
+        # with `opencode run` (ADR-0069).
+        argv += ["opencode", "run", "--agent", "gentle-orchestrator", "--auto", prompt]
+        log.info("run start %s image=%s", name, self._image)
+        try:
+            finished = self._run(argv, self._env, self._timeout)
+        finally:
+            self._run(["docker", "rm", "--force", name], self._env, 60)
+        # The output can carry text from the repository: it goes to the
+        # journal, never to GitHub.
+        for line in finished.output.splitlines():
+            log.info("run output %s: %s", name, line)
+        log.info("run end %s status=%s timed_out=%s", name, finished.status, finished.timed_out)
+        # A run that ends well is never a quota stop, whatever it printed: its
+        # summary can name a limit the issue is about.
+        return Outcome(
+            status=finished.status,
+            timed_out=finished.timed_out,
+            quota=finished.status != 0 and quota_exhausted(finished.output),
+        )

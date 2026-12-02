@@ -1,8 +1,8 @@
 import logging
 
-from conftest import BOT, OWNER, STRANGER, at
+from conftest import BOT, OWNER, STRANGER, EmptyReviewQueue, at
 
-from smith_daemon.daemon import Daemon, EmptyReviewQueue, LogNotifier
+from smith_daemon.daemon import Daemon, LogNotifier
 from smith_daemon.model import Event
 
 R = "JSisques/skills"

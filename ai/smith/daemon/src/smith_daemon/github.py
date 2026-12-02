@@ -21,7 +21,15 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
-from smith_daemon.model import Comment, Event, Issue
+from smith_daemon.model import (
+    CheckRun,
+    Comment,
+    Event,
+    Issue,
+    PullRequest,
+    Review,
+    ReviewComment,
+)
 
 API_URL = "https://api.github.com"
 log = logging.getLogger("smith_daemon")
@@ -35,6 +43,36 @@ query($owner: String!, $name: String!, $number: Int!) {
     }
   }
 }
+"""
+# Comments with who last edited them, which the REST API does not give (S7).
+# The last 100 of each list: older ones were answered long ago.
+_COMMENT_FIELDS = "author { login __typename } body createdAt editor { login __typename }"
+_COMMENTS = f"""
+query($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{
+    issueOrPullRequest(number: $number) {{
+      ... on Issue {{ comments(last: 100) {{ nodes {{ {_COMMENT_FIELDS} }} }} }}
+      ... on PullRequest {{ comments(last: 100) {{ nodes {{ {_COMMENT_FIELDS} }} }} }}
+    }}
+  }}
+}}
+"""
+_FEEDBACK = f"""
+query($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{
+    issueOrPullRequest(number: $number) {{
+      ... on PullRequest {{
+        comments(last: 100) {{ nodes {{ {_COMMENT_FIELDS} }} }}
+        reviews(last: 100) {{
+          nodes {{
+            author {{ login __typename }} body submittedAt editor {{ login __typename }}
+            comments(first: 100) {{ nodes {{ {_COMMENT_FIELDS} path line originalLine }} }}
+          }}
+        }}
+      }}
+    }}
+  }}
+}}
 """
 # An installation token lasts an hour; a new one is asked for 5 minutes before.
 _TOKEN_MARGIN = 300
@@ -73,6 +111,57 @@ def _login(user: dict | None) -> str:
     return user["login"] if user else "ghost"
 
 
+def _actor(actor: dict | None) -> str:
+    """A GraphQL actor's login as REST writes it: GraphQL leaves out the
+    `[bot]` of an app, so smith would not know its own comments."""
+    login = _login(actor)
+    return f"{login}[bot]" if actor and actor.get("__typename") == "Bot" else login
+
+
+def _editor(node: dict) -> str | None:
+    return _actor(node["editor"]) if node.get("editor") else None
+
+
+def _comment(node: dict) -> Comment:
+    return Comment(
+        author=_actor(node.get("author")),
+        body=node.get("body") or "",
+        at=_time(node["createdAt"]),
+        editor=_editor(node),
+    )
+
+
+def _review(node: dict) -> Review:
+    return Review(
+        author=_actor(node.get("author")),
+        body=node.get("body") or "",
+        at=_time(node["submittedAt"]),
+        editor=_editor(node),
+    )
+
+
+def _review_comment(node: dict) -> ReviewComment:
+    return ReviewComment(
+        author=_actor(node.get("author")),
+        body=node.get("body") or "",
+        path=node.get("path") or "",
+        line=node.get("line") or node.get("originalLine") or 0,
+        at=_time(node["createdAt"]),
+        editor=_editor(node),
+    )
+
+
+def _issue(repo: str, item: dict) -> Issue:
+    return Issue(
+        repo=repo,
+        number=item["number"],
+        title=item.get("title") or "",
+        body=item.get("body") or "",
+        labels=frozenset(label["name"] for label in item["labels"]),
+        created_at=_time(item["created_at"]),
+    )
+
+
 class GitHub:
     def __init__(
         self,
@@ -91,6 +180,7 @@ class GitHub:
         self._timeout = timeout
         self._tokens: dict[int, tuple[str, float]] = {}
         self._installation_of: dict[str, int] = {}
+        self._bot: str | None = None
 
     # Transport
 
@@ -186,14 +276,7 @@ class GitHub:
             "&state=open&sort=created&direction=asc&per_page=100"
         )
         return [
-            Issue(
-                repo=repo,
-                number=item["number"],
-                title=item.get("title") or "",
-                body=item.get("body") or "",
-                labels=frozenset(label["name"] for label in item["labels"]),
-                created_at=_time(item["created_at"]),
-            )
+            _issue(repo, item)
             for item in self._all(path, self._auth(repo))
             if "pull_request" not in item
         ]
@@ -228,11 +311,117 @@ class GitHub:
         ]
         return sorted(events, key=lambda e: e.at)
 
+    def _graphql(self, repo: str, query: str, number: int) -> Any:
+        owner, name = repo.split("/", 1)
+        answer, _ = self._send(
+            "POST",
+            "/graphql",
+            self._auth(repo),
+            {"query": query, "variables": {"owner": owner, "name": name, "number": number}},
+        )
+        if answer.get("errors"):
+            raise GitHubError(f"POST /graphql -> {answer['errors']}")
+        return answer["data"]["repository"]["issueOrPullRequest"]
+
     def comments(self, repo: str, number: int) -> list[Comment]:
-        path = f"/repos/{repo}/issues/{number}/comments?per_page=100"
+        """The comments of an issue or a pull request, with who last edited
+        each one: the REST API does not say (S7)."""
+        node = self._graphql(repo, _COMMENTS, number)
+        return [_comment(item) for item in node["comments"]["nodes"]]
+
+    def bot_login(self) -> str:
+        """The login the work app writes as: `<slug>[bot]`."""
+        if self._bot is None:
+            answer, _ = self._send("GET", "/app", f"Bearer {self._jwt()}")
+            self._bot = f"{answer['slug']}[bot]"
+        return self._bot
+
+    def bot_identity(self, repo: str) -> tuple[str, str]:
+        """The name and the noreply email smith's commits carry."""
+        login = self.bot_login()
+        answer, _ = self._send("GET", f"/users/{quote(login, safe='')}", self._auth(repo))
+        return login, f"{answer['id']}+{login}@users.noreply.github.com"
+
+    def git_token(self, repo: str) -> str:
+        """The installation token git pushes and clones with. Never logged."""
+        if repo not in self._installation_of:
+            self.repositories()
+        return self._token(self._installation_of[repo])
+
+    def default_branch(self, repo: str) -> str:
+        answer, _ = self._send("GET", f"/repos/{repo}", self._auth(repo))
+        return answer["default_branch"]
+
+    def issue(self, repo: str, number: int) -> Issue:
+        item, _ = self._send("GET", f"/repos/{repo}/issues/{number}", self._auth(repo))
+        return _issue(repo, item)
+
+    def has_branch(self, repo: str, branch: str) -> bool:
+        """Whether `branch` exists on GitHub. matching-refs answers a list,
+        empty or with longer names, never 404."""
+        path = f"/repos/{repo}/git/matching-refs/heads/{quote(branch)}"
+        answer, _ = self._send("GET", path, self._auth(repo))
+        return any(ref.get("ref") == f"refs/heads/{branch}" for ref in answer or [])
+
+    def has_smith_pull_request(self, repo: str, number: int) -> bool:
+        """Whether a pull request from `smith/<number>` exists, in any state."""
+        owner = repo.split("/", 1)[0]
+        head = quote(f"{owner}:smith/{number}", safe="")
+        path = f"/repos/{repo}/pulls?head={head}&state=all&per_page=1"
+        answer, _ = self._send("GET", path, self._auth(repo))
+        return bool(answer)
+
+    def smith_pull_requests(self, repo: str) -> list[PullRequest]:
+        """The open pull requests from a `smith/` branch, with what the review
+        queue reads: mergeability, labels, comments, reviews and checks."""
+        auth = self._auth(repo)
+        found = []
+        for item in self._all(f"/repos/{repo}/pulls?state=open&per_page=100", auth):
+            if not item["head"]["ref"].startswith("smith/"):
+                continue
+            number = item["number"]
+            detail, _ = self._send("GET", f"/repos/{repo}/pulls/{number}", auth)
+            node = self._graphql(repo, _FEEDBACK, number)
+            sha = detail["head"]["sha"]
+            checks_path = f"/repos/{repo}/commits/{sha}/check-runs?per_page=100"
+            checks = self._all(checks_path, auth, "check_runs")
+            found.append(
+                PullRequest(
+                    repo=repo,
+                    number=number,
+                    head=detail["head"]["ref"],
+                    author=_login(detail.get("user")),
+                    created_at=_time(detail["created_at"]),
+                    mergeable=detail.get("mergeable"),
+                    base=detail["base"]["ref"],
+                    labels=frozenset(label["name"] for label in detail.get("labels", [])),
+                    events=tuple(self._label_events(repo, number)),
+                    comments=tuple(_comment(c) for c in node["comments"]["nodes"]),
+                    reviews=tuple(_review(r) for r in node["reviews"]["nodes"]),
+                    review_comments=tuple(
+                        _review_comment(c)
+                        for r in node["reviews"]["nodes"]
+                        for c in r["comments"]["nodes"]
+                    ),
+                    checks=tuple(
+                        CheckRun(name=c["name"], conclusion=c.get("conclusion") or "")
+                        for c in checks
+                    ),
+                )
+            )
+        return found
+
+    def _label_events(self, repo: str, number: int) -> list[Event]:
+        path = f"/repos/{repo}/issues/{number}/timeline?per_page=100"
         return [
-            Comment(author=_login(item.get("user")), body=item.get("body") or "")
+            Event(
+                kind="labeled",
+                actor=_login(item.get("actor")),
+                at=_time(item["created_at"]),
+                label=(item.get("label") or {}).get("name", ""),
+            )
             for item in self._all(path, self._auth(repo))
+            if item.get("event") == "labeled"
         ]
 
     # Writes
@@ -249,4 +438,21 @@ class GitHub:
     def comment(self, repo: str, number: int, body: str) -> None:
         self._send(
             "POST", f"/repos/{repo}/issues/{number}/comments", self._auth(repo), {"body": body}
+        )
+
+    def create_pull_request(self, repo: str, head: str, base: str, title: str, body: str) -> int:
+        answer, _ = self._send(
+            "POST",
+            f"/repos/{repo}/pulls",
+            self._auth(repo),
+            {"head": head, "base": base, "title": title, "body": body},
+        )
+        return answer["number"]
+
+    def request_review(self, repo: str, number: int, login: str) -> None:
+        self._send(
+            "POST",
+            f"/repos/{repo}/pulls/{number}/requested_reviewers",
+            self._auth(repo),
+            {"reviewers": [login]},
         )

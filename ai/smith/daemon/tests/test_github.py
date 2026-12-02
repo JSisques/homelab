@@ -222,13 +222,169 @@ def test_issue_events_join_the_timeline_and_the_body_edits():
     assert query["variables"] == {"owner": "JSisques", "name": "skills", "number": 7}
 
 
-def test_comments_keep_their_author():
+def test_comments_keep_their_author_and_last_editor():
     api = installed(FakeAPI())
-    api.routes[("GET", "/repos/JSisques/skills/issues/7/comments?per_page=100")] = [
-        {"user": {"login": "mallory"}, "body": "hi"}
-    ]
+    api.routes[("POST", "/graphql")] = {
+        "data": {
+            "repository": {
+                "issueOrPullRequest": {
+                    "comments": {
+                        "nodes": [
+                            {
+                                "author": {"login": "JSisques"},
+                                "body": "hi",
+                                "createdAt": "2026-12-01T09:01:00Z",
+                                "editor": {"login": "mallory"},
+                            },
+                            {
+                                "author": None,
+                                "body": "old",
+                                "createdAt": "2026-12-01T09:02:00Z",
+                                "editor": None,
+                            },
+                        ]
+                    }
+                }
+            }
+        }
+    }
     comments = client(api).comments("JSisques/skills", 7)
-    assert [(c.author, c.body) for c in comments] == [("mallory", "hi")]
+    assert [(c.author, c.body, c.editor) for c in comments] == [
+        ("JSisques", "hi", "mallory"),
+        ("ghost", "old", None),
+    ]
+    assert api.seen[-1][3]["variables"]["number"] == 7
+
+
+def test_an_app_author_from_graphql_gets_its_bot_suffix():
+    # GraphQL writes an app's login without the `[bot]` REST adds, so smith
+    # would not know its own attempt comments.
+    api = installed(FakeAPI())
+    api.routes[("POST", "/graphql")] = {
+        "data": {
+            "repository": {
+                "issueOrPullRequest": {
+                    "comments": {
+                        "nodes": [
+                            {
+                                "author": {"login": "jsisques-smith", "__typename": "Bot"},
+                                "body": "smith pushed abc: CI attempt 1 of 3.",
+                                "createdAt": "2026-12-01T09:01:00Z",
+                                "editor": None,
+                            },
+                            {
+                                "author": {"login": "JSisques", "__typename": "User"},
+                                "body": "ok",
+                                "createdAt": "2026-12-01T09:02:00Z",
+                                "editor": {"login": "jsisques-smith", "__typename": "Bot"},
+                            },
+                        ]
+                    }
+                }
+            }
+        }
+    }
+    comments = client(api).comments("JSisques/skills", 9)
+    assert [(c.author, c.editor) for c in comments] == [
+        ("jsisques-smith[bot]", None),
+        ("JSisques", "jsisques-smith[bot]"),
+    ]
+    assert "__typename" in api.seen[-1][3]["query"]
+
+
+def test_smith_pull_requests_carry_what_the_review_queue_reads():
+    api = installed(FakeAPI())
+    repo = "/repos/JSisques/skills"
+    api.routes[("GET", f"{repo}/pulls?state=open&per_page=100")] = [
+        {"number": 9, "head": {"ref": "smith/7"}},
+        {"number": 10, "head": {"ref": "feature"}},
+    ]
+    api.routes[("GET", f"{repo}/pulls/9")] = {
+        "head": {"ref": "smith/7", "sha": "abc"},
+        "base": {"ref": "main"},
+        "user": {"login": "jsisques-smith[bot]"},
+        "created_at": "2026-12-01T09:00:00Z",
+        "mergeable": False,
+        "labels": [{"name": "smith:blocked"}],
+    }
+    api.routes[("GET", f"{repo}/issues/9/timeline?per_page=100")] = [
+        {
+            "event": "labeled",
+            "actor": {"login": "jsisques-smith[bot]"},
+            "created_at": "2026-12-01T09:05:00Z",
+            "label": {"name": "smith:blocked"},
+        }
+    ]
+    api.routes[("GET", f"{repo}/commits/abc/check-runs?per_page=100")] = {
+        "check_runs": [{"name": "python", "conclusion": "failure"}, {"name": "lint"}]
+    }
+    api.routes[("POST", "/graphql")] = {
+        "data": {
+            "repository": {
+                "issueOrPullRequest": {
+                    "comments": {"nodes": []},
+                    "reviews": {
+                        "nodes": [
+                            {
+                                "author": {"login": "JSisques"},
+                                "body": "Needs work.",
+                                "submittedAt": "2026-12-01T09:06:00Z",
+                                "editor": None,
+                                "comments": {
+                                    "nodes": [
+                                        {
+                                            "author": {"login": "JSisques"},
+                                            "body": "Off by one.",
+                                            "createdAt": "2026-12-01T09:06:00Z",
+                                            "editor": None,
+                                            "path": "a.py",
+                                            "line": None,
+                                            "originalLine": 3,
+                                        }
+                                    ]
+                                },
+                            }
+                        ]
+                    },
+                }
+            }
+        }
+    }
+    [pr] = client(api).smith_pull_requests("JSisques/skills")
+    assert (pr.number, pr.head, pr.base, pr.mergeable) == (9, "smith/7", "main", False)
+    assert pr.labels == frozenset({"smith:blocked"})
+    assert [(e.label, e.actor) for e in pr.events] == [("smith:blocked", "jsisques-smith[bot]")]
+    assert [(c.name, c.conclusion) for c in pr.checks] == [("python", "failure"), ("lint", "")]
+    assert [r.body for r in pr.reviews] == ["Needs work."]
+    assert [(c.path, c.line, c.body) for c in pr.review_comments] == [("a.py", 3, "Off by one.")]
+
+
+def test_the_git_token_is_the_installation_token_and_is_never_logged(caplog):
+    api = installed(FakeAPI())
+    with caplog.at_level("INFO", logger="smith_daemon"):
+        token = client(api).git_token("JSisques/skills")
+    assert token == "ghs_installation"
+    assert "ghs_installation" not in caplog.text
+
+
+def test_a_pull_request_is_opened_and_the_owner_asked_to_review():
+    api = installed(FakeAPI())
+    repo = "/repos/JSisques/skills"
+    api.routes[("POST", f"{repo}/pulls")] = {"number": 9}
+    api.routes[("POST", f"{repo}/pulls/9/requested_reviewers")] = {}
+    github = client(api)
+    number = github.create_pull_request(
+        "JSisques/skills", "smith/7", "main", "feat: x", "Closes #7"
+    )
+    github.request_review("JSisques/skills", number, "JSisques")
+    assert number == 9
+    assert api.seen[-2][3] == {
+        "head": "smith/7",
+        "base": "main",
+        "title": "feat: x",
+        "body": "Closes #7",
+    }
+    assert api.seen[-1][3] == {"reviewers": ["JSisques"]}
 
 
 def test_a_comment_is_posted_as_the_app():

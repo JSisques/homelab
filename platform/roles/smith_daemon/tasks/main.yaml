@@ -8,9 +8,31 @@
 # service is started by smith-daemon.path once the secrets exist, not by
 # this role.
 
-- name: Install the daemon's one dependency
+- name: Install the daemon's dependencies
   ansible.builtin.apt:
-    name: python3-cryptography
+    name:
+      - python3-cryptography
+      - git
+
+# The base role installs Docker and creates the group; this one is there for
+# an LXC, or a CI container, that has none yet.
+- name: Create the docker group
+  ansible.builtin.group:
+    name: docker
+    system: true
+
+# UID 1000 is the work container's user, so the clones the daemon mounts
+# belong to it (ADR-0070). The docker group gives the daemon root in the LXC.
+- name: Create the user of the daemon
+  ansible.builtin.user:
+    name: "{{ smith_daemon_user }}"
+    uid: "{{ smith_daemon_uid }}"
+    group: docker
+    home: /var/lib/smith-daemon
+    create_home: false
+    shell: /usr/sbin/nologin
+    system: true
+  notify: Restart the smith daemon
 
 - name: Create the directory of the daemon
   ansible.builtin.file:

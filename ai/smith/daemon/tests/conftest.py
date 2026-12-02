@@ -39,6 +39,11 @@ class FakeGitHub:
     repos: list[str] = field(default_factory=lambda: ["JSisques/skills"])
     writes: list[tuple] = field(default_factory=list)
     clock: int = 1000
+    # (repo, issue number) of the issues with a `smith/<n>` pull request.
+    smith_pull_requests_of: set[tuple[str, int]] = field(default_factory=set)
+
+    def has_smith_pull_request(self, repo: str, number: int) -> bool:
+        return (repo, number) in self.smith_pull_requests_of
 
     def add_issue(
         self,
@@ -100,6 +105,16 @@ class FakeGitHub:
 
     def comment(self, repo: str, number: int, body: str) -> None:
         self.writes.append(("comment", repo, number, body))
+
+
+class EmptyReviewQueue:
+    """A review queue with no work, for tests of the issue path."""
+
+    def pending(self) -> list:
+        return []
+
+    def review(self, job) -> bool:
+        return False
 
 
 @pytest.fixture

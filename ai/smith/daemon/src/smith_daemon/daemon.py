@@ -3,16 +3,16 @@
 One issue at a time, marked `smith:working`. Work order (ADR-0030): the
 current issue, then the review queue, then the next issue, the oldest
 labelled one across the repositories. It polls every interval while idle, and
-at once after finishing work.
-
-Running the work container and the review queue's contents come with #153,
-and the Telegram message with #154. Until then the worker leaves the issue
-`smith:working`, the review queue is empty, and a notification is a log line.
+at once after finishing work. While a quota is exhausted, nothing runs
+(ADR-0033, ADR-0070). The Telegram message comes with #154; until then a
+notification is a log line.
 """
 
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Protocol
 
 from smith_daemon.github import GitHubError
@@ -45,6 +45,7 @@ class GitHubPort(Protocol):
     def add_label(self, repo: str, number: int, label: str) -> None: ...
     def remove_label(self, repo: str, number: int, label: str) -> None: ...
     def comment(self, repo: str, number: int, body: str) -> None: ...
+    def has_smith_pull_request(self, repo: str, number: int) -> bool: ...
 
 
 class Worker(Protocol):
@@ -62,24 +63,6 @@ class Notifier(Protocol):
     def notify(self, message: str) -> None: ...
 
 
-class PendingWorker:
-    """Until the work container runs (#153): the issue stays `smith:working`."""
-
-    def run(self, issue: Issue, prompt: str) -> bool:
-        log.info("work pending %s#%s: the work container comes with #153", issue.repo, issue.number)
-        return False
-
-
-class EmptyReviewQueue:
-    """Until the review queue is filled (#153)."""
-
-    def pending(self) -> list[Job]:
-        return []
-
-    def review(self, job: Job) -> bool:
-        return False
-
-
 class LogNotifier:
     """Until the Telegram bot sends (#154)."""
 
@@ -87,8 +70,60 @@ class LogNotifier:
         log.info("notify %s", message)
 
 
+class QuotaPause:
+    """No container starts while a quota is exhausted (D3): for `wait` after
+    a run reported it, then the same work is tried again, on the same models.
+    The time is kept in a file, so a restart does not end the pause."""
+
+    def __init__(self, path: Path, notifier: Notifier, wait: timedelta = timedelta(hours=1)):
+        self._path = path
+        self._notifier = notifier
+        self._wait = wait
+
+    def until(self) -> datetime | None:
+        try:
+            until = datetime.fromisoformat(self._path.read_text().strip())
+        except (OSError, ValueError):
+            return None
+        # A time written by hand without a zone is read as UTC.
+        return until if until.tzinfo else until.replace(tzinfo=UTC)
+
+    def active(self, now: datetime) -> bool:
+        until = self.until()
+        return until is not None and now < until
+
+    def start(self, now: datetime, where: str) -> None:
+        if self.active(now):
+            return
+        until = now + self._wait
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.write_text(until.isoformat())
+        log.info("quota exhausted on %s, paused until %s", where, until.isoformat())
+        self._notifier.notify(
+            f"{where}: a quota is exhausted. smith stops and tries again at "
+            f"{until.strftime('%H:%M')} UTC, on the same models."
+        )
+
+
 def _ref(issue: Issue) -> str:
     return f"{issue.repo}#{issue.number}"
+
+
+def block(github: GitHubPort, notifier: Notifier, issue: Issue, reason: str) -> None:
+    """Blocks an issue: the reason on the issue first, then the labels."""
+    # The owner is told first: if a label write fails afterwards, the next
+    # poll blocks it again, at worst with a second comment, never with none.
+    github.comment(issue.repo, issue.number, f"smith is blocked: {reason}")
+    notifier.notify(f"{_ref(issue)} blocked: {reason}")
+    if WORKING in issue.labels:
+        github.remove_label(issue.repo, issue.number, WORKING)
+    # Applied again even if present, so it is newer than the owner's `smith`,
+    # and the issue waits for the owner instead of being blocked again on
+    # every poll.
+    if BLOCKED in issue.labels:
+        github.remove_label(issue.repo, issue.number, BLOCKED)
+    github.add_label(issue.repo, issue.number, BLOCKED)
+    log.info("blocked %s: %s", _ref(issue), reason)
 
 
 class Daemon:
@@ -99,16 +134,23 @@ class Daemon:
         worker: Worker,
         review_queue: ReviewQueue,
         notifier: Notifier,
+        pause: QuotaPause | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.github = github
         self.owner = owner
         self.worker = worker
         self.review_queue = review_queue
         self.notifier = notifier
+        self.pause = pause
+        self.clock = clock
 
     def run_once(self) -> bool:
         """Does the next piece of work. True when work was finished, so the
         next poll starts at once."""
+        if self.pause is not None and self.pause.active(self.clock()):
+            log.info("paused until %s: a quota is exhausted", self.pause.until())
+            return False
         repos = self.github.repositories()
         issue = self._current(repos)
         if issue is not None:
@@ -162,6 +204,12 @@ class Daemon:
                         self.owner,
                     )
                     continue
+                # The pull request was opened, and a write after it failed:
+                # its work is done, never run again.
+                if self.github.has_smith_pull_request(repo, issue.number):
+                    self.github.remove_label(repo, issue.number, WORKING)
+                    log.info("done %s: it has a `smith/%s` pull request", _ref(issue), issue.number)
+                    continue
                 reason = change_reason(events, self.owner)
                 if reason is None:
                     return issue
@@ -175,7 +223,12 @@ class Daemon:
             key=lambda issue: issue.created_at,
         )
         for issue in candidates:
-            verdict = judge(issue, self.github.issue_events(issue.repo, issue.number), self.owner)
+            verdict = judge(
+                issue,
+                self.github.issue_events(issue.repo, issue.number),
+                self.owner,
+                smith_pull_request=self.github.has_smith_pull_request(issue.repo, issue.number),
+            )
             if verdict.accepted:
                 if BLOCKED in issue.labels:
                     self.github.remove_label(issue.repo, issue.number, BLOCKED)
@@ -189,20 +242,7 @@ class Daemon:
         return None
 
     def _block(self, issue: Issue, reason: str) -> None:
-        # The owner is told first: if a label write fails afterwards, the
-        # next poll blocks it again, at worst with a second comment, never
-        # with none.
-        self.github.comment(issue.repo, issue.number, f"smith is blocked: {reason}")
-        self.notifier.notify(f"{_ref(issue)} blocked: {reason}")
-        if WORKING in issue.labels:
-            self.github.remove_label(issue.repo, issue.number, WORKING)
-        # Applied again even if present, so it is newer than the owner's
-        # `smith`, and the issue waits for the owner instead of being blocked
-        # again on every poll.
-        if BLOCKED in issue.labels:
-            self.github.remove_label(issue.repo, issue.number, BLOCKED)
-        self.github.add_label(issue.repo, issue.number, BLOCKED)
-        log.info("blocked %s: %s", _ref(issue), reason)
+        block(self.github, self.notifier, issue, reason)
 
     def _work(self, issue: Issue) -> bool:
         prompt = work_prompt(issue, self.github.comments(issue.repo, issue.number), self.owner)

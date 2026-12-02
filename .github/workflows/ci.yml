@@ -1436,8 +1436,9 @@ jobs:
       # the inventory from Git and the ansible-core of Debian 13 (ADR-0045).
       # The daemon then runs with Debian's python3-cryptography against a
       # fake GitHub API (ADR-0068): it takes the issue the owner labelled,
-      # skips the one someone else labelled, keeps working on the one it took,
-      # and logs every request it attempts without the token.
+      # skips the one someone else labelled, and logs every request it
+      # attempts without the token. Then it runs the issue (ADR-0070), up to
+      # its pull request.
       - name: Apply the smith_daemon role and check the daemon
         run: |
           role=platform/roles/smith_daemon/tasks/main.yaml
@@ -1450,11 +1451,13 @@ jobs:
           cat > "$RUNNER_TEMP/github/api.py" <<'EOF'
           import json
           from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-          from urllib.parse import parse_qs, urlsplit
+          from urllib.parse import parse_qs, unquote, urlsplit
 
           BODY = "### Goal\n\nx\n\n### Acceptance criteria\n\n- [ ] y\n\n### Out of scope\n\nz\n"
           labels = {1: {"smith"}, 2: {"smith"}}
           appliers = {1: "JSisques", 2: "mallory"}
+          # The pull requests smith opened: head ref -> number.
+          pulls = {}
 
           class Handler(BaseHTTPRequestHandler):
               def reply(self, payload, status=200):
@@ -1476,8 +1479,24 @@ jobs:
                   parts = url.path.strip("/").split("/")
                   if url.path == "/app/installations":
                       return self.reply([{"id": 1}])
+                  if url.path == "/app":
+                      return self.reply({"slug": "jsisques-smith"})
+                  if unquote(url.path) == "/users/jsisques-smith[bot]":
+                      return self.reply({"id": 42})
                   if url.path == "/installation/repositories":
                       return self.reply({"repositories": [{"full_name": "JSisques/skills"}]})
+                  if url.path == "/repos/JSisques/skills":
+                      return self.reply({"default_branch": "main"})
+                  if url.path.startswith("/repos/JSisques/skills/git/matching-refs/heads/smith/"):
+                      # Asked before a run: no smith branch yet.
+                      return self.reply([])
+                  if url.path == "/repos/JSisques/skills/pulls":
+                      query = parse_qs(url.query)
+                      if "head" in query:
+                          head = query["head"][0].split(":", 1)[1]
+                          return self.reply([{"number": pulls[head]}] if head in pulls else [])
+                      # The review queue is checked by the daemon's tests.
+                      return self.reply([])
                   if url.path == "/repos/JSisques/skills/issues":
                       wanted = parse_qs(url.query)["labels"][0]
                       return self.reply([
@@ -1501,10 +1520,25 @@ jobs:
                   if url.path == "/app/installations/1/access_tokens":
                       return self.reply({"token": "ghs_ci_secret", "expires_at": "2099-01-01T00:00:00Z"}, 201)
                   if url.path == "/graphql":
-                      return self.reply({"data": {"repository": {"issue": {"userContentEdits": {"nodes": []}}}}})
+                      if "userContentEdits" in body["query"]:
+                          return self.reply({"data": {"repository": {"issue": {"userContentEdits": {"nodes": []}}}}})
+                      return self.reply({"data": {"repository": {"issueOrPullRequest": {"comments": {"nodes": []}}}}})
                   if parts[-1] == "labels":
                       labels[int(parts[-2])] |= set(body["labels"])
                       return self.reply([{"name": name} for name in body["labels"]])
+                  if url.path == "/repos/JSisques/skills/pulls":
+                      pulls[body["head"]] = 51
+                      return self.reply({"number": 51}, 201)
+                  if parts[-1] in ("requested_reviewers", "comments"):
+                      return self.reply({"id": 1}, 201)
+                  self.reply({"message": "Not Found"}, 404)
+
+              def do_DELETE(self):
+                  self.record()
+                  parts = urlsplit(self.path).path.strip("/").split("/")
+                  if parts[-2] == "labels":
+                      labels[int(parts[-3])].discard(unquote(parts[-1]))
+                      return self.reply([])
                   self.reply({"message": "Not Found"}, 404)
 
               def log_message(self, *args):
@@ -1543,9 +1577,14 @@ jobs:
                   loop_var: base_lxc_role
           EOF
           docker cp "$RUNNER_TEMP/smith.yaml" smith:/smith.yaml
-          # The fake API, and a 5-second interval instead of 5 minutes.
+          # The fake API, a 5-second interval instead of 5 minutes, a local
+          # Git repository instead of github.com, and an image tag, since
+          # the checkout is not a clone Git trusts inside the container.
           yq '.all.hosts.smith.smith_daemon_api_url = "http://github:8080"
-            | .all.hosts.smith.smith_daemon_interval_seconds = 5' ai/lxc.yaml > "$RUNNER_TEMP/lxc.yaml"
+            | .all.hosts.smith.smith_daemon_interval_seconds = 5
+            | .all.hosts.smith.smith_daemon_git_url = "file:///var/lib/smith-daemon/remote"
+            | .all.hosts.smith.smith_daemon_image = "ghcr.io/jsisques/smith-work-container:ci"' \
+            ai/lxc.yaml > "$RUNNER_TEMP/lxc.yaml"
           docker cp "$RUNNER_TEMP/lxc.yaml" smith:/lxc.yaml
           deploy() {
             docker exec -e ANSIBLE_ROLES_PATH=/repo/platform/roles -e ANSIBLE_PYTHON_INTERPRETER=/usr/bin/python3 \
@@ -1558,16 +1597,52 @@ jobs:
             exit 1
           fi
 
+          # The repository smith clones and pushes to, with one commit on
+          # main, in the state directory: the only one the service writes.
+          docker exec smith bash -c 'set -e
+            git init -q --bare -b main /var/lib/smith-daemon/remote/JSisques/skills.git
+            git clone -q /var/lib/smith-daemon/remote/JSisques/skills.git /tmp/seed
+            echo "# skills" > /tmp/seed/README.md
+            git -C /tmp/seed add README.md
+            git -C /tmp/seed -c user.name=ci -c user.email=ci@example.com commit -qm init
+            git -C /tmp/seed push -q origin main
+            chown -R smith-daemon /var/lib/smith-daemon'
+          # A docker that records what the daemon asks of it, with the
+          # environment it got, and stands in for the work container: it
+          # commits in the clone it is given at /workspace.
+          cat > "$RUNNER_TEMP/docker" <<'EOF'
+          #!/bin/sh
+          log=/var/lib/smith-daemon/fake-docker
+          # One line per call, the prompt's line breaks included.
+          printf '%s' "$*" | tr '\n' ' ' >> "$log.argv"
+          echo >> "$log.argv"
+          env | sort > "$log.env.$1"
+          if [ "$1" = run ]; then
+            work=$(printf '%s\n' "$@" | sed -n 's|^\(.*\):/workspace$|\1|p')
+            echo hello > "$work/hello.txt"
+            git -C "$work" add hello.txt
+            git -C "$work" commit -qm "feat: say hello"
+            echo "run finished"
+          fi
+          EOF
+          docker cp "$RUNNER_TEMP/docker" smith:/usr/local/bin/docker
+          docker exec smith chmod 0755 /usr/local/bin/docker
+
           # The secrets platform/services.yaml writes, with a key made here.
-          printf 'SMITH_WORK_APP_PRIVATE_KEY=%s\n' "$(openssl genrsa 2048 2>/dev/null | base64 -w0)" > "$RUNNER_TEMP/secrets"
+          {
+            printf 'SMITH_WORK_APP_PRIVATE_KEY=%s\n' "$(openssl genrsa 2048 2>/dev/null | base64 -w0)"
+            printf 'SMITH_CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-ci-secret\n'
+            printf 'SMITH_ENGRAM_TOKEN=egc_live_ci_secret\n'
+            printf 'SMITH_TELEGRAM_BOT_TOKEN=telegram-ci-secret\n'
+          } > "$RUNNER_TEMP/secrets"
           docker exec smith mkdir -p /opt/services
           docker cp "$RUNNER_TEMP/secrets" smith:/opt/services/.secrets
           docker exec smith chmod 0600 /opt/services/.secrets
           journal() {
             docker exec smith journalctl -u smith-daemon.service -o cat --no-pager
           }
-          for _ in $(seq 60); do
-            journal | grep -q '^INFO work pending JSisques/skills#1' && break
+          for _ in $(seq 90); do
+            journal | grep -q '^INFO opened JSisques/skills#51 for JSisques/skills#1$' && break
             sleep 1
           done
           status=0
@@ -1587,8 +1662,67 @@ jobs:
             echo "::error file=$code::the issue someone else labelled was not left untouched"
             status=1
           fi
-          if [ "$(journal | grep -c '^INFO work pending JSisques/skills#1')" -lt 1 ]; then
-            echo "::error file=$code::the daemon did not keep the issue it took as the current one"
+          # The run (#153, ADR-0070): the work container gets the clone and
+          # only its two credentials, never in argv; the commit it made is
+          # pushed to smith/1 and becomes a pull request that closes the
+          # issue, with the owner asked to review it; the container and the
+          # clones are removed.
+          worker=ai/smith/daemon/src/smith_daemon/worker.py
+          runner=ai/smith/daemon/src/smith_daemon/runner.py
+          fake() { docker exec smith cat "/var/lib/smith-daemon/fake-docker.$1"; }
+          if ! jq -e 'select(.method == "POST" and .path == "/repos/JSisques/skills/pulls"
+                and .body.head == "smith/1" and .body.base == "main" and .body.title == "feat: say hello"
+                and (.body.body | startswith("Closes #1")))' "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
+            journal | tail -n 30
+            echo "::error file=$worker::the run did not open a pull request from smith/1 that closes the issue"
+            status=1
+          fi
+          if ! jq -e 'select(.method == "POST" and .path == "/repos/JSisques/skills/pulls/51/requested_reviewers"
+                and .body.reviewers == ["JSisques"])' "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
+            echo "::error file=$worker::the owner was not asked to review the pull request"
+            status=1
+          fi
+          pushed=$(docker exec -u smith-daemon smith git --git-dir=/var/lib/smith-daemon/remote/JSisques/skills.git log -1 --format=%s smith/1 2>&1)
+          if [ "$pushed" != "feat: say hello" ]; then
+            echo "::error file=ai/smith/daemon/src/smith_daemon/workspace.py::the commit of the run is not on smith/1"
+            status=1
+          fi
+          run=$(fake argv | grep '^run ' || true)
+          for part in "--label smith.run=1" "--volume /var/lib/smith-daemon/runs/JSisques__skills/1/work:/workspace" \
+            "--env CLAUDE_CODE_OAUTH_TOKEN --env ENGRAM_CLOUD_TOKEN --env ENGRAM_PROJECT=skills" \
+            "ghcr.io/jsisques/smith-work-container:ci opencode run --agent gentle-orchestrator --auto" \
+            "--add-host engram.homelab.jsisques.net:192.168.0.205" "--env HTTPS_PROXY=http://192.168.0.206:3128"; do
+            case "$run" in
+              *"$part"*) ;;
+              *) echo "::error file=$runner::the work container was not run with '$part'"; status=1 ;;
+            esac
+          done
+          if fake argv | grep -qE 'ci-secret|ci_secret'; then
+            echo "::error file=$runner::a credential is in the argv of docker"
+            status=1
+          fi
+          if ! fake env.run | grep -qx 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-ci-secret' \
+            || ! fake env.run | grep -qx 'ENGRAM_CLOUD_TOKEN=egc_live_ci_secret' \
+            || fake env.run | grep -qE '^SMITH_|telegram-ci-secret|ghs_ci_secret'; then
+            echo "::error file=$runner::docker did not get exactly the two credentials of the work container"
+            status=1
+          fi
+          if [ "$(fake argv | grep -A1 '^run ' | tail -n 1 | cut -d' ' -f1-4)" != "rm --force smith-run-skills-1" ] \
+            || ! fake argv | head -n 1 | grep -q '^ps --all --quiet --filter label=smith.run=1$'; then
+            echo "::error file=$runner::the run container is not removed after the run, or leftovers at start"
+            status=1
+          fi
+          if [ -n "$(docker exec smith find /var/lib/smith-daemon/runs -mindepth 2 -maxdepth 2 2>/dev/null)" ]; then
+            echo "::error file=ai/smith/daemon/src/smith_daemon/workspace.py::the clones of the run were left"
+            status=1
+          fi
+          if ! jq -e 'select(.method == "DELETE" and .path == "/repos/JSisques/skills/issues/1/labels/smith%3Aworking")' \
+            "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
+            echo "::error file=$worker::the issue kept smith:working after its pull request was opened"
+            status=1
+          fi
+          if journal | grep -qE 'ci-secret|ci_secret'; then
+            echo "::error file=$runner::a credential is in the journal"
             status=1
           fi
           if ! journal | grep -q '^INFO github attempt POST /repos/JSisques/skills/issues/1/labels$' \
@@ -1600,13 +1734,14 @@ jobs:
             echo "::error file=ai/smith/daemon/src/smith_daemon/github.py::the installation token is in the journal"
             status=1
           fi
-          if jq -e 'select((.path | startswith("/app/")) != (.auth == "Bearer"))' "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
+          if jq -e 'select((.path == "/app" or (.path | startswith("/app/"))) != (.auth == "Bearer"))' \
+            "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
             echo "::error file=ai/smith/daemon/src/smith_daemon/github.py::the App JWT and the installation token were not used where GitHub expects them"
             status=1
           fi
           pid=$(docker exec smith systemctl show -p MainPID --value smith-daemon.service)
-          if [ "$pid" = 0 ] || [ "$(docker exec smith stat -c %U "/proc/$pid")" = root ]; then
-            echo "::error file=platform/roles/smith_daemon/templates/smith-daemon.service.j2::the daemon runs as root"
+          if [ "$pid" = 0 ] || [ "$(docker exec smith stat -c %u:%G "/proc/$pid")" != 1000:docker ]; then
+            echo "::error file=platform/roles/smith_daemon/templates/smith-daemon.service.j2::the daemon does not run as UID 1000 in the docker group"
             status=1
           fi
           exit "$status"

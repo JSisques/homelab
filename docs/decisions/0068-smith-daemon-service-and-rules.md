@@ -1,6 +1,6 @@
 # ADR-0068: smith's daemon is a systemd service with Debian's python3-cryptography, and reads who changed an issue from its timeline and its edit history
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md): the daemon runs as UID 1000 in the docker group with a state directory, and comments edited by anyone but the owner never reach a prompt
 - **Date:** 2026-12-01
 - **Builds:** [ADR-0030](0030-hermes-issue-to-pull-request-agent.md) and [ADR-0058](0058-smith-agent-daemon-and-work-container.md), on how the daemon is installed, how it signs in to GitHub, and how it reads each rule from GitHub
 
