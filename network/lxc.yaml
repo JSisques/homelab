@@ -63,6 +63,10 @@ all:
         - opencode.ai
         # npm: OpenCode downloads its provider packages from it (#139).
         - registry.npmjs.org
+        # The Telegram Bot API, which smith's daemon sends the owner's
+        # notifications to (ADR-0071). The work container reaches it too,
+        # with no token of its own.
+        - api.telegram.org
         # The packages of the smith LXC itself, over HTTPS (ADR-0065):
         # Debian, Docker and Grafana Alloy, as the platform base role
         # installs them.

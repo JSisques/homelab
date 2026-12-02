@@ -11,7 +11,17 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol
 
-from smith_daemon.daemon import BLOCKED, WORKING, GitHubPort, Job, Notifier, QuotaPause, block
+from smith_daemon.daemon import (
+    BLOCKED,
+    WORKING,
+    GitHubPort,
+    Job,
+    Notifier,
+    QuotaPause,
+    block,
+    link,
+)
+from smith_daemon.logs import about, fields
 from smith_daemon.model import Issue, PullRequest
 from smith_daemon.rules import (
     ReviewJob,
@@ -143,7 +153,9 @@ class Smith:
             self.github.comment(repo, pr, attempt_comment(sha, 1, opened_at))
             self.github.comment(repo, number, f"smith opened #{pr} for this issue.")
             self.github.remove_label(repo, number, WORKING)
-            self.notifier.notify(f"{ref}: pull request #{pr} is ready for review.")
+            self.notifier.notify(
+                f"{ref}: pull request #{pr} is ready for review: {link(repo, 'pull', pr)}"
+            )
             log.info("opened %s#%s for %s", repo, pr, ref)
             return True
         finally:
@@ -170,6 +182,15 @@ class Smith:
         if review is None:
             return False
         pr = review.pr
+        number = issue_number(pr.head)
+        assert number is not None
+        # Logged under the issue of its branch: the quota of an issue adds
+        # its review work.
+        with about(f"{pr.repo}#{number}", pull_request=f"{pr.repo}#{pr.number}"):
+            return self._review(review, number)
+
+    def _review(self, review: ReviewJob, number: int) -> bool:
+        pr = review.pr
         ref = f"{pr.repo}#{pr.number}"
         made = attempt_number(pr, self.github.bot_login(), self.owner) - 1
         feedback = review.comments or review.reviews or review.review_comments
@@ -186,8 +207,6 @@ class Smith:
                 f"{stuck} The pull request stays open; comment on it to have smith try again.",
             )
             return True
-        number = issue_number(pr.head)
-        assert number is not None
         # The issue's text reaches this prompt again: an edit by anyone but
         # the owner since the label stops it, as it stops an issue (ADR-0030).
         reason = change_reason(self.github.issue_events(pr.repo, number), self.owner)
@@ -222,7 +241,9 @@ class Smith:
                 self._block_pull_request(pr, _refused(number))
                 return True
             self.github.comment(pr.repo, pr.number, attempt_comment(sha, made + 1, self._read_at))
-            self.notifier.notify(f"{ref}: smith pushed review work.")
+            self.notifier.notify(
+                f"{ref}: smith pushed review work: {link(pr.repo, 'pull', pr.number)}"
+            )
             return True
         finally:
             self.clones.remove(run)
@@ -238,6 +259,7 @@ class Smith:
         name = f"smith-run-{repo.split('/', 1)[1]}-{number}"
         try:
             outcome = self.container.run(name, run.work, repo.split("/", 1)[1], prompt)
+            _log_usage(name, outcome)
             commits = [] if outcome.quota or outcome.status else self.clones.collect(run)
         except (GitError, OSError):
             self.clones.remove(run)
@@ -246,12 +268,28 @@ class Smith:
 
     def _block_pull_request(self, pr: PullRequest, reason: str) -> None:
         self.github.comment(pr.repo, pr.number, f"smith is blocked: {reason}")
-        self.notifier.notify(f"{pr.repo}#{pr.number} blocked: {reason}")
+        self.notifier.notify(
+            f"{pr.repo}#{pr.number} blocked: {reason} {link(pr.repo, 'pull', pr.number)}"
+        )
         # Applied again even if present, so the owner's next comment is newer.
         if BLOCKED in pr.labels:
             self.github.remove_label(pr.repo, pr.number, BLOCKED)
         self.github.add_label(pr.repo, pr.number, BLOCKED)
         log.info("blocked %s#%s: %s", pr.repo, pr.number, reason)
+
+
+def _log_usage(name: str, outcome: Outcome) -> None:
+    """The Claude quota a run used, in tokens, under the issue being worked
+    (ADR-0033, ADR-0071). Loki adds the runs of an issue up."""
+    if outcome.usage is None:
+        log.warning("usage of %s unknown", name, extra=fields(event="usage_unknown"))
+        return
+    log.info(
+        "usage of %s: %s tokens",
+        name,
+        outcome.usage["total"],
+        extra=fields(event="usage", **outcome.usage),
+    )
 
 
 def _refused(number: int) -> str:

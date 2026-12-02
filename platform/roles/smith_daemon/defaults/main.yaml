@@ -21,6 +21,10 @@ smith_daemon_interval_seconds: 300
 # The GitHub REST API. CI points it at a fake one.
 smith_daemon_api_url: https://api.github.com
 
+# The Telegram Bot API, where the daemon sends the owner's notifications,
+# through the egress proxy (ADR-0071). CI points it at a fake one.
+smith_daemon_telegram_api_url: https://api.telegram.org
+
 # GitHub is reached only through the egress proxy (ADR-0032), set from the
 # egress_proxy of the inventory, as the base role does for apt and Docker.
 smith_daemon_proxy_url: >-

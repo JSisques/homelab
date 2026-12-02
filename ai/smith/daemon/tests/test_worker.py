@@ -2,6 +2,9 @@
 an issue becomes a pull request, the review queue, the 3 CI attempts and the
 quota stop (#153, AC1)."""
 
+import io
+import json
+import logging
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,6 +14,7 @@ from conftest import BOT, OWNER, STRANGER, FakeGitHub, at
 
 from smith_daemon.daemon import Daemon, QuotaPause
 from smith_daemon.github import GitHubError
+from smith_daemon.logs import JsonFormatter
 from smith_daemon.model import CheckRun, Comment, Event, PullRequest
 from smith_daemon.runner import Outcome
 from smith_daemon.worker import Smith, attempt_comment
@@ -433,3 +437,82 @@ def test_a_refused_push_does_not_rerun_review_work_forever(world):  # verifier r
     daemon.serve(interval=0, sleep=lambda _: None, cycles=4)
     assert len(container.prompts) == 1
     assert ("add_label", REPO, 9, "smith:blocked") in github.writes
+
+
+# Notifications and the log of an issue (#154)
+
+
+@pytest.fixture
+def journal():
+    """The daemon's log lines as Loki gets them."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    logger = logging.getLogger("smith_daemon")
+    logger.addHandler(handler)
+    level = logger.level
+    logger.setLevel(logging.INFO)
+    yield lambda: [json.loads(line) for line in stream.getvalue().splitlines()]
+    logger.removeHandler(handler)
+    logger.setLevel(level)
+
+
+USAGE = {"input": 1200, "output": 300, "total": 1500, "steps": 4, "sessions": 2, "subagents": 1}
+
+
+def test_a_ready_pull_request_sends_one_message_with_its_link(world):  # AC1
+    github, clones, container, notes, *_, daemon = world
+    github.add_issue(7)
+    assert daemon.run_once()
+    assert notes.messages == [
+        "JSisques/skills#7: pull request #51 is ready for review: "
+        "https://github.com/JSisques/skills/pull/51"
+    ]
+
+
+def test_a_blocked_issue_sends_its_reason_and_its_link(world):  # S2
+    github, clones, container, notes, *_, daemon = world
+    github.add_issue(7)
+    container.outcome = Outcome(2, False, False)
+    assert daemon.run_once()
+    assert notes.messages == [
+        "JSisques/skills#7 blocked: the run failed with exit status 2. "
+        "https://github.com/JSisques/skills/issues/7"
+    ]
+
+
+def test_the_actions_and_the_quota_of_an_issue_carry_its_name(world, journal):  # AC3
+    github, clones, container, notes, *_, daemon = world
+    github.add_issue(7)
+    container.outcome = Outcome(0, False, False, usage=dict(USAGE))
+    assert daemon.run_once()
+    lines = journal()
+    usage = [line for line in lines if line.get("event") == "usage"]
+    assert len(usage) == 1
+    assert usage[0]["issue"] == "JSisques/skills#7"
+    assert usage[0]["total"] == 1500 and usage[0]["subagents"] == 1
+    opened = [line for line in lines if line["msg"].startswith("opened ")]
+    assert opened and opened[0]["issue"] == "JSisques/skills#7"
+    taken = [line for line in lines if line["msg"] == "taken JSisques/skills#7"]
+    assert taken and taken[0]["issue"] == "JSisques/skills#7"
+
+
+def test_review_work_is_logged_under_the_issue_of_its_branch(world, journal):  # AC3
+    github, clones, container, *_, daemon = world
+    github.add_issue(7)
+    github.issues[(REPO, 7)] = replace(github.issues[(REPO, 7)], labels=frozenset())
+    github.prs[9] = smith_pr(checks=(CheckRun("python", "failure"),))
+    container.outcome = Outcome(0, False, False, usage=dict(USAGE))
+    assert daemon.run_once()
+    usage = [line for line in journal() if line.get("event") == "usage"]
+    assert [(line["issue"], line["pull_request"]) for line in usage] == [
+        ("JSisques/skills#7", "JSisques/skills#9")
+    ]
+
+
+def test_a_run_without_usage_says_so(world, journal):
+    github, clones, container, notes, *_, daemon = world
+    github.add_issue(7)
+    assert daemon.run_once()
+    unknown = [line for line in journal() if line.get("event") == "usage_unknown"]
+    assert len(unknown) == 1 and unknown[0]["issue"] == "JSisques/skills#7"

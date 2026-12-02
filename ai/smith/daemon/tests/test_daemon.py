@@ -68,7 +68,8 @@ def test_a_missing_section_blocks_with_a_comment_and_a_notification(github):
         "smith is blocked: The issue is missing these sections: Acceptance criteria."
     ]
     assert recorder.messages == [
-        "JSisques/skills#1 blocked: The issue is missing these sections: Acceptance criteria."
+        "JSisques/skills#1 blocked: The issue is missing these sections: Acceptance criteria. "
+        "https://github.com/JSisques/skills/issues/1"
     ]
     assert recorder.ran == []
 
@@ -171,6 +172,36 @@ def test_it_refuses_to_start_without_the_work_container_credentials(monkeypatch,
     monkeypatch.setenv("SMITH_ENGRAM_TOKEN", "egc_live_x")
     assert main(["--owner", OWNER, "--client-id", "Iv23x", "--image", "smith:x"]) == 1
     assert "SMITH_CLAUDE_CODE_OAUTH_TOKEN" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("chat", "expected"),
+    [(None, "missing in the environment: SMITH_TELEGRAM_CHAT_ID"), ("@me", "must be the number")],
+)
+def test_it_refuses_to_start_without_the_owners_chat(monkeypatch, caplog, chat, expected):
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from smith_daemon.__main__ import main
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    monkeypatch.setenv("SMITH_WORK_APP_PRIVATE_KEY", base64.b64encode(pem).decode())
+    monkeypatch.setenv("SMITH_CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-x")
+    monkeypatch.setenv("SMITH_ENGRAM_TOKEN", "egc_live_x")
+    monkeypatch.setenv("SMITH_TELEGRAM_BOT_TOKEN", "123:x")
+    if chat is None:
+        monkeypatch.delenv("SMITH_TELEGRAM_CHAT_ID", raising=False)
+    else:
+        monkeypatch.setenv("SMITH_TELEGRAM_CHAT_ID", chat)
+    assert main(["--owner", OWNER, "--client-id", "Iv23x", "--image", "smith:x"]) == 1
+    assert expected in caplog.text
 
 
 def test_comments_by_someone_else_never_reach_the_worker(github):

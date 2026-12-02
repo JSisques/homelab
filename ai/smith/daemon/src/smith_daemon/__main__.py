@@ -1,10 +1,12 @@
 """Runs smith's daemon: `python3 -m smith_daemon --owner JSisques --client-id Iv23... --image ...`.
 
-The work app's private key and the two credentials of the work container come
-from the environment, which systemd reads from the secrets of the LXC
-(ADR-0034, ADR-0066). GitHub is reached through the egress proxy named by
-HTTPS_PROXY (ADR-0032). Everything is logged to stderr, which systemd sends to
-the journal, and Grafana Alloy from there to Loki.
+The work app's private key, the notification bot's token and the owner's
+chat, and the two credentials of the work container come from the
+environment, which systemd reads from the secrets of the LXC (ADR-0034,
+ADR-0066). GitHub and Telegram are reached through the egress proxy named by
+HTTPS_PROXY (ADR-0032, ADR-0071). Everything is logged to stderr as one JSON
+object per line, which systemd sends to the journal, and Grafana Alloy from
+there to Loki.
 """
 
 import argparse
@@ -15,13 +17,17 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from smith_daemon.daemon import Daemon, LogNotifier, QuotaPause, log
+from smith_daemon import telegram
+from smith_daemon.daemon import Daemon, QuotaPause, log
 from smith_daemon.github import API_URL, GitHub, rsa_signer
+from smith_daemon.logs import JsonFormatter
 from smith_daemon.runner import TOKENS, Docker
 from smith_daemon.worker import Smith
 from smith_daemon.workspace import Workspace
 
 PRIVATE_KEY = "SMITH_WORK_APP_PRIVATE_KEY"
+TELEGRAM_TOKEN = "SMITH_TELEGRAM_BOT_TOKEN"
+TELEGRAM_CHAT = "SMITH_TELEGRAM_CHAT_ID"
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -44,23 +50,37 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--git-url", default="https://github.com", help="where repositories are cloned from"
     )
+    parser.add_argument("--telegram-api-url", default=telegram.API_URL, help="the Telegram Bot API")
     return parser.parse_args(argv)
 
 
+def _log_to_stderr() -> None:
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(JsonFormatter())
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
+
+
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
+    _log_to_stderr()
     args = _parse_args(argv)
     try:
         sign = rsa_signer(os.environ.get(PRIVATE_KEY, ""))
     except ValueError as error:
         log.error("%s: %s", PRIVATE_KEY, error)
         return 1
-    missing = [name for name in TOKENS.values() if not os.environ.get(name)]
+    required = (*TOKENS.values(), TELEGRAM_TOKEN, TELEGRAM_CHAT)
+    missing = [name for name in required if not os.environ.get(name)]
     if missing:
         log.error("missing in the environment: %s", ", ".join(missing))
         return 1
+    chat = os.environ[TELEGRAM_CHAT]
+    if not chat.removeprefix("-").isdigit():
+        log.error("%s must be the number of the owner's chat with the bot", TELEGRAM_CHAT)
+        return 1
     github = GitHub(client_id=args.client_id, sign=sign, api_url=args.api_url)
-    notifier = LogNotifier()
+    notifier = telegram.TelegramNotifier(
+        telegram.Telegram(os.environ[TELEGRAM_TOKEN], int(chat), api_url=args.telegram_api_url)
+    )
     pause = QuotaPause(args.state_dir / "quota-paused-until", notifier)
     docker = Docker(
         image=args.image,

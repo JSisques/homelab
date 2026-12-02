@@ -4,8 +4,8 @@ One issue at a time, marked `smith:working`. Work order (ADR-0030): the
 current issue, then the review queue, then the next issue, the oldest
 labelled one across the repositories. It polls every interval while idle, and
 at once after finishing work. While a quota is exhausted, nothing runs
-(ADR-0033, ADR-0070). The Telegram message comes with #154; until then a
-notification is a log line.
+(ADR-0033, ADR-0070). Every line logged while an issue is handled names it
+(ADR-0071).
 """
 
 import logging
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Protocol
 
 from smith_daemon.github import GitHubError
+from smith_daemon.logs import about, fields
 from smith_daemon.model import Comment, Event, Issue
 from smith_daemon.rules import (
     BLOCKED,
@@ -28,6 +29,9 @@ from smith_daemon.rules import (
 )
 
 log = logging.getLogger("smith_daemon")
+
+# Where the links of a notification point.
+WEB_URL = "https://github.com"
 
 
 @dataclass(frozen=True)
@@ -64,10 +68,10 @@ class Notifier(Protocol):
 
 
 class LogNotifier:
-    """Until the Telegram bot sends (#154)."""
+    """Only logs: for tests, and for a daemon with no Telegram bot."""
 
     def notify(self, message: str) -> None:
-        log.info("notify %s", message)
+        log.info("notify %s", message, extra=fields(event="notify"))
 
 
 class QuotaPause:
@@ -98,7 +102,12 @@ class QuotaPause:
         until = now + self._wait
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._path.write_text(until.isoformat())
-        log.info("quota exhausted on %s, paused until %s", where, until.isoformat())
+        log.info(
+            "quota exhausted on %s, paused until %s",
+            where,
+            until.isoformat(),
+            extra=fields(event="quota_exhausted", paused_until=until.isoformat()),
+        )
         self._notifier.notify(
             f"{where}: a quota is exhausted. smith stops and tries again at "
             f"{until.strftime('%H:%M')} UTC, on the same models."
@@ -109,12 +118,17 @@ def _ref(issue: Issue) -> str:
     return f"{issue.repo}#{issue.number}"
 
 
+def link(repo: str, kind: str, number: int) -> str:
+    """The page of an issue (`issues`) or a pull request (`pull`)."""
+    return f"{WEB_URL}/{repo}/{kind}/{number}"
+
+
 def block(github: GitHubPort, notifier: Notifier, issue: Issue, reason: str) -> None:
     """Blocks an issue: the reason on the issue first, then the labels."""
     # The owner is told first: if a label write fails afterwards, the next
     # poll blocks it again, at worst with a second comment, never with none.
     github.comment(issue.repo, issue.number, f"smith is blocked: {reason}")
-    notifier.notify(f"{_ref(issue)} blocked: {reason}")
+    notifier.notify(f"{_ref(issue)} blocked: {reason} {link(issue.repo, 'issues', issue.number)}")
     if WORKING in issue.labels:
         github.remove_label(issue.repo, issue.number, WORKING)
     # Applied again even if present, so it is newer than the owner's `smith`,
@@ -193,28 +207,35 @@ class Daemon:
         stops and blocks it."""
         for repo in repos:
             for issue in self.github.labelled_issues(repo, WORKING):
-                events = self.github.issue_events(repo, issue.number)
-                if not owner_approved(issue, events, self.owner):
-                    self.github.remove_label(repo, issue.number, WORKING)
-                    log.info(
-                        "dropped %s: `%s` without `%s` from @%s",
-                        _ref(issue),
-                        WORKING,
-                        LABEL,
-                        self.owner,
-                    )
-                    continue
-                # The pull request was opened, and a write after it failed:
-                # its work is done, never run again.
-                if self.github.has_smith_pull_request(repo, issue.number):
-                    self.github.remove_label(repo, issue.number, WORKING)
-                    log.info("done %s: it has a `smith/%s` pull request", _ref(issue), issue.number)
-                    continue
-                reason = change_reason(events, self.owner)
-                if reason is None:
-                    return issue
-                self._block(issue, reason)
+                with about(_ref(issue)):
+                    if self._still_current(issue):
+                        return issue
         return None
+
+    def _still_current(self, issue: Issue) -> bool:
+        repo = issue.repo
+        events = self.github.issue_events(repo, issue.number)
+        if not owner_approved(issue, events, self.owner):
+            self.github.remove_label(repo, issue.number, WORKING)
+            log.info(
+                "dropped %s: `%s` without `%s` from @%s",
+                _ref(issue),
+                WORKING,
+                LABEL,
+                self.owner,
+            )
+            return False
+        # The pull request was opened, and a write after it failed: its work
+        # is done, never run again.
+        if self.github.has_smith_pull_request(repo, issue.number):
+            self.github.remove_label(repo, issue.number, WORKING)
+            log.info("done %s: it has a `smith/%s` pull request", _ref(issue), issue.number)
+            return False
+        reason = change_reason(events, self.owner)
+        if reason is None:
+            return True
+        self._block(issue, reason)
+        return False
 
     def _take_next(self, repos: list[str]) -> Issue | None:
         # None is `smith:working`: _current took or blocked any that was.
@@ -223,27 +244,34 @@ class Daemon:
             key=lambda issue: issue.created_at,
         )
         for issue in candidates:
-            verdict = judge(
-                issue,
-                self.github.issue_events(issue.repo, issue.number),
-                self.owner,
-                smith_pull_request=self.github.has_smith_pull_request(issue.repo, issue.number),
-            )
-            if verdict.accepted:
-                if BLOCKED in issue.labels:
-                    self.github.remove_label(issue.repo, issue.number, BLOCKED)
-                self.github.add_label(issue.repo, issue.number, WORKING)
-                log.info("taken %s", _ref(issue))
-                return issue
-            if verdict.block_reason is not None:
-                self._block(issue, verdict.block_reason)
-            else:
-                log.info("skipped %s: %s", _ref(issue), verdict.ignore_reason)
+            with about(_ref(issue)):
+                if self._take(issue):
+                    return issue
         return None
+
+    def _take(self, issue: Issue) -> bool:
+        verdict = judge(
+            issue,
+            self.github.issue_events(issue.repo, issue.number),
+            self.owner,
+            smith_pull_request=self.github.has_smith_pull_request(issue.repo, issue.number),
+        )
+        if verdict.accepted:
+            if BLOCKED in issue.labels:
+                self.github.remove_label(issue.repo, issue.number, BLOCKED)
+            self.github.add_label(issue.repo, issue.number, WORKING)
+            log.info("taken %s", _ref(issue))
+            return True
+        if verdict.block_reason is not None:
+            self._block(issue, verdict.block_reason)
+        else:
+            log.info("skipped %s: %s", _ref(issue), verdict.ignore_reason)
+        return False
 
     def _block(self, issue: Issue, reason: str) -> None:
         block(self.github, self.notifier, issue, reason)
 
     def _work(self, issue: Issue) -> bool:
-        prompt = work_prompt(issue, self.github.comments(issue.repo, issue.number), self.owner)
-        return self.worker.run(issue, prompt)
+        with about(_ref(issue)):
+            prompt = work_prompt(issue, self.github.comments(issue.repo, issue.number), self.owner)
+            return self.worker.run(issue, prompt)

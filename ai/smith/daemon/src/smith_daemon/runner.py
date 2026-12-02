@@ -6,6 +6,7 @@ container carries the label smith.run=1 and is removed when the run ends,
 whatever happened, and any left from a crash is removed at start (S6, AC3).
 """
 
+import json
 import logging
 import subprocess
 from collections.abc import Callable, Mapping
@@ -62,6 +63,47 @@ class Outcome:
     status: int
     timed_out: bool
     quota: bool
+    # The tokens the run used, from the entrypoint's usage line, or None.
+    usage: dict[str, int] | None = None
+
+
+# The entrypoint prints this line last, after `opencode run` ends: the JSON of
+# `opencode stats --all --json`, every session of the run's new container,
+# subagents included, or `unavailable` (ADR-0071).
+USAGE_PREFIX = "smith-usage: "
+
+
+def _count(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(value)
+    return value
+
+
+def read_usage(output: str) -> tuple[dict[str, int] | None, str]:
+    """The usage of the run, from its last usage line, and the output without
+    any usage line. The model's own output comes before the entrypoint's line,
+    so only the last one counts."""
+    lines = output.splitlines()
+    rest = "\n".join(line for line in lines if not line.startswith(USAGE_PREFIX))
+    last = next((line for line in reversed(lines) if line.startswith(USAGE_PREFIX)), None)
+    if last is None:
+        return None, rest
+    try:
+        stats = json.loads(last.removeprefix(USAGE_PREFIX))
+        tokens = stats["tokens"]
+        usage = {
+            "input": _count(tokens["input"]),
+            "output": _count(tokens["output"]),
+            "reasoning": _count(tokens["reasoning"]),
+            "cache_read": _count(tokens["cache"]["read"]),
+            "cache_write": _count(tokens["cache"]["write"]),
+        }
+        usage["total"] = sum(usage.values())
+        for key in ("steps", "sessions", "subagents"):
+            usage[key] = _count(stats[key])
+    except (ValueError, KeyError, TypeError):
+        return None, rest
+    return usage, rest
 
 
 class Docker:
@@ -136,10 +178,12 @@ class Docker:
         for line in finished.output.splitlines():
             log.info("run output %s: %s", name, line)
         log.info("run end %s status=%s timed_out=%s", name, finished.status, finished.timed_out)
+        usage, output = read_usage(finished.output)
         # A run that ends well is never a quota stop, whatever it printed: its
         # summary can name a limit the issue is about.
         return Outcome(
             status=finished.status,
             timed_out=finished.timed_out,
-            quota=finished.status != 0 and quota_exhausted(finished.output),
+            quota=finished.status != 0 and quota_exhausted(output),
+            usage=usage,
         )

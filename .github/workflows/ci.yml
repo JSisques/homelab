@@ -523,6 +523,8 @@ jobs:
             esac
           }
           expect "$SMITH_IP" api.github.com 200
+          # smith's notifications (ADR-0071).
+          expect "$SMITH_IP" api.telegram.org 200
           expect "$SMITH_IP" example.com 403
           # Only exact hosts, on port 443, never an IP address.
           expect "$SMITH_IP" sub.api.github.com 403
@@ -1311,6 +1313,26 @@ jobs:
             fail "a clone CodeGraph cannot index did not stop the run (exit $code)"
           fi
           exit "$status"
+      # After `opencode run`, failed or not, the last line is the tokens the
+      # run used, from `opencode stats`, which the daemon logs under the
+      # issue (ADR-0071). With no network the run fails at the API, after
+      # its session and its first step exist.
+      - name: Check the usage line of a run
+        run: |
+          docker volume create smith-usage >/dev/null
+          docker run --rm --user 0 -v smith-usage:/workspace --entrypoint chown "$IMAGE" 1000:1000 /workspace
+          docker run --rm -v smith-usage:/workspace --entrypoint sh "$IMAGE" -c 'git init -q && echo a > a.txt &&
+            git add a.txt && git -c user.name=ci -c user.email=ci@example.com commit -qm init'
+          code=0
+          timeout 300 docker run --rm --network none -e CLAUDE_CODE_OAUTH_TOKEN=fake -v smith-usage:/workspace "$IMAGE" \
+            opencode run --agent gentle-orchestrator 'Reply with OK' > "$RUNNER_TEMP/usage.txt" 2>&1 || code=$?
+          last=$(tail -n 1 "$RUNNER_TEMP/usage.txt")
+          if [ "$code" = 0 ] || ! jq -e '.sessions >= 1 and (.tokens.cache.read | type) == "number"' \
+              <<<"${last#smith-usage: }" >/dev/null 2>&1 || [ "${last%%:*}" != smith-usage ]; then
+            tail -n 5 "$RUNNER_TEMP/usage.txt"
+            echo "::error file=$CONTEXT/entrypoint.sh::the run (exit $code) did not end with the usage line of its session"
+            exit 1
+          fi
       # No GitHub credential, nor any other, is in the image: not in its
       # environment, not in its history, not in any layer, even one a later
       # layer deletes (ADR-0058). Credentials only arrive with docker run -e.
@@ -1438,7 +1460,9 @@ jobs:
       # fake GitHub API (ADR-0068): it takes the issue the owner labelled,
       # skips the one someone else labelled, and logs every request it
       # attempts without the token. Then it runs the issue (ADR-0070), up to
-      # its pull request.
+      # its pull request, tells the owner on a fake Telegram API, and logs
+      # one JSON object per line, with the issue and the run's tokens
+      # (ADR-0071).
       - name: Apply the smith_daemon role and check the daemon
         run: |
           role=platform/roles/smith_daemon/tasks/main.yaml
@@ -1514,9 +1538,17 @@ jobs:
 
               def do_POST(self):
                   body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"null")
-                  self.record(body)
                   url = urlsplit(self.path)
                   parts = url.path.strip("/").split("/")
+                  # The Telegram Bot API, on the same server: /bot<token>/<method>.
+                  # Every method is recorded, so one that reads shows up.
+                  if parts[0].startswith("bot"):
+                      with open("/github/telegram.jsonl", "a") as f:
+                          f.write(json.dumps({"token": parts[0][3:], "method": parts[-1], "body": body}) + "\n")
+                      if parts[-1] == "sendMessage":
+                          return self.reply({"ok": True, "result": {"message_id": 1}})
+                      return self.reply({"ok": False, "description": "Not Found"}, 404)
+                  self.record(body)
                   if url.path == "/app/installations/1/access_tokens":
                       return self.reply({"token": "ghs_ci_secret", "expires_at": "2099-01-01T00:00:00Z"}, 201)
                   if url.path == "/graphql":
@@ -1577,10 +1609,11 @@ jobs:
                   loop_var: base_lxc_role
           EOF
           docker cp "$RUNNER_TEMP/smith.yaml" smith:/smith.yaml
-          # The fake API, a 5-second interval instead of 5 minutes, a local
+          # The fake APIs, a 5-second interval instead of 5 minutes, a local
           # Git repository instead of github.com, and an image tag, since
           # the checkout is not a clone Git trusts inside the container.
           yq '.all.hosts.smith.smith_daemon_api_url = "http://github:8080"
+            | .all.hosts.smith.smith_daemon_telegram_api_url = "http://github:8080"
             | .all.hosts.smith.smith_daemon_interval_seconds = 5
             | .all.hosts.smith.smith_daemon_git_url = "file:///var/lib/smith-daemon/remote"
             | .all.hosts.smith.smith_daemon_image = "ghcr.io/jsisques/smith-work-container:ci"' \
@@ -1623,6 +1656,8 @@ jobs:
             git -C "$work" add hello.txt
             git -C "$work" commit -qm "feat: say hello"
             echo "run finished"
+            # The entrypoint's last line: the run's tokens (ADR-0071).
+            echo 'smith-usage: {"sessions":2,"subagents":1,"steps":3,"tokens":{"input":100,"output":20,"reasoning":0,"cache":{"read":800,"write":80}},"cost":0}'
           fi
           EOF
           docker cp "$RUNNER_TEMP/docker" smith:/usr/local/bin/docker
@@ -1634,12 +1669,21 @@ jobs:
             printf 'SMITH_CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-ci-secret\n'
             printf 'SMITH_ENGRAM_TOKEN=egc_live_ci_secret\n'
             printf 'SMITH_TELEGRAM_BOT_TOKEN=telegram-ci-secret\n'
+            printf 'SMITH_TELEGRAM_CHAT_ID=1001\n'
           } > "$RUNNER_TEMP/secrets"
           docker exec smith mkdir -p /opt/services
           docker cp "$RUNNER_TEMP/secrets" smith:/opt/services/.secrets
           docker exec smith chmod 0600 /opt/services/.secrets
-          journal() {
+          # The daemon's lines are JSON (ADR-0071): raw as Loki gets them,
+          # the daemon's alone, and as "LEVEL message" for the checks below.
+          raw() {
             docker exec smith journalctl -u smith-daemon.service -o cat --no-pager
+          }
+          lines() {
+            raw | jq -c 'fromjson? // empty' -R
+          }
+          journal() {
+            lines | jq -r '"\(.level) \(.msg)"'
           }
           for _ in $(seq 90); do
             journal | grep -q '^INFO opened JSisques/skills#51 for JSisques/skills#1$' && break
@@ -1721,8 +1765,41 @@ jobs:
             echo "::error file=$worker::the issue kept smith:working after its pull request was opened"
             status=1
           fi
-          if journal | grep -qE 'ci-secret|ci_secret'; then
+          if raw | grep -qE 'ci-secret|ci_secret'; then
             echo "::error file=$runner::a credential is in the journal"
+            status=1
+          fi
+          # The owner is told once, with the link, and the bot reads nothing
+          # (#154, ADR-0071).
+          telegram=ai/smith/daemon/src/smith_daemon/telegram.py
+          sent=$(cat "$RUNNER_TEMP/github/telegram.jsonl" 2>/dev/null || true)
+          if [ "$(jq -s 'map(select(.method == "sendMessage" and .token == "telegram-ci-secret"
+                and .body.chat_id == 1001
+                and (.body.text | contains("https://github.com/JSisques/skills/pull/51")))) | length' <<<"$sent")" != 1 ]; then
+            echo "$sent"
+            echo "::error file=$worker::the ready pull request did not send one Telegram message with its link"
+            status=1
+          fi
+          if [ -n "$(jq -r 'select(.method != "sendMessage") | .method' <<<"$sent")" ]; then
+            echo "::error file=$telegram::the daemon called a Telegram method other than sendMessage"
+            status=1
+          fi
+          # One query by issue finds its actions and its tokens (AC3): the
+          # LogQL is {unit="smith-daemon.service"} | json | issue="...".
+          if ! lines | jq -e 'select(.issue == "JSisques/skills#1" and .event == "github_attempt"
+                and .method == "POST" and .path == "/repos/JSisques/skills/pulls")' >/dev/null \
+            || ! lines | jq -e 'select(.issue == "JSisques/skills#1" and .event == "usage"
+                and .total == 1000 and .subagents == 1)' >/dev/null; then
+            lines | tail -n 20
+            echo "::error file=ai/smith/daemon/src/smith_daemon/logs.py::the actions and the tokens of the issue are not logged under it"
+            status=1
+          fi
+          # Only the daemon's own lines, which Alloy labels with its unit:
+          # systemd's messages about the unit are not JSON.
+          own=$(docker exec smith journalctl _SYSTEMD_UNIT=smith-daemon.service -o cat --no-pager)
+          if [ -z "$own" ] || grep -v '^{' <<<"$own" | grep -q .; then
+            grep -v '^{' <<<"$own" | head -n 5
+            echo "::error file=ai/smith/daemon/src/smith_daemon/logs.py::the daemon wrote a line that is not JSON"
             status=1
           fi
           if ! journal | grep -q '^INFO github attempt POST /repos/JSisques/skills/issues/1/labels$' \
