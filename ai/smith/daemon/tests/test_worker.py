@@ -152,7 +152,7 @@ def test_a_finished_run_opens_a_pull_request_that_closes_the_issue(world):
         (REPO, "smith/7", "main", "feat: add a greeting", "Closes #7\n\n- feat: add a greeting")
     ]
     assert github.reviewers == [(REPO, 51, OWNER)]
-    assert ("comment", REPO, 51, attempt_comment("abc123", 1)) in github.writes
+    assert ("comment", REPO, 51, attempt_comment("abc123", 1, at(100))) in github.writes
     assert ("comment", REPO, 7, "smith opened #51 for this issue.") in github.writes
     assert ("remove_label", REPO, 7, "smith:working") in github.writes
     assert clones.pushed == ["smith/7"]
@@ -249,7 +249,7 @@ def test_the_review_queue_works_the_oldest_smith_pull_request_first(world):
     assert daemon.run_once()
     assert clones.prepared == [(REPO, 7, "main", True)]
     assert "CI is failing: python." in container.prompts[0]
-    assert ("comment", REPO, 9, attempt_comment("abc123", 1)) in github.writes
+    assert ("comment", REPO, 9, attempt_comment("abc123", 1, at(100))) in github.writes
 
 
 def test_owner_feedback_reaches_the_review_prompt_but_an_edited_one_does_not(world):
@@ -295,7 +295,7 @@ def test_red_ci_on_the_second_attempt_is_worked_as_the_third(world):
     github.issues[(REPO, 7)] = replace(github.issues[(REPO, 7)], labels=frozenset())
     github.prs[9] = smith_pr(comments=attempts(1, 2), checks=(CheckRun("python", "failure"),))
     assert daemon.run_once()
-    assert ("comment", REPO, 9, attempt_comment("abc123", 3)) in github.writes
+    assert ("comment", REPO, 9, attempt_comment("abc123", 3, at(100))) in github.writes
 
 
 def test_the_owner_comment_after_the_block_resets_the_attempts(world):
@@ -310,7 +310,7 @@ def test_the_owner_comment_after_the_block_resets_the_attempts(world):
     )
     assert daemon.run_once()
     assert ("remove_label", REPO, 9, "smith:blocked") in github.writes
-    assert ("comment", REPO, 9, attempt_comment("abc123", 1)) in github.writes
+    assert ("comment", REPO, 9, attempt_comment("abc123", 1, at(100))) in github.writes
     assert "Try mocking the clock." in container.prompts[0]
 
 

@@ -313,6 +313,19 @@ def test_a_blocked_pull_request_is_not_worked_until_the_owner_comments():
     assert not blocked_on_owner(pr(events=events, labels=labels, comments=comments), OWNER)
 
 
+def test_owner_feedback_written_during_a_run_is_still_work():
+    # The run read the feedback at minute 5 and pushed at minute 10; the owner
+    # wrote at minute 7, while it ran.
+    pushed = Comment(
+        BOT, "smith pushed abc: CI attempt 1 of 3. Feedback read at 2026-12-01T09:05:00Z.", at(10)
+    )
+    during = Comment(OWNER, "Also rename the test.", at(7))
+    [job] = pending([pr(comments=(pushed, during))], BOT, OWNER)
+    assert job.comments == (during,)
+    before = Comment(OWNER, "Rename it.", at(4))
+    assert pending([pr(comments=(pushed, before))], BOT, OWNER) == []
+
+
 def test_a_blocked_pull_request_is_left_out_of_the_review_queue():
     events = (Event(kind="labeled", actor=BOT, at=at(4), label="smith:blocked"),)
     failing = (CheckRun("python", "failure"),)

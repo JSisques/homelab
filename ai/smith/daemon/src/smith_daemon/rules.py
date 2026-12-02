@@ -23,7 +23,9 @@ QUOTA_PATTERNS = ("usage limit", "limit reached")
 _NO_RESPONSE = "_No response_"
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _CHANGES = {"edited": "edited", "renamed": "renamed"}
-_ATTEMPT = re.compile(r"^smith pushed [0-9a-f]+: CI attempt \d+ of 3\.$")
+_ATTEMPT = re.compile(
+    r"^smith pushed [0-9a-f]+: CI attempt \d+ of 3\.(?: Feedback read at (\S+)\.)?$"
+)
 _SMITH_HEAD = re.compile(r"^smith/(\d+)$")
 
 
@@ -215,12 +217,25 @@ def attempt_number(pr: PullRequest, bot: str, owner: str) -> int:
 
 
 def last_push(pr: PullRequest, bot: str) -> datetime:
-    """When smith last pushed: its latest attempt comment, or the pull
-    request's creation if it posted none (it posts one after every push)."""
-    times = [
-        c.at for c in pr.comments if c.author == bot and c.at is not None and _ATTEMPT.match(c.body)
-    ]
+    """Until when smith has worked the owner's feedback: the time its latest
+    attempt comment says the feedback was read, before the run, so feedback
+    written during a run is still new; the comment's own time when it says
+    none; or the pull request's creation if smith posted none."""
+    times = []
+    for c in pr.comments:
+        match = _ATTEMPT.match(c.body)
+        if c.author != bot or c.at is None or not match:
+            continue
+        read = _read_time(match.group(1))
+        times.append(read if read is not None and read <= c.at else c.at)
     return max(times, default=pr.created_at)
+
+
+def _read_time(value: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
+    except ValueError:
+        return None
 
 
 def blocked_on_owner(pr: PullRequest, owner: str) -> bool:

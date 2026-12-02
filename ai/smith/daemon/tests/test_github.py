@@ -256,6 +256,42 @@ def test_comments_keep_their_author_and_last_editor():
     assert api.seen[-1][3]["variables"]["number"] == 7
 
 
+def test_an_app_author_from_graphql_gets_its_bot_suffix():
+    # GraphQL writes an app's login without the `[bot]` REST adds, so smith
+    # would not know its own attempt comments.
+    api = installed(FakeAPI())
+    api.routes[("POST", "/graphql")] = {
+        "data": {
+            "repository": {
+                "issueOrPullRequest": {
+                    "comments": {
+                        "nodes": [
+                            {
+                                "author": {"login": "jsisques-smith", "__typename": "Bot"},
+                                "body": "smith pushed abc: CI attempt 1 of 3.",
+                                "createdAt": "2026-12-01T09:01:00Z",
+                                "editor": None,
+                            },
+                            {
+                                "author": {"login": "JSisques", "__typename": "User"},
+                                "body": "ok",
+                                "createdAt": "2026-12-01T09:02:00Z",
+                                "editor": {"login": "jsisques-smith", "__typename": "Bot"},
+                            },
+                        ]
+                    }
+                }
+            }
+        }
+    }
+    comments = client(api).comments("JSisques/skills", 9)
+    assert [(c.author, c.editor) for c in comments] == [
+        ("jsisques-smith[bot]", None),
+        ("JSisques", "jsisques-smith[bot]"),
+    ]
+    assert "__typename" in api.seen[-1][3]["query"]
+
+
 def test_smith_pull_requests_carry_what_the_review_queue_reads():
     api = installed(FakeAPI())
     repo = "/repos/JSisques/skills"

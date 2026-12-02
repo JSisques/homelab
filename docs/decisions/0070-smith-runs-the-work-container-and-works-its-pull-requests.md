@@ -34,7 +34,7 @@ The two credentials go in the docker CLI's environment, from `SMITH_CLAUDE_CODE_
 
 | The run | smith |
 |---------|-------|
-| Reports Claude Code's usage limit | Pauses all work for 1 hour, kept in `/var/lib/smith-daemon/quota-paused-until`, notifies once, then tries the same work again on the same models |
+| Fails and reports Claude Code's usage limit in its last lines | Pauses all work for 1 hour, kept in `/var/lib/smith-daemon/quota-paused-until`, notifies once, then tries the same work again on the same models |
 | Reaches 2 hours, fails, or makes no new commit on `smith/<n>` | Blocks the issue, or the pull request for review work, naming which |
 | Made commits GitHub refuses, such as a change to `.github/workflows/`, which the work app may not make | Blocks the issue or the pull request: the same run would be refused again |
 | Made commits | Pushes them; for an issue, opens the pull request (title: the first commit; body: `Closes #<n>` and the commits), asks the owner to review it, and removes `smith:working` from the issue |
@@ -45,7 +45,7 @@ The run's commits are fetched only from the `.git` directory the clone made: a `
 
 **The review queue.** The open pull requests from `smith/<n>` authored by `jsisques-smith[bot]`, oldest first. One has work when it has a merge conflict, red CI on its head (a check run concluded `failure` or `timed_out`), or the owner's feedback newer than smith's last push. One run handles all of a pull request's work. Its prompt is the issue's, plus the conflict, the failing check names, never their output, and the feedback. A mergeability GitHub has not computed yet waits for the next poll.
 
-**CI attempts.** After every push to `smith/<n>`, smith comments `smith pushed <sha>: CI attempt <k> of 3.` The count is smith's own comments after the reset point: the owner's first comment or review after the last `smith:blocked` on the pull request, or its creation. When 3 attempts are made and CI on the head is still red, or a conflict remains, smith says which in a comment, applies `smith:blocked` to the pull request, notifies, and leaves it open; only the owner's feedback is worked past the third. A blocked pull request is not worked until the owner comments on it.
+**CI attempts.** After every push to `smith/<n>`, smith comments `smith pushed <sha>: CI attempt <k> of 3. Feedback read at <time>.`, the time it read the feedback that run worked on: feedback written during a run is newer, and is worked by the next one. GraphQL writes an app's login without `[bot]`, so smith adds it back to know its own comments. The count is smith's own comments after the reset point: the owner's first comment or review after the last `smith:blocked` on the pull request, or its creation. When 3 attempts are made and CI on the head is still red, or a conflict remains, smith says which in a comment, applies `smith:blocked` to the pull request, notifies, and leaves it open; only the owner's feedback is worked past the third. A blocked pull request is not worked until the owner comments on it.
 
 **The issue's text is checked again for review work.** Its title and body reach every review prompt, so an edit by anyone but the owner since the owner's `smith` blocks the pull request, as it blocks an issue ([ADR-0030](0030-hermes-issue-to-pull-request-agent.md)). The owner applies `smith` to the issue again and comments on the pull request.
 

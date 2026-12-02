@@ -8,7 +8,7 @@ never copied from the run's output, which can carry text from the repository.
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Protocol
 
 from smith_daemon.daemon import BLOCKED, WORKING, GitHubPort, Job, Notifier, QuotaPause, block
@@ -71,8 +71,13 @@ class Container(Protocol):
     def run(self, name: str, work, project: str, prompt: str) -> Outcome: ...
 
 
-def attempt_comment(sha: str, attempt: int) -> str:
-    return f"smith pushed {sha}: CI attempt {attempt} of {ATTEMPTS}."
+def attempt_comment(sha: str, attempt: int, read_at: datetime | None = None) -> str:
+    """The comment after every push. `read_at` is when the feedback this run
+    worked on was read: anything newer is still to be worked."""
+    text = f"smith pushed {sha}: CI attempt {attempt} of {ATTEMPTS}."
+    if read_at is not None:
+        text += f" Feedback read at {read_at.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')}."
+    return text
 
 
 class Smith:
@@ -94,6 +99,7 @@ class Smith:
         self.pause = pause
         self.clock = clock
         self._jobs: dict[tuple[str, int], ReviewJob] = {}
+        self._read_at: datetime | None = None
 
     # An issue (Worker)
 
@@ -130,9 +136,11 @@ class Smith:
                 block(self.github, self.notifier, issue, _refused(number))
                 return True
             body = f"Closes #{number}\n\n" + "\n".join(f"- {subject}" for subject in commits)
+            # No feedback can be older than the pull request itself.
+            opened_at = self.clock()
             pr = self.github.create_pull_request(repo, run.branch, base, commits[0], body)
             self.github.request_review(repo, pr, self.owner)
-            self.github.comment(repo, pr, attempt_comment(sha, 1))
+            self.github.comment(repo, pr, attempt_comment(sha, 1, opened_at))
             self.github.comment(repo, number, f"smith opened #{pr} for this issue.")
             self.github.remove_label(repo, number, WORKING)
             self.notifier.notify(f"{ref}: pull request #{pr} is ready for review.")
@@ -144,6 +152,9 @@ class Smith:
     # The review queue (ReviewQueue)
 
     def pending(self) -> list[Job]:
+        # Feedback is read from here on: what arrives later is worked by the
+        # next run, even while this one lasts.
+        self._read_at = self.clock()
         bot = self.github.bot_login()
         prs = [
             pr
@@ -210,7 +221,7 @@ class Smith:
                 log.warning("push refused %s: %s", ref, error)
                 self._block_pull_request(pr, _refused(number))
                 return True
-            self.github.comment(pr.repo, pr.number, attempt_comment(sha, made + 1))
+            self.github.comment(pr.repo, pr.number, attempt_comment(sha, made + 1, self._read_at))
             self.notifier.notify(f"{ref}: smith pushed review work.")
             return True
         finally:

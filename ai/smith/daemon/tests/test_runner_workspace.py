@@ -101,6 +101,12 @@ def test_a_usage_limit_printed_early_in_the_output_is_not_a_quota():
     assert not docker(commands).run("n", Path("/w"), "skills", "Do it.").quota
 
 
+def test_a_run_that_ends_well_is_never_a_quota_stop():
+    output = "Done: the client now waits when the rate limit reached its cap.\n"
+    commands = Commands(lambda argv: Finished(0, output))
+    assert not docker(commands).run("n", Path("/w"), "skills", "Do it.").quota
+
+
 def test_an_exhausted_quota_is_read_from_the_output():
     commands = Commands(lambda argv: Finished(1, "Claude usage limit reached. Resets 5pm."))
     outcome = docker(commands).run("n", Path("/w"), "skills", "Do it.")

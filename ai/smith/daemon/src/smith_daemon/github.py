@@ -46,7 +46,7 @@ query($owner: String!, $name: String!, $number: Int!) {
 """
 # Comments with who last edited them, which the REST API does not give (S7).
 # The last 100 of each list: older ones were answered long ago.
-_COMMENT_FIELDS = "author { login } body createdAt editor { login }"
+_COMMENT_FIELDS = "author { login __typename } body createdAt editor { login __typename }"
 _COMMENTS = f"""
 query($owner: String!, $name: String!, $number: Int!) {{
   repository(owner: $owner, name: $name) {{
@@ -65,7 +65,7 @@ query($owner: String!, $name: String!, $number: Int!) {{
         comments(last: 100) {{ nodes {{ {_COMMENT_FIELDS} }} }}
         reviews(last: 100) {{
           nodes {{
-            author {{ login }} body submittedAt editor {{ login }}
+            author {{ login __typename }} body submittedAt editor {{ login __typename }}
             comments(first: 100) {{ nodes {{ {_COMMENT_FIELDS} path line originalLine }} }}
           }}
         }}
@@ -111,13 +111,20 @@ def _login(user: dict | None) -> str:
     return user["login"] if user else "ghost"
 
 
+def _actor(actor: dict | None) -> str:
+    """A GraphQL actor's login as REST writes it: GraphQL leaves out the
+    `[bot]` of an app, so smith would not know its own comments."""
+    login = _login(actor)
+    return f"{login}[bot]" if actor and actor.get("__typename") == "Bot" else login
+
+
 def _editor(node: dict) -> str | None:
-    return _login(node["editor"]) if node.get("editor") else None
+    return _actor(node["editor"]) if node.get("editor") else None
 
 
 def _comment(node: dict) -> Comment:
     return Comment(
-        author=_login(node.get("author")),
+        author=_actor(node.get("author")),
         body=node.get("body") or "",
         at=_time(node["createdAt"]),
         editor=_editor(node),
@@ -126,7 +133,7 @@ def _comment(node: dict) -> Comment:
 
 def _review(node: dict) -> Review:
     return Review(
-        author=_login(node.get("author")),
+        author=_actor(node.get("author")),
         body=node.get("body") or "",
         at=_time(node["submittedAt"]),
         editor=_editor(node),
@@ -135,7 +142,7 @@ def _review(node: dict) -> Review:
 
 def _review_comment(node: dict) -> ReviewComment:
     return ReviewComment(
-        author=_login(node.get("author")),
+        author=_actor(node.get("author")),
         body=node.get("body") or "",
         path=node.get("path") or "",
         line=node.get("line") or node.get("originalLine") or 0,

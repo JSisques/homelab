@@ -136,8 +136,10 @@ class Docker:
         for line in finished.output.splitlines():
             log.info("run output %s: %s", name, line)
         log.info("run end %s status=%s timed_out=%s", name, finished.status, finished.timed_out)
+        # A run that ends well is never a quota stop, whatever it printed: its
+        # summary can name a limit the issue is about.
         return Outcome(
             status=finished.status,
             timed_out=finished.timed_out,
-            quota=quota_exhausted(finished.output),
+            quota=finished.status != 0 and quota_exhausted(finished.output),
         )
