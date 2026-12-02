@@ -249,3 +249,9 @@ def test_the_run_directory_is_removed(tmp_path):
     workspace.remove(run)
     assert not run.root.exists()
     assert isinstance(run, Run)
+
+
+def test_a_run_stopped_at_its_limit_has_no_usage():  # verifier advisory
+    # The entrypoint never printed its own line: any usage line is the model's.
+    commands = Commands(lambda argv: Finished(-1, usage_line() + "\n", timed_out=True))
+    assert docker(commands).run("n", Path("/w"), "skills", "Do it.").usage is None

@@ -82,3 +82,24 @@ def test_a_failed_send_is_logged_and_the_daemon_goes_on(caplog):
         r.levelname == "WARNING" and "notify failed" in r.getMessage() for r in caplog.records
     )
     assert "secret-token" not in caplog.text
+
+
+@pytest.mark.parametrize("raw", [b"null", b"[]", b'"ok"'])
+def test_a_reply_that_is_not_an_object_is_a_failed_send(raw):  # verifier advisory
+    api = FakeAPI(lambda url: Answer(raw))
+    with pytest.raises(TelegramError) as raised:
+        Telegram(TOKEN, CHAT, urlopen=api).send("hi")
+    assert "secret-token" not in str(raised.value)
+
+
+def test_an_error_body_that_cannot_be_read_is_still_a_failed_send():
+    class Broken(io.BytesIO):
+        def read(self, *args):
+            raise OSError("connection reset")
+
+    def refuse(url):
+        raise urllib.error.HTTPError(url, 502, "Bad Gateway", {}, Broken())
+
+    with pytest.raises(TelegramError) as raised:
+        Telegram(TOKEN, CHAT, urlopen=FakeAPI(refuse)).send("hi")
+    assert "502" in str(raised.value)

@@ -179,6 +179,10 @@ class Docker:
             log.info("run output %s: %s", name, line)
         log.info("run end %s status=%s timed_out=%s", name, finished.status, finished.timed_out)
         usage, output = read_usage(finished.output)
+        # A run stopped at its limit never reached the entrypoint's own usage
+        # line: any there is the model's.
+        if finished.timed_out:
+            usage = None
         # A run that ends well is never a quota stop, whatever it printed: its
         # summary can name a limit the issue is about.
         return Outcome(

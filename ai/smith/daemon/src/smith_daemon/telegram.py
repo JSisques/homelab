@@ -59,13 +59,15 @@ class Telegram:
         except urllib.error.HTTPError as error:
             try:
                 description = json.load(error).get("description", "")
-            except (ValueError, AttributeError):
+            except (ValueError, AttributeError, OSError, http.client.HTTPException):
                 description = ""
             raise TelegramError(self._clean(f"HTTP {error.code} {description}".rstrip())) from None
         except (OSError, ValueError, http.client.HTTPException) as error:
             # URLError, a proxy's refusal and timeouts are OSErrors.
             reason = getattr(error, "reason", error)
             raise TelegramError(self._clean(f"{type(error).__name__}: {reason}")) from None
+        if not isinstance(body, dict):
+            raise TelegramError("the answer is not a JSON object")
         if not body.get("ok"):
             raise TelegramError(self._clean(str(body.get("description", "not ok"))))
 

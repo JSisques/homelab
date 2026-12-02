@@ -533,7 +533,7 @@ Within 5 minutes it is `smith:working`; once the run ends, it has a pull request
 gh issue view -R JSisques/skills <number> --json labels --jq '[.labels[].name] | sort | join(",")'
 # smith,smith:working while the run lasts, then smith
 ssh root@192.168.0.200 'pct exec 207 -- journalctl _SYSTEMD_UNIT=smith-daemon.service --since "-3 hours" -o cat' |
-  jq -r --arg issue "JSisques/skills#<number>" 'select(.issue == $issue) | .msg' | grep -E "^(taken|run (start|end)|usage|opened|notify) "
+  jq -rR --arg issue "JSisques/skills#<number>" 'fromjson? | select(.issue == $issue) | .msg' | grep -E "^(taken|run (start|end)|usage|opened|notify) "
 # taken JSisques/skills#<number>
 # run start smith-run-skills-<number> ...
 # run end smith-run-skills-<number> status=0 timed_out=False
