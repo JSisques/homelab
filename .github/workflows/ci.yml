@@ -1255,17 +1255,28 @@ jobs:
       # imports a .engram/ of the repository, is not in the image (ADR-0069).
       - name: Check a clone cannot plant Engram memories
         run: |
-          docker run --rm --network none --entrypoint sh "$IMAGE" -c '
+          # The memory is exported to a committed .engram/, and the local
+          # database is emptied. After OpenCode has started, it must not be
+          # there; an import by hand then proves the export was importable.
+          # "No memories found for: ..." when there is none.
+          result=$(docker run --rm --network none --entrypoint sh "$IMAGE" -c '
+            set -e
             git init -q && echo "export const a = 1;" > a.ts
             engram save Planted PLANTED-BY-THE-CLONE --project skills >/dev/null
             engram sync --project skills >/dev/null
             git add -A && git -c user.name=ci -c user.email=ci@example.com commit -qm init
+            git ls-files --error-unmatch .engram/manifest.json >/dev/null
             rm -rf ~/.engram
             opencode debug config >/dev/null
             sleep 10
-            # "No memories found for: ..." when there is none.
-            ! engram search PLANTED-BY-THE-CLONE --all | grep -q "^Found"' ||
-            { echo "::error file=$CONTEXT/configure.mjs::OpenCode imported the memories of the clone's .engram/"; exit 1; }
+            if engram search PLANTED-BY-THE-CLONE --all | grep -q "^Found"; then echo imported; exit 0; fi
+            engram sync --import >/dev/null
+            engram search PLANTED-BY-THE-CLONE --all | grep -q "^Found" && echo kept-out') || true
+          case "$result" in
+            kept-out) ;;
+            imported) echo "::error file=$CONTEXT/configure.mjs::OpenCode imported the memories of the clone's .engram/"; exit 1 ;;
+            *) echo "::error::the planted .engram/ could not be built or imported, so nothing was checked: '$result'"; exit 1 ;;
+          esac
       # Every run on a clone starts from a new CodeGraph index and leaves
       # none, even when the clone holds one from before (ADR-0069).
       - name: Check the CodeGraph index of every run
@@ -1286,6 +1297,19 @@ jobs:
           in_clone --entrypoint sh "$IMAGE" -c 'mkdir -p .codegraph && touch .codegraph/left-behind'
           in_clone "$IMAGE" sh -c '[ ! -e .codegraph/left-behind ] && codegraph status | grep -q "Files: *1"' ||
             fail "the second run read an index left in the clone"
+          # A failing command keeps its exit status and still leaves no index.
+          code=0
+          in_clone "$IMAGE" sh -c 'exit 3' || code=$?
+          [ "$code" = 3 ] || fail "a command that exits 3 made the run exit $code"
+          in_clone --entrypoint sh "$IMAGE" -c '[ ! -e .codegraph ]' || fail "a failing command left an index in the clone"
+          # A clone Git does not trust, here owned by root, stops the run
+          # before the command, instead of running without the index.
+          docker run --rm --user 0 -v smith-clone:/workspace --entrypoint chown "$IMAGE" -R 0:0 /workspace
+          code=0
+          in_clone "$IMAGE" sh -c 'echo ran' > "$RUNNER_TEMP/untrusted.txt" 2>&1 || code=$?
+          if [ "$code" = 0 ] || grep -qx ran "$RUNNER_TEMP/untrusted.txt"; then
+            fail "a clone CodeGraph cannot index did not stop the run (exit $code)"
+          fi
           exit "$status"
       # No GitHub credential, nor any other, is in the image: not in its
       # environment, not in its history, not in any layer, even one a later

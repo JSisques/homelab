@@ -19,19 +19,25 @@ fi
 # its probe, some 30 seconds after OpenCode starts, and a run started before
 # has no model. With the opencode provider disabled, it fails instead of
 # falling back to a model of opencode.ai (ADR-0069). An `opencode run` waits.
+# The limit counts real time, and each call has its own timeout, so a hung
+# OpenCode server cannot hold the run past it.
 if [ "${1:-}" = opencode ] && [ "${2:-}" = run ]; then
-  waited=0
-  until opencode models 2>/dev/null | grep -qx 'claude-agent/opus'; do
-    if [ "$waited" -ge 120 ]; then
+  deadline=$(($(date +%s) + 120))
+  until timeout 20 opencode models 2>/dev/null | grep -qx 'claude-agent/opus'; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
       echo "smith-work-entrypoint: OpenCode lists no claude-agent model after 120 seconds: Claude Code did not start, or is not signed in" >&2
       exit 1
     fi
     sleep 5
-    waited=$((waited + 5))
   done
 fi
 
 if [ -z "${ENGRAM_PROJECT:-}" ]; then
+  # Nothing to clean up: the command replaces the shell and gets docker
+  # stop's signal itself.
+  if [ ! -e .git ]; then
+    exec "$@"
+  fi
   status=0
   "$@" || status=$?
   exit "$status"

@@ -61,6 +61,8 @@ Checked on 2026-12-02 with `@opencode/cli` 2.4.3, gentle-ai 5.1.0 and `@colbymch
 - Every run on a clone indexes it from scratch, which a large repository makes slower, and every `opencode run` waits some 30 seconds for the Claude probe.
 - The gentle-ai download is checked against the `checksums.txt` of the same release, which proves the download is whole, not who made it. Its minisign signature is not checked.
 - A gentle-ai update that adds a plugin fails the build until `configure.mjs` lists it as kept or removed.
+- On a clone, the entrypoint stays the container's first process to delete the index after the command, and forwards no signal: `docker stop` ends the run after its grace period, and the index it leaves is deleted when the next run starts. Away from a clone, without `ENGRAM_PROJECT`, the command replaces the entrypoint and gets the signal itself.
+- A repository that commits files under `.codegraph/` sees them deleted during the run. None of the pilot repositories does.
 
 ## Alternatives rejected
 
