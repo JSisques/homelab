@@ -3,8 +3,10 @@
 #
 # Polls GitHub every {{ smith_daemon_interval_seconds }} seconds while idle and
 # takes the issues {{ smith_daemon_owner }} labelled smith (ADR-0030). Its log,
-# every GitHub request included, goes to the journal, which Grafana Alloy
-# ships to Loki as unit="smith-daemon.service".
+# one JSON object per line with the issue being worked, every GitHub request
+# and the tokens of every run included, goes to the journal, which Grafana
+# Alloy ships to Loki as unit="smith-daemon.service" (ADR-0071). It sends the
+# owner's notifications to Telegram, and never reads the bot's messages.
 [Unit]
 Description=smith's daemon
 After=network-online.target
@@ -28,6 +30,7 @@ ExecStart=/usr/bin/python3 -m smith_daemon \
   --client-id {{ smith_daemon_client_id }} \
   --interval {{ smith_daemon_interval_seconds }} \
   --api-url {{ smith_daemon_api_url }} \
+  --telegram-api-url {{ smith_daemon_telegram_api_url }} \
   --image {{ smith_daemon_image }} \
   --state-dir /var/lib/smith-daemon \
   --run-timeout {{ smith_daemon_run_timeout_seconds }} \

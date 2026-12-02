@@ -21,6 +21,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
+from smith_daemon.logs import fields
 from smith_daemon.model import (
     CheckRun,
     Comment,
@@ -198,20 +199,43 @@ class GitHub:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
-        log.info("github attempt %s %s", method, path)
+        log.info(
+            "github attempt %s %s",
+            method,
+            path,
+            extra=fields(event="github_attempt", method=method, path=path),
+        )
         try:
             with self._urlopen(request, timeout=self._timeout) as response:
                 status, raw, response_headers = response.status, response.read(), response.headers
             payload = json.loads(raw) if raw else None
         except HTTPError as error:
-            log.warning("github failed %s %s status=%s", method, path, error.code)
+            log.warning(
+                "github failed %s %s status=%s",
+                method,
+                path,
+                error.code,
+                extra=fields(event="github_failed", method=method, path=path, status=error.code),
+            )
             raise GitHubError(f"{method} {path} -> {error.code}") from error
         # A refused connection, a cut answer, or one that is not JSON, such as
         # an error page of the proxy.
         except (URLError, OSError, HTTPException, ValueError) as error:
-            log.warning("github failed %s %s error=%s", method, path, error)
+            log.warning(
+                "github failed %s %s error=%s",
+                method,
+                path,
+                error,
+                extra=fields(event="github_failed", method=method, path=path),
+            )
             raise GitHubError(f"{method} {path} -> {error}") from error
-        log.info("github done %s %s status=%s", method, path, status)
+        log.info(
+            "github done %s %s status=%s",
+            method,
+            path,
+            status,
+            extra=fields(event="github_done", method=method, path=path, status=status),
+        )
         return payload, response_headers
 
     def _all(self, path: str, auth: str, key: str | None = None) -> list[Any]:

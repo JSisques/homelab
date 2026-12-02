@@ -65,16 +65,17 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0058](0058-smith-agent-daemon-and-work-container.md) | The issue-to-pull-request agent is smith, written in this repository, with a daemon and a disposable work container | Accepted |
 | [0059](0059-release-3-builds-only-the-network-pieces-ai-needs.md) | Release 3 ships `ai` with only the pieces of `network` it needs | Accepted |
 | [0060](0060-adguard-home-replicas-configured-from-git.md) | The primary AdGuard Home reads its configuration from Git on every start, and adguard-home-sync copies it to the replica | Accepted |
-| [0061](0061-egress-proxy-squid-from-debian-packages.md) | The egress proxy is Squid installed with apt in its own LXC, by a role the inventory lists, and only smith may use it | Accepted |
+| [0061](0061-egress-proxy-squid-from-debian-packages.md) | The egress proxy is Squid installed with apt in its own LXC, by a role the inventory lists, and only smith may use it | Amended by ADR-0071 |
 | [0062](0062-approval-bot-systemd-service-with-buttons.md) | The approval bot is a stdlib Python service in the egress-proxy LXC, answered with Telegram buttons | Accepted |
 | [0063](0063-engram-lxc-compose-and-managed-users.md) | The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand | Accepted |
 | [0064](0064-engram-backup-with-age-to-its-own-bucket.md) | The Engram database is dumped daily, encrypted with age for a public recipient, to a bucket of its own made by hand | Accepted |
 | [0065](0065-smith-lxc-and-the-proxmox-firewall.md) | An LXC declares its Proxmox firewall in its inventory, and smith reaches only the egress proxy and Engram Cloud | Accepted |
-| [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Amended by ADR-0069 |
+| [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Amended by ADR-0069, ADR-0071 |
 | [0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md) | The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder | Amended by ADR-0069 |
-| [0068](0068-smith-daemon-service-and-rules.md) | smith's daemon is a systemd service with Debian's python3-cryptography, and reads who changed an issue from its timeline and its edit history | Amended by ADR-0070 |
+| [0068](0068-smith-daemon-service-and-rules.md) | smith's daemon is a systemd service with Debian's python3-cryptography, and reads who changed an issue from its timeline and its edit history | Amended by ADR-0070, ADR-0071 |
 | [0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md) | The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude | Accepted |
 | [0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md) | smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts | Accepted |
+| [0071](0071-smith-notifies-on-telegram-and-logs-json-by-issue.md) | smith notifies the owner on Telegram through Squid, and logs one JSON line per event with the issue and the tokens of each run | Accepted |
 
 ## Statuses
 

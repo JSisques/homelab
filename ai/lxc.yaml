@@ -50,14 +50,16 @@ all:
       memory: 4096
       disk: 32
       # smith's credentials (docs/domains/ai.md#smith-credentials). Only this
-      # LXC holds them (ADR-0034, ADR-0035): the daemon keeps the first three,
+      # LXC holds them (ADR-0034, ADR-0035): the daemon keeps the first four,
       # and passes the others to each run of the work container (ADR-0058).
-      # There is no OpenCode Go key: every model runs on the Claude token
-      # (ADR-0069).
+      # The chat ID is not a secret, but it is the owner's, so it stays out of
+      # Git (ADR-0071). There is no OpenCode Go key: every model runs on the
+      # Claude token (ADR-0069).
       secrets:
         - SMITH_WORK_APP_PRIVATE_KEY
         - SMITH_NOTIFY_APP_PRIVATE_KEY
         - SMITH_TELEGRAM_BOT_TOKEN
+        - SMITH_TELEGRAM_CHAT_ID
         - SMITH_ENGRAM_TOKEN
         - SMITH_CLAUDE_CODE_OAUTH_TOKEN
       # smith's daemon, which polls GitHub and applies the rules of ADR-0030

@@ -1,6 +1,7 @@
 """The container and the clones against recorded commands: credentials never
 in argv, the container always removed, pushes never forced (S1, S6, AC3)."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -113,6 +114,67 @@ def test_an_exhausted_quota_is_read_from_the_output():
     assert outcome.quota
 
 
+# The quota a run used (#154, S3): the entrypoint's last line
+
+
+def usage_line(input=1200, output=300, steps=4, subagents=1) -> str:
+    stats = {
+        "sessions": 1 + subagents,
+        "subagents": subagents,
+        "steps": steps,
+        "tokens": {
+            "input": input,
+            "output": output,
+            "reasoning": 10,
+            "cache": {"read": 5000, "write": 700},
+        },
+        "cost": 0,
+    }
+    return "smith-usage: " + json.dumps(stats)
+
+
+def test_the_tokens_of_a_run_are_read_from_its_last_usage_line():
+    output = "work\n" + usage_line(input=1, output=1) + "\nmore\n" + usage_line() + "\n"
+    commands = Commands(lambda argv: Finished(0, output))
+    usage = docker(commands).run("n", Path("/w"), "skills", "Do it.").usage
+    assert usage == {
+        "input": 1200,
+        "output": 300,
+        "reasoning": 10,
+        "cache_read": 5000,
+        "cache_write": 700,
+        "total": 7210,
+        "steps": 4,
+        "sessions": 2,
+        "subagents": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "done\n",
+        "done\nsmith-usage: unavailable\n",
+        "smith-usage: {not json\n",
+        'smith-usage: {"tokens": {"input": "many"}}\n',
+        'smith-usage: {"tokens": {"input": true, "output": 1, "reasoning": 0, '
+        '"cache": {"read": 0, "write": 0}}}\n',
+        # The entrypoint's own line comes last: one the model printed earlier
+        # never counts when the entrypoint could not read the stats.
+        usage_line() + "\nsmith-usage: unavailable\n",
+    ],
+)
+def test_a_run_without_a_valid_usage_line_has_no_usage(output):
+    commands = Commands(lambda argv: Finished(0, output))
+    assert docker(commands).run("n", Path("/w"), "skills", "Do it.").usage is None
+
+
+def test_the_usage_line_never_pushes_a_quota_message_out_of_the_tail():
+    output = "Claude usage limit reached.\n" + "x\n" * 19 + usage_line() + "\n"
+    commands = Commands(lambda argv: Finished(1, output))
+    assert docker(commands).run("n", Path("/w"), "skills", "Do it.").quota
+
+
 class Git:
     def __init__(self, ancestor: bool = True):
         self.seen: list[tuple[list[str], dict, Path | None]] = []
@@ -187,3 +249,9 @@ def test_the_run_directory_is_removed(tmp_path):
     workspace.remove(run)
     assert not run.root.exists()
     assert isinstance(run, Run)
+
+
+def test_a_run_stopped_at_its_limit_has_no_usage():  # verifier advisory
+    # The entrypoint never printed its own line: any usage line is the model's.
+    commands = Commands(lambda argv: Finished(-1, usage_line() + "\n", timed_out=True))
+    assert docker(commands).run("n", Path("/w"), "skills", "Do it.").usage is None

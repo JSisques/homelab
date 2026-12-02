@@ -264,10 +264,11 @@ run "smith_lxc" {
       "SMITH_WORK_APP_PRIVATE_KEY",
       "SMITH_NOTIFY_APP_PRIVATE_KEY",
       "SMITH_TELEGRAM_BOT_TOKEN",
+      "SMITH_TELEGRAM_CHAT_ID",
       "SMITH_ENGRAM_TOKEN",
       "SMITH_CLAUDE_CODE_OAUTH_TOKEN",
     ]
-    error_message = "The smith LXC must declare exactly its five credentials: both GitHub App private keys, the notification bot token, the Engram managed token and the Claude Code token, which every model smith uses runs on (ADR-0035, ADR-0066, ADR-0069)."
+    error_message = "The smith LXC must declare exactly its six keys: both GitHub App private keys, the notification bot token and the owner's chat it sends to, the Engram managed token and the Claude Code token, which every model smith uses runs on (ADR-0035, ADR-0066, ADR-0069, ADR-0071)."
   }
 
   assert {

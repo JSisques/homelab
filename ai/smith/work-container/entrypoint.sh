@@ -21,7 +21,9 @@ fi
 # falling back to a model of opencode.ai (ADR-0069). An `opencode run` waits.
 # The limit counts real time, and each call has its own timeout, so a hung
 # OpenCode server cannot hold the run past it.
+measure=
 if [ "${1:-}" = opencode ] && [ "${2:-}" = run ]; then
+  measure=yes
   deadline=$(($(date +%s) + 120))
   until timeout 20 opencode models 2>/dev/null | grep -qx 'claude-agent/opus'; do
     if [ "$(date +%s)" -ge "$deadline" ]; then
@@ -32,6 +34,24 @@ if [ "${1:-}" = opencode ] && [ "${2:-}" = run ]; then
   done
 fi
 
+# The tokens an `opencode run` used, as the last line of the output, which the
+# daemon logs under the issue (ADR-0071): `opencode stats` over every session
+# of this container, which is new for each run, subagents included. Printed
+# when the run failed too, since a run stopped by the quota used it; without
+# the stats, the line says `unavailable`, so one the model printed earlier
+# never counts.
+report_usage() {
+  [ -n "$measure" ] || return 0
+  usage=$(timeout 30 opencode stats --all --json 2>/dev/null | node -e '
+    let text = "";
+    process.stdin.on("data", (chunk) => (text += chunk)).on("end", () => {
+      const s = JSON.parse(text);
+      const { sessions, subagents, steps, tokens, cost } = s;
+      console.log(JSON.stringify({ sessions, subagents, steps, tokens, cost }));
+    });' 2>/dev/null) || usage=
+  echo "smith-usage: ${usage:-unavailable}"
+}
+
 if [ -z "${ENGRAM_PROJECT:-}" ]; then
   # Nothing to clean up: the command replaces the shell and gets docker
   # stop's signal itself.
@@ -40,6 +60,7 @@ if [ -z "${ENGRAM_PROJECT:-}" ]; then
   fi
   status=0
   "$@" || status=$?
+  report_usage
   exit "$status"
 fi
 
@@ -84,4 +105,5 @@ if [ "$result" != healthy ]; then
   echo "smith-work-entrypoint: Engram autosync did not push the memories of $ENGRAM_PROJECT ($result): they are lost with the container" >&2
 fi
 
+report_usage
 exit "$status"

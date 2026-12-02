@@ -259,6 +259,17 @@ After the deploy, once the `smith work container image` workflow has published t
 - [ ] No container is left after the run: `docker ps -a --filter label=smith.run=1` prints nothing, and `/var/lib/smith-daemon/runs/` holds no clone.
 - [ ] The first time a quota runs out, the journal shows `quota exhausted ... paused until`; if it shows a failed run instead, add the message Claude Code printed to `QUOTA_PATTERNS` in [`rules.py`](../ai/smith/daemon/src/smith_daemon/rules.py).
 
+### smith notifies on Telegram and logs to Loki ([#154](https://github.com/JSisques/homelab/issues/154))
+
+Before merging the pull request: the owner's `.env`, and its copy in the control LXC, set `SMITH_TELEGRAM_CHAT_ID`, the owner's chat with `@JSisquesSmithBot`, checked with a `sendMessage` that arrives ([Other credentials](domains/ai.md#other-credentials)). An empty declared key stops the deploy of the `smith` LXC, and the daemon does not start without it.
+
+After the deploy, once the `smith work container image` workflow has published the image of the deployed commit:
+
+- [ ] CT `207` holds six `SMITH_` keys, the same command as [#150](#smith-credentials-150): `207 6`.
+- [ ] A test issue that ends in a pull request sends one Telegram message with its link; a message sent to the bot changes nothing ([the commands](domains/ai.md#check-the-daemon-acceptance-criteria)).
+- [ ] In Grafana's **Explore**, `{unit="smith-daemon.service"} | json | issue="JSisques/skills#<number>"` shows the GitHub requests of that issue and one `usage` line whose `total` is above 0. A `usage_unknown` line instead means the image's `opencode stats` did not answer: read the run's last lines in the journal.
+- [ ] Squid's access log shows the daemon's `CONNECT api.telegram.org:443` from `192.168.0.207`.
+
 ### gentle-ai in the smith work container ([#157](https://github.com/JSisques/homelab/issues/157))
 
 CI checks the agents and their models, native review, the MCP servers and the CodeGraph index of every run before merge. After the merge publishes the image, with the commands of [domains/ai.md](domains/ai.md#check-the-work-container-acceptance-criteria):
