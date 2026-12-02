@@ -1,6 +1,6 @@
 # ADR-0035: Hermes credentials are generated once from the owner's PC and stored in the `.env`
 
-- **Status:** Accepted. Amended by [ADR-0058](0058-smith-agent-daemon-and-work-container.md): the credentials are split between the daemon and the work container, under the `smith` inventory host
+- **Status:** Accepted. Amended by [ADR-0058](0058-smith-agent-daemon-and-work-container.md): the credentials are split between the daemon and the work container, under the `smith` inventory host. Amended by [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md): there is no OpenCode Go key
 - **Date:** 2026-11-28
 
 ## Decision

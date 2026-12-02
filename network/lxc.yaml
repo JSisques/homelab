@@ -57,7 +57,9 @@ all:
         # Claude Code (ADR-0035, #138). Its telemetry host is left out: smith
         # turns telemetry off (ADR-0061).
         - api.anthropic.com
-        # The OpenCode Go endpoint (#139).
+        # OpenCode's own service. smith no longer uses OpenCode Go
+        # (ADR-0069); it is removed once the access log shows OpenCode 2 never
+        # reaches it.
         - opencode.ai
         # npm: OpenCode downloads its provider packages from it (#139).
         - registry.npmjs.org

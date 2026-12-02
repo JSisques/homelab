@@ -1,13 +1,46 @@
 #!/bin/sh
-# Enrolls the project of this run, so Engram's autosync replicates it, runs
-# the command, then waits for autosync to push what the run saved. The daemon
-# names the project in ENGRAM_PROJECT, one of those granted to smith
-# (docs/domains/ai.md#managed-users). Without it, the command runs alone and
-# its memories are lost with the container.
+# Indexes the clone with CodeGraph, enrolls the project of this run, so
+# Engram's autosync replicates it, runs the command, then waits for autosync
+# to push what the run saved. The daemon names the project in ENGRAM_PROJECT,
+# one of those granted to smith (docs/domains/ai.md#managed-users). Without
+# it, the command runs alone and its memories are lost with the container.
 set -eu
 
+# Every run on a clone starts from a new CodeGraph index, and leaves none: an
+# index written while pull request code ran is never read again (ADR-0069).
+# A failed init stops the run instead of running without the index.
+if [ -e .git ]; then
+  rm -rf .codegraph
+  gentle-ai codegraph init --cwd "$PWD" >/dev/null
+  trap 'rm -rf "$PWD/.codegraph"' EXIT
+fi
+
+# OpenCode lists the claude-agent models only once Claude Code has answered
+# its probe, some 30 seconds after OpenCode starts, and a run started before
+# has no model. With the opencode provider disabled, it fails instead of
+# falling back to a model of opencode.ai (ADR-0069). An `opencode run` waits.
+# The limit counts real time, and each call has its own timeout, so a hung
+# OpenCode server cannot hold the run past it.
+if [ "${1:-}" = opencode ] && [ "${2:-}" = run ]; then
+  deadline=$(($(date +%s) + 120))
+  until timeout 20 opencode models 2>/dev/null | grep -qx 'claude-agent/opus'; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "smith-work-entrypoint: OpenCode lists no claude-agent model after 120 seconds: Claude Code did not start, or is not signed in" >&2
+      exit 1
+    fi
+    sleep 5
+  done
+fi
+
 if [ -z "${ENGRAM_PROJECT:-}" ]; then
-  exec "$@"
+  # Nothing to clean up: the command replaces the shell and gets docker
+  # stop's signal itself.
+  if [ ! -e .git ]; then
+    exec "$@"
+  fi
+  status=0
+  "$@" || status=$?
+  exit "$status"
 fi
 
 engram cloud config --server "$ENGRAM_CLOUD_SERVER" >/dev/null

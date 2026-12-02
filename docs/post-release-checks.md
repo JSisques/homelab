@@ -240,9 +240,18 @@ After the merge, the `smith work container image` workflow publishes the image. 
 
 - [ ] The `smith` LXC pulls `ghcr.io/jsisques/smith-work-container:<tag>` through the proxy, with no credential.
 - [ ] In the container, `claude -p` answers with `SMITH_CLAUDE_CODE_OAUTH_TOKEN`, and no GitHub variable is in its environment.
-- [ ] Once `SMITH_OPENCODE_API_KEY` exists ([#139](https://github.com/JSisques/homelab/issues/139)): `opencode run -m opencode-go/kimi-k3` answers, and a memory it saves reaches `skills` with a `smith/` `topic_key`.
+- [ ] A memory saved through `opencode run` reaches `skills` with a `smith/` `topic_key`. Replaced by the gentle-ai check below: there is no OpenCode Go key ([ADR-0069](decisions/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)).
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-work-container-acceptance-criteria).
+
+### gentle-ai in the smith work container ([#157](https://github.com/JSisques/homelab/issues/157))
+
+CI checks the agents and their models, native review, the MCP servers and the CodeGraph index of every run before merge. After the merge publishes the image, with the commands of [domains/ai.md](domains/ai.md#check-the-work-container-acceptance-criteria):
+
+- [ ] `opencode run --agent gentle-orchestrator 'Reply with OK'` answers: OpenCode's `claude-agent` provider signs Claude Code in with `SMITH_CLAUDE_CODE_OAUTH_TOKEN` alone, with no `claude auth login`.
+- [ ] A memory the orchestrator saves in that run reaches `skills`, attributed to smith, with a `smith/` `topic_key`.
+- [ ] Squid's access log shows no request to `opencode.ai` from those runs. Then remove it from the permanent allowlist ([network.md](domains/network.md#allowlists)).
+- [ ] Native review without a terminal: on a run whose change is high risk, gentle-ai reviews it and says so instead of asking. Checked in the first smith run of [#153](https://github.com/JSisques/homelab/issues/153).
 
 ### smith daemon ([#152](https://github.com/JSisques/homelab/issues/152))
 

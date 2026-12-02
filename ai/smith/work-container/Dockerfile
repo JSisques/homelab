@@ -1,23 +1,47 @@
-# The smith work container (ADR-0058, ADR-0067): one disposable container per
-# run, where OpenCode implements an issue and runs its tests. It holds no
-# credential: the daemon passes OPENCODE_API_KEY, CLAUDE_CODE_OAUTH_TOKEN and
-# ENGRAM_CLOUD_TOKEN at run time, and never a GitHub or Telegram one.
-# gentle-ai is installed on top of this image in #157.
+# The smith work container (ADR-0058, ADR-0067, ADR-0069): one disposable
+# container per run, where OpenCode with gentle-ai implements an issue and runs
+# its tests. It holds no credential: the daemon passes CLAUDE_CODE_OAUTH_TOKEN
+# and ENGRAM_CLOUD_TOKEN at run time, and never a GitHub or Telegram one.
+
+# Renovate reads the version of each npm package and release from the comment
+# above it (customManagers:dockerfileVersions in renovate.json).
+# renovate: datasource=github-releases depName=Gentleman-Programming/gentle-ai extractVersion=^v(?<version>.+)$
+ARG GENTLE_AI_VERSION=5.1.0
 
 # Engram's binary is static, so it is copied from its own image, the one the
 # engram LXC runs.
 FROM ghcr.io/gentleman-programming/engram:v3.7.2@sha256:b1c18421a4e8828739376379d2154379cb43686c0e822eed497b879e96ab84ff AS engram
 
+# gentle-ai's release binary, checked against the checksums of its release.
+# Downloaded in a stage of its own, so curl never reaches the work container.
+FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS gentle-ai
+ARG GENTLE_AI_VERSION
+ARG TARGETARCH=amd64
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# hadolint ignore=DL3008
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /download
+RUN asset="gentle-ai_${GENTLE_AI_VERSION}_linux_${TARGETARCH}.tar.gz" \
+  && url="https://github.com/Gentleman-Programming/gentle-ai/releases/download/v${GENTLE_AI_VERSION}" \
+  && curl -fsSLO "$url/$asset" \
+  && curl -fsSLO "$url/checksums.txt" \
+  && grep -E "  $asset\$" checksums.txt | sha256sum -c - \
+  && tar -xzf "$asset" gentle-ai
+
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 
-# Renovate reads the version of each npm package from the comment above it
-# (customManagers:dockerfileVersions in renovate.json).
 # renovate: datasource=npm depName=pnpm
 ARG PNPM_VERSION=12.25.1
-# renovate: datasource=npm depName=opencode-ai
-ARG OPENCODE_VERSION=1.19.6
+# OpenCode 2, the first with the claude-agent provider, which runs the Claude
+# Code binary (ADR-0069). The opencode-ai package stops at OpenCode 1.
+# renovate: datasource=npm depName=@opencode/cli
+ARG OPENCODE_VERSION=2.4.3
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.333
+# renovate: datasource=npm depName=@colbymchenry/codegraph
+ARG CODEGRAPH_VERSION=1.6.7
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -30,11 +54,13 @@ RUN apt-get update \
 
 RUN npm install --global --no-fund --no-audit \
     "pnpm@${PNPM_VERSION}" \
-    "opencode-ai@${OPENCODE_VERSION}" \
+    "@opencode/cli@${OPENCODE_VERSION}" \
     "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+    "@colbymchenry/codegraph@${CODEGRAPH_VERSION}" \
   && npm cache clean --force
 
 COPY --from=engram /usr/local/bin/engram /usr/local/bin/engram
+COPY --from=gentle-ai /download/gentle-ai /usr/local/bin/gentle-ai
 COPY --chmod=755 entrypoint.sh /usr/local/bin/smith-work-entrypoint
 
 # Not secrets: where Engram Cloud is and how the tools behave unattended.
@@ -49,8 +75,23 @@ ENV ENGRAM_CLOUD_SERVER=https://engram.homelab.jsisques.net \
 
 # The base image's unprivileged node user, by ID.
 USER 1000:1000
-COPY --chown=1000:1000 opencode.json /home/node/.config/opencode/opencode.json
-COPY --chown=1000:1000 AGENTS.md /home/node/.config/opencode/AGENTS.md
+WORKDIR /home/node
+
+# gentle-ai as the owner uses it, without Context7: a remote MCP server that
+# receives free text is a way out for the Claude token (ADR-0069). Engram is
+# the binary above, never a second one. Then the models of every agent, the
+# settings and CodeGraph's MCP server from opencode.json, smith's own rules
+# after gentle-ai's, and only the gentle-ai plugins configure.mjs lets in.
+# Last, OpenCode's claude-agent provider is connected: the connection records
+# only that Claude Code signs in by itself, with CLAUDE_CODE_OAUTH_TOKEN at
+# run time, and holds no credential. Without it, claude-agent has no model.
+COPY --chown=1000:1000 opencode.json configure.mjs AGENTS.md /tmp/smith/
+RUN GENTLE_AI_ENGRAM_BIN=/usr/local/bin/engram gentle-ai install \
+    --agent opencode --scope global --component engram,skills,gga,persona \
+  && gentle-ai telemetry disable \
+  && node /tmp/smith/configure.mjs /tmp/smith \
+  && rm -rf /tmp/smith \
+  && opencode auth login --standalone claude-agent --method claude-login < /dev/null
 COPY --chown=1000:1000 AGENTS.md /home/node/.claude/CLAUDE.md
 COPY --chown=1000:1000 claude.json /home/node/.claude.json
 

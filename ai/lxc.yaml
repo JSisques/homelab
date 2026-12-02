@@ -52,8 +52,8 @@ all:
       # smith's credentials (docs/domains/ai.md#smith-credentials). Only this
       # LXC holds them (ADR-0034, ADR-0035): the daemon keeps the first three,
       # and passes the others to each run of the work container (ADR-0058).
-      # SMITH_OPENCODE_API_KEY joins them once the OpenCode Go account exists
-      # (ADR-0066).
+      # There is no OpenCode Go key: every model runs on the Claude token
+      # (ADR-0069).
       secrets:
         - SMITH_WORK_APP_PRIVATE_KEY
         - SMITH_NOTIFY_APP_PRIVATE_KEY
