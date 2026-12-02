@@ -316,19 +316,20 @@ The `Squid config` CI check applies the same tasks to a Debian 13 container at s
 
 ### smith credentials
 
-Declared only by `smith` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0035](../decisions/0035-hermes-credentials.md), [ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md)). The daemon keeps the first three and passes the other two to each run of the work container ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)).
+Declared only by `smith` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0035](../decisions/0035-hermes-credentials.md), [ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md)). The daemon keeps the first four and passes the other two to each run of the work container ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)).
 
 | Key | Credential | Generated with |
 |-----|------------|----------------|
 | `SMITH_WORK_APP_PRIVATE_KEY` | Private key of the `jsisques-smith` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
 | `SMITH_NOTIFY_APP_PRIVATE_KEY` | Private key of the `jsisques-smith-notify` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
 | `SMITH_TELEGRAM_BOT_TOKEN` | smith's notification bot, its own: never Alertmanager's nor the approval bot's | [Other credentials](#other-credentials) |
+| `SMITH_TELEGRAM_CHAT_ID` | The owner's chat with smith's bot, a number: where the [notifications](#notifications) go. Not a secret, but the owner's ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | [Other credentials](#other-credentials) |
 | `SMITH_ENGRAM_TOKEN` | smith's Engram Cloud managed token, `egc_live_...` | Step 2 of [Managed users](#managed-users) |
 | `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | The token of `claude setup-token`, valid for one year. Every model smith uses goes through it ([ADR-0069](../decisions/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)) | [Other credentials](#other-credentials) |
 
-Set the five keys in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty.
+Set the six keys in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty.
 
-The `smith_lxc` run of the `OpenTofu` CI check fails if `smith` stops declaring exactly these five keys, or any other LXC declares a `SMITH_` key. There is no OpenCode Go key: smith runs every model on the Claude subscription ([ADR-0069](../decisions/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)).
+The `smith_lxc` run of the `OpenTofu` CI check fails if `smith` stops declaring exactly these six keys, or any other LXC declares a `SMITH_` key. There is no OpenCode Go key: smith runs every model on the Claude subscription ([ADR-0069](../decisions/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)).
 
 #### Create the GitHub Apps
 
@@ -385,6 +386,7 @@ Each one printed once: put it in the `.env` as soon as it is shown.
 | Key | How |
 |-----|-----|
 | `SMITH_TELEGRAM_BOT_TOKEN` | In Telegram, `/newbot` to [@BotFather](https://t.me/BotFather), named `smith`. It prints the token |
+| `SMITH_TELEGRAM_CHAT_ID` | Send smith's bot any message, then read the chat ID from it: `curl -s "https://api.telegram.org/bot<token>/getUpdates" \| jq '.result[].message.chat.id'`. Check the pair: `curl -s "https://api.telegram.org/bot<token>/sendMessage" -d chat_id=<chat ID> -d text=test` returns `"ok":true` and the message arrives |
 | `SMITH_ENGRAM_TOKEN` | Step 2 of [Managed users](#managed-users) |
 | `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token` on the owner's PC: it opens the browser login and prints the token. Never `claude auth login` inside the LXC ([ADR-0035](../decisions/0035-hermes-credentials.md)). Generate a new one before a year has passed |
 
@@ -435,6 +437,7 @@ The disposable container where OpenCode with gentle-ai implements an issue and r
 | CodeGraph | On a clone, the entrypoint runs `gentle-ai codegraph init --cwd /workspace` before the command, after deleting any `.codegraph/` the clone holds, and deletes the index when the run ends. A failed init stops the run. OpenCode reaches the index through `codegraph serve --mcp` |
 | Engram | OpenCode and Claude Code start `engram mcp`, whose autosync pushes to `https://engram.homelab.jsisques.net` through `POST /sync/mutations/push` ([ADR-0031](../decisions/0031-hermes-engram-memory-scope.md)). The entrypoint enrolls `ENGRAM_PROJECT`, and after the command waits, up to 2 minutes, for autosync to push what the run saved; if it cannot, it says so on stderr. [`AGENTS.md`](../../ai/smith/work-container/AGENTS.md), added after gentle-ai's rules, tells the model to start every `topic_key` with `smith/` |
 | Credentials | None in the image. Passed by each run with `docker run -e`, never a GitHub or Telegram one |
+| Usage | After `opencode run`, failed or not, the entrypoint prints `smith-usage: <JSON>` as the last line: the sessions, subagents, steps and tokens of `opencode stats --all --json`, every session of this new container, or `smith-usage: unavailable`. The daemon logs it under the issue ([Logs](#logs)) |
 
 What each run passes:
 
@@ -446,7 +449,7 @@ What each run passes:
 
 The container also needs `--add-host engram.homelab.jsisques.net:192.168.0.205`, since it has no DNS; root's Docker CLI gives it the proxy by address ([Egress](#egress)). The LXC pulls the image through the egress proxy, from `ghcr.io` and `pkg-containers.githubusercontent.com` ([network.md](network.md#allowlists)).
 
-The `smith work container` CI check builds the image and fails if a version is not the pinned one, an agent is set to another model than `opencode.json` gives it, a run of the orchestrator does not reach `claude-agent`'s Opus, an MCP server other than Engram's and CodeGraph's is configured or either does not connect, a plugin other than the four is loaded, a `.engram/` in the clone reaches Engram, native review is off, gentle-ai's telemetry is on, a run on a clone does not start from a new index or leaves one, or a GitHub credential is in it. The `Engram config` check saves a memory through `engram mcp` in it, and fails unless it reaches the granted project attributed to smith, and a project not granted is refused ([repository.md](../repository.md#ci-checks)).
+The `smith work container` CI check builds the image and fails if a version is not the pinned one, an agent is set to another model than `opencode.json` gives it, a run of the orchestrator does not reach `claude-agent`'s Opus, an MCP server other than Engram's and CodeGraph's is configured or either does not connect, a plugin other than the four is loaded, a `.engram/` in the clone reaches Engram, native review is off, gentle-ai's telemetry is on, a run on a clone does not start from a new index or leaves one, a failed run on a clone does not end with the usage line of its session, or a GitHub credential is in it. The `Engram config` check saves a memory through `engram mcp` in it, and fails unless it reaches the granted project attributed to smith, and a project not granted is refused ([repository.md](../repository.md#ci-checks)).
 
 ### Daemon
 
@@ -471,20 +474,49 @@ The `smith work container` CI check builds the image and fails if a version is n
 
 A blocked issue gets `smith:blocked` and the comment `smith is blocked: <reason>`. To take it again, fix the issue if needed, then **remove `smith` and apply it again**: the daemon removes `smith:blocked` and judges it again. A blocked pull request moves again when the owner comments on it.
 
-Until [#154](https://github.com/JSisques/homelab/issues/154), a notification is a `notify` line in the journal.
+#### Notifications
 
-Every GitHub request is in the journal, and in Loki as `unit="smith-daemon.service"`:
+smith's bot, `@JSisquesSmithBot`, sends the owner's chat (`SMITH_TELEGRAM_CHAT_ID`) one message per event, through the egress proxy ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)). It only sends: the daemon never reads the bot's messages, so writing to it changes nothing.
+
+| When | The message |
+|------|-------------|
+| A pull request is opened for an issue | `JSisques/skills#7: pull request #9 is ready for review: https://github.com/JSisques/skills/pull/9` |
+| smith pushed review work | `JSisques/skills#9: smith pushed review work: https://github.com/JSisques/skills/pull/9` |
+| An issue or a pull request is blocked | `JSisques/skills#7 blocked: <reason> https://github.com/JSisques/skills/issues/7` |
+| A run reports an exhausted quota | `JSisques/skills#7: a quota is exhausted. smith stops and tries again at 14:05 UTC, on the same models.`, once per pause |
+
+A send that fails is a `notify_failed` line in the log, and the daemon goes on: the comment on GitHub is still there.
+
+#### Logs
+
+The daemon logs one JSON object per line to the journal, and Grafana Alloy ships it to Loki as `unit="smith-daemon.service"`. Every line has `level` and `msg`; while it handles an issue, or the pull request of its `smith/<n>` branch, every line also has `issue`, and `pull_request` for review work. Every GitHub request is logged before it is sent and with its result, and every run with the tokens it used:
 
 ```text
-INFO github attempt POST /repos/JSisques/skills/issues/7/labels
-INFO github done POST /repos/JSisques/skills/issues/7/labels status=200
-INFO taken JSisques/skills#7
-INFO run start smith-run-skills-7 image=ghcr.io/jsisques/smith-work-container:<tree>
-INFO run end smith-run-skills-7 status=0 timed_out=False
-INFO opened JSisques/skills#9 for JSisques/skills#7
+{"event": "github_attempt", "method": "POST", "path": "/repos/JSisques/skills/issues/7/labels", "level": "INFO", "msg": "github attempt POST /repos/JSisques/skills/issues/7/labels", "issue": "JSisques/skills#7"}
+{"event": "github_done", "method": "POST", "path": "/repos/JSisques/skills/issues/7/labels", "status": 200, "level": "INFO", "msg": "github done POST /repos/JSisques/skills/issues/7/labels status=200", "issue": "JSisques/skills#7"}
+{"level": "INFO", "msg": "taken JSisques/skills#7", "issue": "JSisques/skills#7"}
+{"level": "INFO", "msg": "run start smith-run-skills-7 image=ghcr.io/jsisques/smith-work-container:<tree>", "issue": "JSisques/skills#7"}
+{"event": "usage", "input": 52000, "output": 9000, "reasoning": 0, "cache_read": 1800000, "cache_write": 140000, "total": 2001000, "steps": 120, "sessions": 4, "subagents": 3, "level": "INFO", "msg": "usage of smith-run-skills-7: 2001000 tokens", "issue": "JSisques/skills#7"}
+{"level": "INFO", "msg": "opened JSisques/skills#9 for JSisques/skills#7", "issue": "JSisques/skills#7"}
 ```
 
-The `Python` CI check runs its tests, and the `smith daemon` check applies the role in Debian 13 and runs it against a fake GitHub ([repository.md](../repository.md#ci-checks)).
+| `event` | Fields |
+|---------|--------|
+| `github_attempt`, `github_done`, `github_failed` | `method`, `path`, and `status` once GitHub answers |
+| `usage` | `input`, `output`, `reasoning`, `cache_read`, `cache_write`, `total`, `steps`, `sessions`, `subagents`. `usage_unknown` when the run printed no usage line |
+| `notify`, `notify_failed` | The message, or why it failed, in `msg` |
+| `quota_exhausted` | `paused_until` |
+
+In Grafana's **Explore**, with Loki, what smith did for an issue, and the tokens each issue used, review work included:
+
+```logql
+{unit="smith-daemon.service"} | json | issue="JSisques/skills#7"
+sum by (issue) (sum_over_time({unit="smith-daemon.service"} | json | event="usage" | unwrap total [30d]))
+```
+
+The tokens are Claude Code's, every agent and subagent of the run, cache included: not the quota Anthropic counts, which it does not publish, but the measure that shows which issues use the most ([ADR-0033](../decisions/0033-hermes-models-and-budget.md)).
+
+The `Python` CI check runs its tests, and the `smith daemon` check applies the role in Debian 13 and runs it against a fake GitHub and a fake Telegram ([repository.md](../repository.md#ci-checks)).
 
 #### Check the daemon acceptance criteria
 
@@ -500,11 +532,14 @@ Within 5 minutes it is `smith:working`; once the run ends, it has a pull request
 ```bash
 gh issue view -R JSisques/skills <number> --json labels --jq '[.labels[].name] | sort | join(",")'
 # smith,smith:working while the run lasts, then smith
-ssh root@192.168.0.200 'pct exec 207 -- journalctl -u smith-daemon.service --since "-3 hours" -o cat' | grep -E "taken|run (start|end)|opened"
-# INFO taken JSisques/skills#<number>
-# INFO run start smith-run-skills-<number> ...
-# INFO run end smith-run-skills-<number> status=0 timed_out=False
-# INFO opened JSisques/skills#<pr> for JSisques/skills#<number>
+ssh root@192.168.0.200 'pct exec 207 -- journalctl _SYSTEMD_UNIT=smith-daemon.service --since "-3 hours" -o cat' |
+  jq -r --arg issue "JSisques/skills#<number>" 'select(.issue == $issue) | .msg' | grep -E "^(taken|run (start|end)|usage|opened|notify) "
+# taken JSisques/skills#<number>
+# run start smith-run-skills-<number> ...
+# run end smith-run-skills-<number> status=0 timed_out=False
+# usage of smith-run-skills-<number>: <tokens> tokens
+# opened JSisques/skills#<pr> for JSisques/skills#<number>
+# notify JSisques/skills#<number>: pull request #<pr> is ready for review: https://github.com/JSisques/skills/pull/<pr>
 gh pr view -R JSisques/skills <pr> --json headRefName,body,reviewRequests --jq '.headRefName, (.body | split("\n")[0]), [.reviewRequests[].login]'
 # smith/<number>, Closes #<number>, ["JSisques"]
 ssh root@192.168.0.200 'pct exec 207 -- docker ps -a --filter label=smith.run=1 --format "{{.Names}}"'
@@ -512,6 +547,8 @@ ssh root@192.168.0.200 'pct exec 207 -- docker ps -a --filter label=smith.run=1 
 ssh root@192.168.0.200 'pct exec 207 -- ls /var/lib/smith-daemon/runs/JSisques__skills'
 # nothing: the clones of the run are gone
 ```
+
+The phone gets one message from `@JSisquesSmithBot` with the link to the pull request (#154). Send the bot any message: nothing changes, and the journal gets no line about it. In Grafana's **Explore**, `{unit="smith-daemon.service"} | json | issue="JSisques/skills#<number>"` shows the same lines, the `usage` one included.
 
 Then close the pull request and the issue:
 
