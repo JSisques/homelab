@@ -1,14 +1,17 @@
 // Run once while the image is built, after `gentle-ai install` (ADR-0069):
-// merges the opencode.json of this folder into the one gentle-ai wrote, and
-// appends smith's AGENTS.md to gentle-ai's global rules.
+// merges the opencode.json of this folder into the one gentle-ai wrote,
+// appends smith's AGENTS.md to gentle-ai's global rules, and removes
+// gentle-ai's Engram plugin.
 //
 // Fails the build when an agent gentle-ai wrote has no model here, or this
 // file names an agent gentle-ai did not write: a gentle-ai update that adds or
-// renames an agent needs a model chosen for it, never a silent default.
+// renames an agent needs a model chosen for it, never a silent default. Fails
+// too when gentle-ai writes a plugin not listed below: each one runs inside
+// OpenCode, next to the Claude token, and is read before it is let in.
 //
 // Usage: node configure.mjs <folder with opencode.json and AGENTS.md>
 
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -39,4 +42,25 @@ for (const name of written) {
 writeFileSync(target, `${JSON.stringify(merged, null, 2)}\n`);
 
 appendFileSync(join(config, "AGENTS.md"), `\n${readFileSync(join(source, "AGENTS.md"), "utf8")}`);
-console.log(`configure.mjs: ${written.length} agents with their models`);
+
+// The Engram plugin starts its own `engram serve` and runs `engram sync
+// --import` on any .engram/ of the clone, so a repository could plant
+// memories that autosync then pushes as smith's. Engram's MCP server stays.
+const PLUGINS = {
+  "engram.ts": "removed",
+  "model-variants.ts": "kept",
+  "opencode-review-transport.ts": "kept",
+  "skill-registry.ts": "kept",
+  "telemetry-runtime.ts": "kept",
+};
+const plugins = join(config, "plugins");
+const found = readdirSync(plugins).sort();
+const unread = found.filter((name) => !(name in PLUGINS));
+if (unread.length) {
+  console.error(`configure.mjs: plugins of gentle-ai not read for smith yet: ${unread.join(", ")}`);
+  process.exit(1);
+}
+for (const name of found) {
+  if (PLUGINS[name] === "removed") rmSync(join(plugins, name));
+}
+console.log(`configure.mjs: ${written.length} agents with their models; plugins: ${readdirSync(plugins).sort().join(", ")}`);

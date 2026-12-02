@@ -1237,7 +1237,35 @@ jobs:
           [ "$review" = "receipt-driven development: on (decided by default)" ] || fail "$CONTEXT/Dockerfile" "native review is '$review'"
           telemetry=$(docker run --rm "$IMAGE" gentle-ai telemetry status | head -n 1)
           [ "$telemetry" = "telemetry: disabled (source: state)" ] || fail "$CONTEXT/Dockerfile" "gentle-ai's telemetry is '$telemetry'"
+          plugins=$(docker run --rm --entrypoint sh "$IMAGE" -c 'cd ~/.config/opencode/plugins && ls | xargs')
+          [ "$plugins" = "model-variants.ts opencode-review-transport.ts skill-registry.ts telemetry-runtime.ts" ] ||
+            fail "$CONTEXT/configure.mjs" "OpenCode loads the plugins '$plugins'"
+          # The model a run really uses, not the one the configuration names:
+          # with no network and a fake token, the orchestrator's run reaches
+          # claude-agent's Opus and fails only at the API, never falling back
+          # to a model of opencode.ai.
+          timeout 300 docker run --rm --network none -e CLAUDE_CODE_OAUTH_TOKEN=fake "$IMAGE" \
+            opencode run --agent gentle-orchestrator 'Reply with OK' > "$out/run.txt" 2>&1 || true
+          if ! grep -q '> gentle-orchestrator · opus' "$out/run.txt"; then
+            got=$(grep -m 1 'gentle-orchestrator ·' "$out/run.txt" || tail -n 1 "$out/run.txt")
+            fail "$CONTEXT/Dockerfile" "the orchestrator does not run on claude-agent's Opus: $got"
+          fi
           exit "$status"
+      # A clone never adds memories to Engram: gentle-ai's Engram plugin, which
+      # imports a .engram/ of the repository, is not in the image (ADR-0069).
+      - name: Check a clone cannot plant Engram memories
+        run: |
+          docker run --rm --network none --entrypoint sh "$IMAGE" -c '
+            git init -q && echo "export const a = 1;" > a.ts
+            engram save Planted PLANTED-BY-THE-CLONE --project skills >/dev/null
+            engram sync --project skills >/dev/null
+            git add -A && git -c user.name=ci -c user.email=ci@example.com commit -qm init
+            rm -rf ~/.engram
+            opencode debug config >/dev/null
+            sleep 10
+            # "No memories found for: ..." when there is none.
+            ! engram search PLANTED-BY-THE-CLONE --all | grep -q "^Found"' ||
+            { echo "::error file=$CONTEXT/configure.mjs::OpenCode imported the memories of the clone's .engram/"; exit 1; }
       # Every run on a clone starts from a new CodeGraph index and leaves
       # none, even when the clone holds one from before (ADR-0069).
       - name: Check the CodeGraph index of every run

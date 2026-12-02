@@ -15,6 +15,22 @@ if [ -e .git ]; then
   trap 'rm -rf "$PWD/.codegraph"' EXIT
 fi
 
+# OpenCode lists the claude-agent models only once Claude Code has answered
+# its probe, some 30 seconds after OpenCode starts, and a run started before
+# has no model. With the opencode provider disabled, it fails instead of
+# falling back to a model of opencode.ai (ADR-0069). An `opencode run` waits.
+if [ "${1:-}" = opencode ] && [ "${2:-}" = run ]; then
+  waited=0
+  until opencode models 2>/dev/null | grep -qx 'claude-agent/opus'; do
+    if [ "$waited" -ge 120 ]; then
+      echo "smith-work-entrypoint: OpenCode lists no claude-agent model after 120 seconds: Claude Code did not start, or is not signed in" >&2
+      exit 1
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+fi
+
 if [ -z "${ENGRAM_PROJECT:-}" ]; then
   status=0
   "$@" || status=$?

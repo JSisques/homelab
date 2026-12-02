@@ -80,14 +80,18 @@ WORKDIR /home/node
 # gentle-ai as the owner uses it, without Context7: a remote MCP server that
 # receives free text is a way out for the Claude token (ADR-0069). Engram is
 # the binary above, never a second one. Then the models of every agent, the
-# settings and CodeGraph's MCP server from opencode.json, and smith's own
-# rules after gentle-ai's.
+# settings and CodeGraph's MCP server from opencode.json, smith's own rules
+# after gentle-ai's, and only the gentle-ai plugins configure.mjs lets in.
+# Last, OpenCode's claude-agent provider is connected: the connection records
+# only that Claude Code signs in by itself, with CLAUDE_CODE_OAUTH_TOKEN at
+# run time, and holds no credential. Without it, claude-agent has no model.
 COPY --chown=1000:1000 opencode.json configure.mjs AGENTS.md /tmp/smith/
 RUN GENTLE_AI_ENGRAM_BIN=/usr/local/bin/engram gentle-ai install \
     --agent opencode --scope global --component engram,skills,gga,persona \
   && gentle-ai telemetry disable \
   && node /tmp/smith/configure.mjs /tmp/smith \
-  && rm -rf /tmp/smith
+  && rm -rf /tmp/smith \
+  && opencode auth login --standalone claude-agent --method claude-login < /dev/null
 COPY --chown=1000:1000 AGENTS.md /home/node/.claude/CLAUDE.md
 COPY --chown=1000:1000 claude.json /home/node/.claude.json
 

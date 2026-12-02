@@ -250,6 +250,8 @@ CI checks the agents and their models, native review, the MCP servers and the Co
 
 - [ ] `opencode run --agent gentle-orchestrator 'Reply with OK'` answers: OpenCode's `claude-agent` provider signs Claude Code in with `SMITH_CLAUDE_CODE_OAUTH_TOKEN` alone, with no `claude auth login`.
 - [ ] A memory the orchestrator saves in that run reaches `skills`, attributed to smith, with a `smith/` `topic_key`.
+- [ ] Squid's access log shows no request to `opencode.ai` from those runs. Then remove it from the permanent allowlist ([network.md](domains/network.md#allowlists)).
+- [ ] Native review without a terminal: on a run whose change is high risk, gentle-ai reviews it and says so instead of asking. Checked in the first smith run of [#153](https://github.com/JSisques/homelab/issues/153).
 
 ### smith daemon ([#152](https://github.com/JSisques/homelab/issues/152))
 
