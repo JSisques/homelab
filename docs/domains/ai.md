@@ -450,7 +450,7 @@ The `smith work container` CI check builds the image and fails if a version is n
 
 ### Daemon
 
-`smith-daemon.service` takes the issues the owner labelled `smith`, one at a time, and blocks the ones the rules of [ADR-0030](../decisions/0030-hermes-issue-to-pull-request-agent.md) refuse. Code in [`ai/smith/daemon/`](../../ai/smith/daemon/), installed by the [`smith_daemon` role](../../platform/roles/smith_daemon/tasks/main.yaml) with Debian's `python3-cryptography` ([ADR-0068](../decisions/0068-smith-daemon-service-and-rules.md)). It starts once the secrets exist, and reads only `SMITH_WORK_APP_PRIVATE_KEY`.
+`smith-daemon.service` takes the issues the owner labelled `smith`, one at a time, blocks the ones the rules of [ADR-0030](../decisions/0030-hermes-issue-to-pull-request-agent.md) refuse, runs the [work container](#work-container-image) on the others, and turns each into a pull request it keeps working until it is merged or closed. Code in [`ai/smith/daemon/`](../../ai/smith/daemon/), installed by the [`smith_daemon` role](../../platform/roles/smith_daemon/tasks/main.yaml) with Debian's `python3-cryptography` and `git` ([ADR-0068](../decisions/0068-smith-daemon-service-and-rules.md), [ADR-0070](../decisions/0070-smith-runs-the-work-container-and-works-its-pull-requests.md)). It starts once the secrets exist. It runs as `smith-daemon`, UID `1000`, in the `docker` group, which makes it root in the LXC, and writes only `/var/lib/smith-daemon`.
 
 | Rule | What the daemon does |
 |------|----------------------|
@@ -458,12 +458,18 @@ The `smith work container` CI check builds the image and fails if a version is n
 | The label | Takes an issue only when the last `smith` in its timeline was applied by `JSisques`. Otherwise logs `skipped` and leaves it untouched |
 | Sections | `Goal`, `Acceptance criteria` and `Out of scope`, as headings of any level outside code blocks. A missing or empty one blocks the issue and the comment names it |
 | Later edits | An edit or a title change by anyone but the owner after the label blocks the issue, even while smith works on it |
-| Comments | Only the owner's reach the work prompt |
-| Work order | The `smith:working` issue, then the review queue, then the oldest labelled issue across the repositories. A `smith:working` issue without the owner's `smith` loses `smith:working` and is not worked on |
+| Comments | Only the owner's reach a prompt, and only while nobody else has edited them since |
+| Work order | The `smith:working` issue, then the review queue, then the oldest labelled issue across the repositories. A `smith:working` issue without the owner's `smith` loses `smith:working` and is not worked on. An issue with a `smith/<n>` pull request, in any state, is not taken again |
+| A run | Clones the repository twice in `/var/lib/smith-daemon/runs/`: `work/`, mounted at `/workspace` on branch `smith/<n>`, and a bare clone the container never sees. Runs the work container with `--cpus 2 --memory 3g` for at most 2 hours, with `CLAUDE_CODE_OAUTH_TOKEN`, `ENGRAM_CLOUD_TOKEN` and `ENGRAM_PROJECT`, and removes it and both clones after. The GitHub token reaches git only through its environment |
+| The pull request | Fetches the new commits from `work/` into the bare clone, pushes them to `smith/<n>` without `--force`, opens the pull request titled with the first commit and with `Closes #<n>`, asks `JSisques` to review it, comments `smith pushed <sha>: CI attempt 1 of 3.`, and removes `smith:working` from the issue |
+| A run with nothing to push | A timeout, a failure or no new commit blocks the issue, or the pull request for review work, naming which. The run's output goes to the journal, never to GitHub |
+| The review queue | The open smith pull requests with a conflict, red CI on the head, or the owner's feedback newer than smith's last push, oldest first. One run handles all of a pull request's work, and its prompt names the conflict, the failing checks (never their output) and the feedback |
+| CI attempts | Every push to `smith/<n>` is an attempt, counted from smith's attempt comments. Red CI after the third: smith names the failing checks in a comment, applies `smith:blocked` to the pull request and leaves it open. The owner's next comment there resets the count |
+| Quota | A run whose output reports Claude Code's usage limit pauses all work for 1 hour, kept in `/var/lib/smith-daemon/quota-paused-until`, and notifies once. Then the same work is tried again, on the same models |
 
-A blocked issue gets `smith:blocked` and the comment `smith is blocked: <reason>`. To take it again, fix the issue if needed, then **remove `smith` and apply it again**: the daemon removes `smith:blocked` and judges it again.
+A blocked issue gets `smith:blocked` and the comment `smith is blocked: <reason>`. To take it again, fix the issue if needed, then **remove `smith` and apply it again**: the daemon removes `smith:blocked` and judges it again. A blocked pull request moves again when the owner comments on it.
 
-Until [#153](https://github.com/JSisques/homelab/issues/153), no work container runs: the issue taken stays `smith:working`, and the journal says `work pending` on every poll. Remove `smith` and `smith:working` by hand to free it: with `smith` alone left, it would be taken again. Until [#154](https://github.com/JSisques/homelab/issues/154), a notification is a `notify` line in the journal.
+Until [#154](https://github.com/JSisques/homelab/issues/154), a notification is a `notify` line in the journal.
 
 Every GitHub request is in the journal, and in Loki as `unit="smith-daemon.service"`:
 
@@ -471,6 +477,9 @@ Every GitHub request is in the journal, and in Loki as `unit="smith-daemon.servi
 INFO github attempt POST /repos/JSisques/skills/issues/7/labels
 INFO github done POST /repos/JSisques/skills/issues/7/labels status=200
 INFO taken JSisques/skills#7
+INFO run start smith-run-skills-7 image=ghcr.io/jsisques/smith-work-container:<tree>
+INFO run end smith-run-skills-7 status=0 timed_out=False
+INFO opened JSisques/skills#9 for JSisques/skills#7
 ```
 
 The `Python` CI check runs its tests, and the `smith daemon` check applies the role in Debian 13 and runs it against a fake GitHub ([repository.md](../repository.md#ci-checks)).
@@ -484,20 +493,28 @@ gh issue create -R JSisques/skills -t "smith: pick-up test" -b $'### Goal\n\nChe
 gh issue edit -R JSisques/skills <number> --add-label smith
 ```
 
-Within 5 minutes:
+Within 5 minutes it is `smith:working`; once the run ends, it has a pull request (#153):
 
 ```bash
 gh issue view -R JSisques/skills <number> --json labels --jq '[.labels[].name] | sort | join(",")'
-# smith,smith:working
-ssh root@192.168.0.200 'pct exec 207 -- journalctl -u smith-daemon.service --since "-10 min" -o cat' | grep -E "taken|github attempt POST"
-# INFO github attempt POST /repos/JSisques/skills/issues/<number>/labels
+# smith,smith:working while the run lasts, then smith
+ssh root@192.168.0.200 'pct exec 207 -- journalctl -u smith-daemon.service --since "-3 hours" -o cat' | grep -E "taken|run (start|end)|opened"
 # INFO taken JSisques/skills#<number>
+# INFO run start smith-run-skills-<number> ...
+# INFO run end smith-run-skills-<number> status=0 timed_out=False
+# INFO opened JSisques/skills#<pr> for JSisques/skills#<number>
+gh pr view -R JSisques/skills <pr> --json headRefName,body,reviewRequests --jq '.headRefName, (.body | split("\n")[0]), [.reviewRequests[].login]'
+# smith/<number>, Closes #<number>, ["JSisques"]
+ssh root@192.168.0.200 'pct exec 207 -- docker ps -a --filter label=smith.run=1 --format "{{.Names}}"'
+# nothing: no run container is left
+ssh root@192.168.0.200 'pct exec 207 -- ls /var/lib/smith-daemon/runs/JSisques__skills'
+# nothing: the clones of the run are gone
 ```
 
-Then close the issue, and remove `smith:working` so the daemon is free:
+Then close the pull request and the issue:
 
 ```bash
-gh issue edit -R JSisques/skills <number> --remove-label smith,smith:working
+gh pr close -R JSisques/skills <pr> --delete-branch
 gh issue close -R JSisques/skills <number>
 ```
 

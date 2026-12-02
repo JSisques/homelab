@@ -244,6 +244,21 @@ After the merge, the `smith work container image` workflow publishes the image. 
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-work-container-acceptance-criteria).
 
+### smith runs the work container ([#153](https://github.com/JSisques/homelab/issues/153))
+
+After the deploy, once the `smith work container image` workflow has published the image of the deployed commit, and after the gentle-ai checks below:
+
+- [ ] `smith-daemon.service` runs as UID 1000 in the `docker` group:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 207 -- sh -c "stat -c %u:%G /proc/\$(systemctl show -p MainPID --value smith-daemon.service)"'
+  # 1000:docker
+  ```
+
+- [ ] A test issue in `skills`, labelled `smith` by the owner, ends in a pull request from `smith/<n>` that closes it, with the owner asked to review it ([the commands](domains/ai.md#check-the-daemon-acceptance-criteria)).
+- [ ] No container is left after the run: `docker ps -a --filter label=smith.run=1` prints nothing, and `/var/lib/smith-daemon/runs/` holds no clone.
+- [ ] The first time a quota runs out, the journal shows `quota exhausted ... paused until`; if it shows a failed run instead, add the message Claude Code printed to `QUOTA_PATTERNS` in [`rules.py`](../ai/smith/daemon/src/smith_daemon/rules.py).
+
 ### gentle-ai in the smith work container ([#157](https://github.com/JSisques/homelab/issues/157))
 
 CI checks the agents and their models, native review, the MCP servers and the CodeGraph index of every run before merge. After the merge publishes the image, with the commands of [domains/ai.md](domains/ai.md#check-the-work-container-acceptance-criteria):
