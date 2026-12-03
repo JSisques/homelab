@@ -84,7 +84,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0077](0077-smith-work-container-image-holds-only-what-it-runs.md) | The smith work container image holds only what it runs, below a size CI enforces | Accepted |
 | [0078](0078-tools-of-the-smith-work-container.md) | A tool joins the smith work container only if it runs inside it and sends nothing out; language servers and a local Playwright are the first | Accepted |
 | [0079](0079-deploy-progress-while-a-release-is-applied.md) | The deploy agent publishes its progress while it applies a release | Accepted |
-| [0080](0080-redo-a-smith-issue-by-closing-its-pull-request.md) | The owner asks smith to redo an issue by closing its pull request without merging it | Proposed |
+| [0080](0080-redo-a-smith-issue-by-closing-its-pull-request.md) | The owner asks smith to redo an issue by closing its pull request without merging it | Accepted |
 
 ## Statuses
 
