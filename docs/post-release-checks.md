@@ -1,6 +1,6 @@
 # Post-release checks
 
-What to check on the server once the deploy agent has applied a release, for changes that CI and `tofu plan` cannot prove. Each item names the change that added it. Remove an item once it has been checked on a deployed release; the commands stay in the document of its domain.
+What to check on the server once the deploy agent has applied a release, for changes that CI and `tofu plan` cannot prove. Each item names the change that added it. Remove an item once it has been checked on a deployed release; the commands stay in the document of its domain. The checks that passed on each release are archived in [post-release-checks/](post-release-checks/), one `<version>/check-list.md` per release.
 
 Run every command from any machine on the LAN or the VPN. First, confirm the release is deployed:
 
