@@ -293,7 +293,7 @@ Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../decisions/0058
 | CPU, memory, disk | 2 cores, 4096 MiB, 32 GB | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
 | Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role) | [ADR-0017](../decisions/0017-platform-includes-the-host.md) |
-| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, Engram Cloud, `192.168.0.205:443`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128` and its registry port `3129`, Engram Cloud, `192.168.0.205:443`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) |
 | `/etc/hosts` | `egress-proxy.homelab.jsisques.net` and `engram.homelab.jsisques.net`, in a block marked `homelab: names reached with no DNS` | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
 
@@ -306,13 +306,21 @@ Everything smith fetches goes through the [egress proxy](network.md#egress-proxy
 | What | How | Proxy |
 |------|-----|-------|
 | apt | `/etc/apt/apt.conf.d/80egress-proxy`, and Debian from `https://deb.debian.org` in `/etc/apt/sources.list.d/debian.sources` | `http://egress-proxy.homelab.jsisques.net:3128` |
-| Docker daemon, for image pulls | `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` in `/etc/systemd/system/docker.service.d/egress-proxy.conf`. The run restarts Docker while `docker info` reports another proxy | `http://egress-proxy.homelab.jsisques.net:3128` |
+| Docker daemon, for image pulls | `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` in `/etc/systemd/system/docker.service.d/egress-proxy.conf`, whose `ExecStartPost` adds the `DOCKER-USER` rule below. The run restarts Docker while `docker info` reports another proxy or the rule is missing | `http://egress-proxy.homelab.jsisques.net:3129`, the registry port, the only one that reaches GHCR |
 | Containers started by root's Docker CLI | The same variables, from `proxies` in `/root/.docker/config.json` | `http://192.168.0.206:3128`: a container gets neither `/etc/hosts` nor DNS |
 | Ansible tasks of `platform/base.yaml` | `http_proxy`, `https_proxy` and `no_proxy` in their environment, for the keys `get_url` downloads | `http://egress-proxy.homelab.jsisques.net:3128` |
 
 `NO_PROXY` holds `localhost`, `127.0.0.1`, and Engram Cloud's name and address: smith reaches Engram Cloud directly ([ADR-0032](../decisions/0032-hermes-network-egress.md)). A container that needs it gets its name with `--add-host engram.homelab.jsisques.net:192.168.0.205`.
 
-The `Squid config` CI check applies the same tasks to a Debian 13 container at smith's address, takes its DNS away, and fails unless apt still fetches Docker, Alloy and Debian's own packages through the proxy, a second run changes nothing, and containers get the proxy by address ([repository.md](../repository.md)).
+Only the Docker daemon reaches GHCR, to pull the [work container image](#work-container-image); the work container, which runs the model and the tests of pull requests, does not ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)). Port `3128` of the proxy denies GHCR, and every start of the daemon adds this rule, which resets any connection a container opens to port `3129`:
+
+```text
+DOCKER-USER -p tcp -d 192.168.0.206 --dport 3129 -j REJECT --reject-with tcp-reset
+```
+
+A daemon that cannot add it fails to start, and `smith-daemon.service` starts after `docker.service`, so its first run finds the rule in place.
+
+The `Squid config` CI check applies the same tasks to a Debian 13 container at smith's address, takes its DNS away, and fails unless apt still fetches Docker, Alloy and Debian's own packages through the proxy, a second run changes nothing, and containers get the proxy by address. It then installs Docker there and fails unless the daemon uses the registry port, has the rule, and pulls a GHCR image, and a container it runs is denied GHCR on `3128` and refused on `3129` ([repository.md](../repository.md)).
 
 ### smith credentials
 
@@ -447,7 +455,7 @@ What each run passes:
 | `ENGRAM_CLOUD_TOKEN` | `SMITH_ENGRAM_TOKEN` |
 | `ENGRAM_PROJECT` | The Engram project of the repository, one granted to smith in [Managed users](#managed-users): `skills`, `portfolio` or `agent-radar`. Without it, memories stay in the container and are lost with it |
 
-The container also needs `--add-host engram.homelab.jsisques.net:192.168.0.205`, since it has no DNS; root's Docker CLI gives it the proxy by address ([Egress](#egress)). The LXC pulls the image through the egress proxy, from `ghcr.io` and `pkg-containers.githubusercontent.com` ([network.md](network.md#allowlists)).
+The container also needs `--add-host engram.homelab.jsisques.net:192.168.0.205`, since it has no DNS; root's Docker CLI gives it the proxy by address ([Egress](#egress)). The LXC's Docker daemon pulls the image through the egress proxy's registry port, from `ghcr.io` and `pkg-containers.githubusercontent.com`, which the container itself cannot reach ([Egress](#egress), [network.md](network.md#allowlists)).
 
 The `smith work container` CI check builds the image and fails if a version is not the pinned one, an agent is set to another model than `opencode.json` gives it, a run of the orchestrator does not reach `claude-agent`'s Opus, an MCP server other than Engram's and CodeGraph's is configured or either does not connect, a plugin other than the four is loaded, a `.engram/` in the clone reaches Engram, native review is off, gentle-ai's telemetry is on, a run on a clone does not start from a new index or leaves one, a failed run on a clone does not end with the usage line of its session, or a GitHub credential is in it. The `Engram config` check saves a memory through `engram mcp` in it, and fails unless it reaches the granted project attributed to smith, and a project not granted is refused ([repository.md](../repository.md#ci-checks)).
 
@@ -567,6 +575,32 @@ Then close the pull request and the issue:
 ```bash
 gh pr close -R JSisques/skills <pr> --delete-branch
 gh issue close -R JSisques/skills <number>
+```
+
+### Check the GHCR egress acceptance criteria
+
+After the deploy of the release that brings the registry port to both the egress proxy and the `smith` LXC ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)), with `<tag>` the tag of the deployed commit, `git rev-parse HEAD:ai/smith/work-container`:
+
+```bash
+ssh root@192.168.0.200 'pct exec 207 -- docker info --format "{{.HTTPSProxy}}"'   # http://egress-proxy.homelab.jsisques.net:3129
+ssh root@192.168.0.200 'pct exec 207 -- iptables -S DOCKER-USER'
+# -A DOCKER-USER -d 192.168.0.206/32 -p tcp -m tcp --dport 3129 -j REJECT --reject-with tcp-reset, first
+ssh root@192.168.0.200 'pct exec 207 -- docker pull ghcr.io/jsisques/smith-work-container:<tag>'   # pulled
+
+cat > /tmp/smith-ghcr.sh <<'EOF'
+for host in ghcr.io pkg-containers.githubusercontent.com; do
+  exec 3<>/dev/tcp/192.168.0.206/3128
+  printf 'CONNECT %s:443 HTTP/1.1\r\nHost: %s:443\r\n\r\n' "$host" "$host" >&3
+  echo "$host on 3128: $(head -n 1 <&3)"
+  exec 3>&-
+  (exec 3<>/dev/tcp/192.168.0.206/3129) 2>/dev/null && echo "$host on 3129: open" || echo "$host on 3129: refused"
+done
+EOF
+scp /tmp/smith-ghcr.sh root@192.168.0.200:/tmp/smith-ghcr.sh
+ssh root@192.168.0.200 'pct push 207 /tmp/smith-ghcr.sh /root/smith-ghcr.sh && rm /tmp/smith-ghcr.sh'
+ssh root@192.168.0.200 'pct exec 207 -- docker run --rm -v /root/smith-ghcr.sh:/smith-ghcr.sh:ro --entrypoint bash ghcr.io/jsisques/smith-work-container:<tag> /smith-ghcr.sh'
+# ghcr.io on 3128: HTTP/1.1 403 Forbidden, ghcr.io on 3129: refused, and the same for pkg-containers.githubusercontent.com
+ssh root@192.168.0.200 'pct exec 207 -- rm /root/smith-ghcr.sh'
 ```
 
 ### Check the smith acceptance criteria

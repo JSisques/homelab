@@ -7,6 +7,15 @@
 base_egress_proxy_url: "http://{{ egress_proxy.name }}:{{ egress_proxy.port }}"
 base_egress_container_proxy_url: "http://{{ egress_proxy.ip }}:{{ egress_proxy.port }}"
 
+# The Docker daemon pulls images on the proxy's registry port, the only one
+# that tunnels to the registry (ADR-0073). The DOCKER-USER rule refuses that
+# port to every container: they are forwarded through the LXC, the daemon is
+# not.
+base_egress_daemon_proxy_url: "http://{{ egress_proxy.name }}:{{ egress_proxy.registry_port }}"
+base_egress_registry_rule: >-
+  DOCKER-USER -p tcp -d {{ egress_proxy.ip }} --dport {{ egress_proxy.registry_port }}
+  -j REJECT --reject-with tcp-reset
+
 # Reached directly, never through the proxy: the machine itself, and the
 # names of static_hosts with their addresses, such as Engram Cloud
 # (ADR-0032).

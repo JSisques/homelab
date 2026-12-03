@@ -425,6 +425,7 @@ The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../..
 | AdGuard Home, the primary | `192.168.0.203:53` | `dns_engram`: each replica is its own check, so one that stops answering, or lost the `engram` record, is named ([ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md)) |
 | AdGuard Home, the replica | `192.168.0.204:53` | `dns_engram` |
 | Egress proxy | `192.168.0.206:3128` | `tcp_connect`: Squid refuses every client but smith after the connection, so the check only knows its port is open ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
+| Egress proxy, registry port | `192.168.0.206:3129` | `tcp_connect`: the port smith's Docker daemon pulls images through ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)) |
 
 The targets are the addresses a user reaches, so a check also fails when the published port does. The addresses of AdGuard Home and the egress proxy come from their inventories. With both AdGuard Home replicas down, the Engram check fails too, as it does for the LAN's clients. To add a check, add its target to the group of its module, or a new group with a new module in `blackbox.yaml`. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard.
 

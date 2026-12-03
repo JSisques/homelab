@@ -5,7 +5,12 @@
 # the connection when <host> is in one of the allowlists. TLS is never
 # decrypted, so the host of the CONNECT request is all it filters on.
 
-http_port {{ squid_port }}
+http_port {{ squid_port }} name=general
+{% if squid_registry_allowlist %}
+# Only smith's Docker daemon reaches this port: its containers are dropped on
+# the way by a DOCKER-USER rule of the LXC (ADR-0073).
+http_port {{ squid_registry_port }} name=registry
+{% endif %}
 
 acl clients src {{ squid_clients | join(' ') }}
 acl CONNECT method CONNECT
@@ -14,10 +19,21 @@ acl https_port port 443
 # address matches no entry.
 acl permanent dstdomain -n "{{ squid_lists_dir }}/permanent.txt"
 acl temporary dstdomain -n "{{ squid_lists_dir }}/temporary.txt"
+{% if squid_registry_allowlist %}
+acl registry_port myportname registry
+acl registry dstdomain -n {{ squid_registry_allowlist | join(' ') }}
+{% endif %}
 
 http_access deny !clients
 http_access deny !CONNECT
 http_access deny !https_port
+{% if squid_registry_allowlist %}
+# The registry port tunnels only to the registry, and the registry is reached
+# only through it: neither list allows it on the general port.
+http_access allow registry_port registry
+http_access deny registry_port
+http_access deny registry
+{% endif %}
 http_access allow permanent
 http_access allow temporary
 http_access deny all

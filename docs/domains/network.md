@@ -167,7 +167,7 @@ Squid, the only way smith reaches the internet ([ADR-0032](../decisions/0032-her
 | CPU, memory, disk | 1 core, 512 MiB, 8 GB | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
 | Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
 | Software | The `squid` package of Debian 13, upgraded by the [base role](platform.md#platform-base-role) with every other package. Docker and Alloy are installed as on every LXC; no Compose project runs | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md), [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
-| Port | `3128`, on every address of the LXC | |
+| Ports | `3128`, on every address of the LXC, for the allowlists below. `3129`, the registry port, only for the [registry list](#allowlists), used by smith's Docker daemon alone | [ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) |
 | Clients | `192.168.0.207` only, the address reserved for the `smith` LXC. Any other client, the LXC itself included, gets `403 Forbidden` | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
 | What it tunnels | `CONNECT <host>:443` when `<host>` is written exactly as an entry of either list. Plain HTTP, other ports, subdomains of an entry and IP addresses are denied | [ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
 | DNS | Squid resolves the names smith requests, with the LXC's DNS server | [ADR-0032](../decisions/0032-hermes-network-egress.md) |
@@ -192,6 +192,11 @@ The permanent list:
 | `registry.npmjs.org` | npm packages, including those OpenCode downloads for its providers |
 | `api.telegram.org` | The [notifications](ai.md#notifications) smith's daemon sends the owner. The work container can reach it too, with no token of its own ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) |
 | `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `smith` LXC itself, over HTTPS: Debian, Docker and Grafana Alloy, as the platform base role installs them ([Egress](ai.md#egress), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md)) |
+
+The registry list, `squid_registry_allowlist` in [`network/lxc.yaml`](../../network/lxc.yaml), is written into `squid.conf` and tunneled only on the registry port, `3129`. Only the Docker daemon of the `smith` LXC uses that port; a rule of the LXC resets its containers' connections to it ([Egress](ai.md#egress)). Port `3128` denies these hosts, even when the approval bot adds them to the temporary list ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)):
+
+| Domain | For |
+|--------|-----|
 | `ghcr.io`, `pkg-containers.githubusercontent.com` | The [smith work container image](ai.md#work-container-image): the registry, and the host it redirects layer downloads to ([ADR-0067](../decisions/0067-smith-work-container-image-built-by-ci-on-ghcr.md)) |
 
 Claude Code's telemetry host, `http-intake.logs.us5.datadoghq.com`, is left out on purpose: smith turns telemetry off with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)).

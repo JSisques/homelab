@@ -12,6 +12,12 @@ squid_clients: []
 # subdomain of one of them is still denied.
 squid_allowlist: []
 
+# The port only smith's Docker daemon uses, to pull images, and the exact
+# hosts it tunnels to: the registry and the host it redirects layer downloads
+# to. Neither list allows them on the other (ADR-0073). Empty: no such port.
+squid_registry_port: 3129
+squid_registry_allowlist: []
+
 # Where both allowlists live in the LXC. permanent.txt is written from
 # squid_allowlist on every run; temporary.txt belongs to the approval bot
 # (#146) and is only created, empty, when it is missing.

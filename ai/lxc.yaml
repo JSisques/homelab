@@ -75,16 +75,22 @@ all:
           - dest: 192.168.0.206
             port: 3128
             comment: The egress proxy, smith's only way to the internet (ADR-0032)
+          - dest: 192.168.0.206
+            port: 3129
+            comment: The egress proxy's registry port, for the Docker daemon only (ADR-0073)
           - dest: 192.168.0.205
             port: 443
             comment: Engram Cloud, directly, never through another proxy (ADR-0031)
       # With no DNS, the base role writes these names to /etc/hosts, and
       # sends apt, Docker and every container through the proxy (ADR-0065).
-      # The addresses are the ones the firewall above allows.
+      # The addresses are the ones the firewall above allows. The Docker
+      # daemon pulls images on registry_port, which its containers cannot
+      # reach (ADR-0073).
       egress_proxy:
         name: egress-proxy.homelab.jsisques.net
         ip: 192.168.0.206
         port: 3128
+        registry_port: 3129
       static_hosts:
         - name: engram.homelab.jsisques.net
           ip: 192.168.0.205

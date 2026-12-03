@@ -295,6 +295,16 @@ After the deploy, with the labels `smith`, `smith:working` and `smith:blocked` i
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-daemon-acceptance-criteria).
 
+### smith's GHCR egress only for its Docker daemon ([#181](https://github.com/JSisques/homelab/issues/181))
+
+After the deploy that brings the registry port to the egress proxy and to the `smith` LXC, with the commands of [domains/ai.md](domains/ai.md#check-the-ghcr-egress-acceptance-criteria):
+
+- [ ] Docker on CT `207` uses `http://egress-proxy.homelab.jsisques.net:3129`, and `DOCKER-USER` holds the rule that rejects `192.168.0.206:3129`.
+- [ ] From the `smith` LXC, `docker pull ghcr.io/jsisques/smith-work-container:<tag>` works.
+- [ ] From the work container, a `CONNECT` to `ghcr.io` and to `pkg-containers.githubusercontent.com` on `3128` is answered `403`, and a connection to `3129` is refused.
+- [ ] After a reboot of CT `207`, the rule is back before `smith-daemon.service` runs a container: `iptables -S DOCKER-USER` shows it.
+- [ ] `192.168.0.206:3129` has `probe_success` `1` in Prometheus.
+
 ## Monitoring
 
 ### Probes of Engram, AdGuard Home, the egress proxy and smith ([#155](https://github.com/JSisques/homelab/issues/155))

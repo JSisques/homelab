@@ -252,9 +252,9 @@ run "smith_lxc" {
   assert {
     condition = (
       length(output.hosts["smith"].firewall.inbound) == 0 &&
-      [for rule in output.hosts["smith"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.205:443"]
+      [for rule in output.hosts["smith"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.206:3129", "192.168.0.205:443"]
     )
-    error_message = "The smith LXC must accept nothing inbound and reach only the egress proxy and Engram Cloud (ADR-0032, ADR-0065)."
+    error_message = "The smith LXC must accept nothing inbound and reach only the egress proxy, on its two ports, and Engram Cloud (ADR-0032, ADR-0065, ADR-0073)."
   }
 
   # smith's credentials, and only smith's LXC receives them (ADR-0034, ADR-0035,

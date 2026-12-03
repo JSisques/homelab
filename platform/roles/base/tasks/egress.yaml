@@ -44,9 +44,13 @@
       Components: contrib main
       Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 
-# The Docker daemon pulls images through the proxy. Written before Docker is
+# The Docker daemon pulls images through the proxy's registry port, which its
+# containers cannot reach: every start of the daemon adds the DOCKER-USER
+# rule that refuses it to them, and a daemon that cannot add it fails to
+# start (ADR-0073). Written before Docker is
 # installed, so it starts with it. The base role restarts a daemon that
-# reports another proxy, so a run that fails after a change still converges.
+# reports another proxy or lacks the rule, so a run that fails after a change
+# still converges.
 - name: Create the Docker daemon drop-in directory
   ansible.builtin.file:
     path: /etc/systemd/system/docker.service.d
@@ -59,9 +63,10 @@
     mode: "0644"
     content: |
       [Service]
-      Environment="HTTP_PROXY={{ base_egress_proxy_url }}"
-      Environment="HTTPS_PROXY={{ base_egress_proxy_url }}"
+      Environment="HTTP_PROXY={{ base_egress_daemon_proxy_url }}"
+      Environment="HTTPS_PROXY={{ base_egress_daemon_proxy_url }}"
       Environment="NO_PROXY={{ base_egress_no_proxy }}"
+      ExecStartPost=/bin/sh -c 'iptables -w -C {{ base_egress_registry_rule }} 2>/dev/null || iptables -w -I {{ base_egress_registry_rule }}'
 
 # Every container started with the Docker CLI as root gets HTTP_PROXY,
 # HTTPS_PROXY and NO_PROXY from here. With the proxy's address, not its name:
