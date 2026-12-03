@@ -9,8 +9,9 @@
 # extension, every other file is copied as it is. A file this playbook copied
 # and the repository no longer has is deleted. Then the LXC fails if a service
 # does not set `restart: unless-stopped` (ADR-0052); otherwise Compose brings
-# the project up, and recreates every service whose folder changed. An LXC without the
-# folder is skipped. A second run reports no changes.
+# the project up, and recreates every service whose folder changed. An LXC
+# without the folder, or whose folder has no compose.yaml or compose.yaml.j2
+# at its root, is skipped. A second run reports no changes.
 #
 # First, the .env keys an LXC lists as `secrets` in its inventory, and only
 # those, are written to /opt/services/.secrets with mode 0600 (ADR-0034),
@@ -32,7 +33,11 @@
       vars:
         services_src: "{{ hostvars[item].inventory_dir }}/{{ item }}"
       loop: "{{ groups['all'] }}"
-      when: services_src is directory
+      # Only a folder with a Compose project at its root: ai/smith/ holds the
+      # code of smith's daemon and work container, not services.
+      when: >-
+        (services_src ~ '/compose.yaml') is file
+        or (services_src ~ '/compose.yaml.j2') is file
       register: services_found
 
 - name: Deploy the Compose project of every LXC
