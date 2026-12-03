@@ -485,10 +485,12 @@ curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.grou
 
 # Stopping smith's daemon while idle fires SmithHeartbeatStale on Telegram
 # about 15 minutes after its last beat, so 10 to 16 minutes after the stop,
-# plus up to 30 seconds of group_wait. Start it again: its first poll
-# resolves it, and the resolution arrives within 7 minutes
-ssh root@192.168.0.200 'pct exec 207 -- systemctl stop smith-daemon.service'
-ssh root@192.168.0.200 'pct exec 207 -- systemctl start smith-daemon.service'
+# plus up to 30 seconds of group_wait. smith-daemon.path starts the service
+# again as soon as it stops, so stop both, and no deploy may run meanwhile:
+# the smith_daemon role starts it too. Start the path unit again: it starts
+# the daemon, whose first poll resolves the alert, within 7 minutes
+ssh root@192.168.0.200 'pct exec 207 -- systemctl stop smith-daemon.path smith-daemon.service'
+ssh root@192.168.0.200 'pct exec 207 -- systemctl start smith-daemon.path'
 ```
 
 ## Deploy alerts
