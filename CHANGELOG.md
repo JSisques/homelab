@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.0](https://github.com/JSisques/homelab/compare/v0.2.1...v0.3.0) (2026-12-03)
+
+
+### Features
+
+* **ai:** add the engram LXC with Engram Cloud, Postgres and its own TLS ([#173](https://github.com/JSisques/homelab/issues/173)) ([8fc2d72](https://github.com/JSisques/homelab/commit/8fc2d72167d39d3d7cbd6870af3486cef5bc5e23))
+* **ai:** add the smith daemon with its polling and deterministic filters ([#182](https://github.com/JSisques/homelab/issues/182)) ([3c56c00](https://github.com/JSisques/homelab/commit/3c56c008d0cafc33ddf66bb44ae5088aac052040))
+* **ai:** add the smith LXC with its Proxmox firewall ([#176](https://github.com/JSisques/homelab/issues/176)) ([0adfdb6](https://github.com/JSisques/homelab/commit/0adfdb6b3f30bfa6fe40f71164eb8e213abc9384))
+* **ai:** back up the Engram database daily, encrypted, to S3 ([#175](https://github.com/JSisques/homelab/issues/175)) ([ddc465d](https://github.com/JSisques/homelab/commit/ddc465d8b0f6dd640e1596533faec3f07248f19a))
+* **ai:** build the smith work container image and publish it to GHCR ([#180](https://github.com/JSisques/homelab/issues/180)) ([5f3f1ae](https://github.com/JSisques/homelab/commit/5f3f1ae1e5345947dbb80afbddc851c67616e6dd))
+* **ai:** declare smith's credentials and its pilot ruleset ([#178](https://github.com/JSisques/homelab/issues/178)) ([bec6978](https://github.com/JSisques/homelab/commit/bec697887cb9f269bedda708e3e9854bb66f084e))
+* **ai:** notify the owner on Telegram and log smith's actions and tokens by issue ([#186](https://github.com/JSisques/homelab/issues/186)) ([5a81a38](https://github.com/JSisques/homelab/commit/5a81a3834f3d6f7d76b0b093c3e36cdb88d54026))
+* **ai:** run gentle-ai on OpenCode 2 in the smith work container ([#184](https://github.com/JSisques/homelab/issues/184)) ([2a9efb1](https://github.com/JSisques/homelab/commit/2a9efb16a7c5765091bba584ac88951c95ac5ca3))
+* **ai:** run the smith work container and work its pull requests ([#185](https://github.com/JSisques/homelab/issues/185)) ([f4f286d](https://github.com/JSisques/homelab/commit/f4f286d6c3f8b8124619c523646ae90aa26a03ac))
+* **monitoring:** probe release 3 services and smith's heartbeat ([#187](https://github.com/JSisques/homelab/issues/187)) ([ed41608](https://github.com/JSisques/homelab/commit/ed4160809f62ed3700f2a411ebdb3ab9c083ddf5))
+* **network:** add the AdGuard Home LXCs with the homelab.jsisques.net records ([#167](https://github.com/JSisques/homelab/issues/167)) ([db32d99](https://github.com/JSisques/homelab/commit/db32d990386ab5c3ad76ccdfe5ca6eabf3743680))
+* **network:** add the approval bot for temporary egress domains ([#172](https://github.com/JSisques/homelab/issues/172)) ([9132e54](https://github.com/JSisques/homelab/commit/9132e545b075951bde609a7b460b2373056e3f1e))
+* **network:** add the egress proxy LXC with Squid and the base allowlist ([#170](https://github.com/JSisques/homelab/issues/170)) ([cf69765](https://github.com/JSisques/homelab/commit/cf69765d2c25a7b7eec069724ca395c08ae6df0d))
+* **network:** limit smith's GHCR egress to its Docker daemon ([#189](https://github.com/JSisques/homelab/issues/189)) ([312d93a](https://github.com/JSisques/homelab/commit/312d93a217e2516b0c181964f107dfd06657a3b6))
+
 ## [0.2.1](https://github.com/JSisques/homelab/compare/v0.2.0...v0.2.1) (2026-11-30)
 
 
