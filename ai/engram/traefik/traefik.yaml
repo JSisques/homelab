@@ -33,6 +33,14 @@ certificatesResolvers:
         resolvers:
           - 1.1.1.1:53
           - 9.9.9.9:53
+        # The LAN answers every outgoing DNS query on port 53 itself, even one
+        # sent to Cloudflare's authoritative servers, and never shows the TXT
+        # record: the check before validation always timed out. Let's Encrypt
+        # checks the record from outside, so wait for Cloudflare to publish it
+        # and skip the local check. See docs/domains/ai.md#traefik.
+        propagation:
+          delayBeforeChecks: 30s
+          disableChecks: true
 
 log:
   level: INFO
