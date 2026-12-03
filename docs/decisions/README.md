@@ -47,7 +47,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0041](0041-failed-versions-record.md) | The agent records failed versions in a file, and skips them without failing | Accepted |
 | [0042](0042-deploy-lock-and-apply-steps.md) | The agent applies a release behind a lock file, with fixed steps and playbooks | Accepted |
 | [0043](0043-health-check-of-changed-containers.md) | The agent finds the changed containers by comparing snapshots read through the host | Accepted |
-| [0044](0044-deploy-metrics-file.md) | The agent publishes its state in one textfile at the end of every run | Accepted |
+| [0044](0044-deploy-metrics-file.md) | The agent publishes its state in one textfile at the end of every run | Amended by ADR-0079 |
 | [0045](0045-agent-installed-by-ansible-runs-from-its-clone.md) | Ansible installs the agent, which runs from its own clone on a 5-minute timer | Accepted |
 | [0046](0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md) | The reboot window runs on the host, pauses the agent, and publishes its metric through the control LXC | Accepted (metric superseded by ADR-0048) |
 | [0047](0047-monitoring-stack.md) | The monitoring stack runs in one LXC, with Grafana Alloy as the only collector | Accepted |
@@ -60,7 +60,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0053](0053-ci-checks-the-compose-restart-policy.md) | CI also checks that every Compose service restarts unless stopped | Accepted |
 | [0054](0054-agent-publishes-the-latest-release-for-the-drift-alert.md) | The agent publishes the latest release it read, and Prometheus compares it with the deployed version | Accepted |
 | [0055](0055-agent-applies-a-release-with-its-own-code.md) | The agent applies a release with the code of that release | Accepted |
-| [0056](0056-internal-domain-and-tls.md) | Services are named under `homelab.jsisques.net`, resolved only by AdGuard, with Let's Encrypt certificates from the DNS-01 challenge | Accepted |
+| [0056](0056-internal-domain-and-tls.md) | Services are named under `homelab.jsisques.net`, resolved only by AdGuard, with Let's Encrypt certificates from the DNS-01 challenge | Amended by ADR-0075 |
 | [0057](0057-engram-cloud-lxc-tls-and-backup.md) | Engram Cloud runs alone in its LXC behind a Traefik of its own, and its database is dumped daily to S3 | Amended by ADR-0064 |
 | [0058](0058-smith-agent-daemon-and-work-container.md) | The issue-to-pull-request agent is smith, written in this repository, with a daemon and a disposable work container | Accepted |
 | [0059](0059-release-3-builds-only-the-network-pieces-ai-needs.md) | Release 3 ships `ai` with only the pieces of `network` it needs | Accepted |
@@ -71,14 +71,20 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0064](0064-engram-backup-with-age-to-its-own-bucket.md) | The Engram database is dumped daily, encrypted with age for a public recipient, to a bucket of its own made by hand | Accepted |
 | [0065](0065-smith-lxc-and-the-proxmox-firewall.md) | An LXC declares its Proxmox firewall in its inventory, and smith reaches only the egress proxy and Engram Cloud | Amended by ADR-0073 |
 | [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Amended by ADR-0069, ADR-0071 |
-| [0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md) | The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder | Amended by ADR-0069, ADR-0073 |
+| [0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md) | The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder | Amended by ADR-0069, ADR-0073, ADR-0077 |
 | [0068](0068-smith-daemon-service-and-rules.md) | smith's daemon is a systemd service with Debian's python3-cryptography, and reads who changed an issue from its timeline and its edit history | Amended by ADR-0070, ADR-0071 |
-| [0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md) | The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude | Accepted |
-| [0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md) | smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts | Amended by ADR-0074 |
+| [0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md) | The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude | Amended by ADR-0078 |
+| [0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md) | smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts | Amended by ADR-0074, ADR-0080 |
 | [0071](0071-smith-notifies-on-telegram-and-logs-json-by-issue.md) | smith notifies the owner on Telegram through Squid, and logs one JSON line per event with the issue and the tokens of each run | Accepted |
 | [0072](0072-smith-heartbeat-and-probes-of-release-3.md) | smith's heartbeat is a file its daemon beats and a root timer publishes, and the blackbox exporter resolves names with AdGuard Home | Accepted |
 | [0073](0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) | smith reaches GHCR only through a registry port of the egress proxy that only its Docker daemon uses | Accepted |
-| [0074](0074-smith-commits-as-the-owner-on-conventional-branches.md) | smith commits as the owner, on branches named after the first commit | Accepted |
+| [0074](0074-smith-commits-as-the-owner-on-conventional-branches.md) | smith commits as the owner, on branches named after the first commit | Amended by ADR-0080 |
+| [0075](0075-dns-01-without-a-local-propagation-check.md) | The DNS-01 challenge waits for Cloudflare instead of checking the TXT record from the LAN | Accepted |
+| [0076](0076-post-release-checks-archived-per-release.md) | Post-release checks are archived per release, under the release that brought each change | Accepted |
+| [0077](0077-smith-work-container-image-holds-only-what-it-runs.md) | The smith work container image holds only what it runs, below a size CI enforces | Accepted |
+| [0078](0078-tools-of-the-smith-work-container.md) | A tool joins the smith work container only if it runs inside it and sends nothing out; language servers and a local Playwright are the first | Accepted |
+| [0079](0079-deploy-progress-while-a-release-is-applied.md) | The deploy agent publishes its progress while it applies a release | Accepted |
+| [0080](0080-redo-a-smith-issue-by-closing-its-pull-request.md) | The owner asks smith to redo an issue by closing its pull request without merging it | Accepted |
 
 ## Statuses
 

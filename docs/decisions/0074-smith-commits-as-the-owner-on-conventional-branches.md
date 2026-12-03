@@ -1,6 +1,6 @@
 # ADR-0074: smith commits as the owner, on branches named after the first commit
 
-- **Status:** Accepted. Amends [ADR-0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md)
+- **Status:** Accepted. Amends [ADR-0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md). Amended by [ADR-0080](0080-redo-a-smith-issue-by-closing-its-pull-request.md): an issue whose pull request the owner closed without merging, and labelled `smith` again, is redone
 - **Date:** 2026-12-03
 
 ## Decision
