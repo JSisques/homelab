@@ -3,6 +3,7 @@ sections, later edits, and whose comments reach the work prompt. Pure
 functions, so a model never decides any of them (ADR-0058)."""
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,7 +27,11 @@ _CHANGES = {"edited": "edited", "renamed": "renamed"}
 _ATTEMPT = re.compile(
     r"^smith pushed [0-9a-f]+: CI attempt \d+ of 3\.(?: Feedback read at (\S+)\.)?$"
 )
-_SMITH_HEAD = re.compile(r"^smith/(\d+)$")
+# The head of smith's work: `<type>/<n>-<slug>` (ADR-0074), or `smith/<n>`
+# of earlier releases, whose pull requests are still worked.
+_ISSUE_HEAD = re.compile(r"^[a-z]+/(\d+)(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?$")
+_CONVENTIONAL = re.compile(r"^(?P<type>[A-Za-z]+)(?:\([^)]*\))?!?:\s*(?P<description>.+)$")
+_SLUG_LENGTH = 48
 
 
 @dataclass(frozen=True)
@@ -119,11 +124,11 @@ def judge(
     smith_pull_request: bool = False,
 ) -> Verdict:
     """Whether smith may take `issue`, from its labels, events and body. An
-    issue with a `smith/<n>` pull request (any state) is not taken again."""
+    issue with a pull request of smith (any state) is not taken again."""
     if smith_pull_request:
         return Verdict(
             False,
-            ignore_reason=f"a pull request from `smith/{issue.number}` already exists",
+            ignore_reason=f"a pull request of smith for #{issue.number} already exists",
         )
     applied = last_labelled(events, LABEL)
     if applied is None or applied.actor != owner:
@@ -180,9 +185,26 @@ def quota_exhausted(output: str) -> bool:
 
 
 def issue_number(head: str) -> int | None:
-    """The issue number in a `smith/<n>` head ref, or None for any other ref."""
-    match = _SMITH_HEAD.match(head)
+    """The issue a head ref names: `<type>/<n>`, `<type>/<n>-<slug>` or
+    `smith/<n>`. None for any other ref."""
+    match = _ISSUE_HEAD.match(head)
     return int(match.group(1)) if match else None
+
+
+def branch_name(number: int, subject: str) -> str:
+    """The branch of issue `number` (ADR-0074): `<type>/<n>-<slug>`, from the
+    subject of the run's first commit, which is also the pull request's title.
+    A subject that is not a Conventional Commit is a `chore`."""
+    match = _CONVENTIONAL.match(subject.strip())
+    kind = match.group("type").lower() if match else "chore"
+    description = match.group("description") if match else subject
+    ascii_text = unicodedata.normalize("NFKD", description).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")
+    if len(slug) > _SLUG_LENGTH:
+        cut = slug[: _SLUG_LENGTH + 1]
+        slug = cut[: cut.rfind("-")] if "-" in cut else slug[:_SLUG_LENGTH]
+        slug = slug.strip("-")
+    return f"{kind}/{number}-{slug}" if slug else f"{kind}/{number}"
 
 
 def failing_checks(checks: Iterable[CheckRun]) -> list[str]:

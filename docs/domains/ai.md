@@ -470,14 +470,14 @@ The `smith work container` CI check builds the image and fails if a version is n
 | Sections | `Goal`, `Acceptance criteria` and `Out of scope`, as headings of any level outside code blocks. A missing or empty one blocks the issue and the comment names it |
 | Later edits | An edit or a title change by anyone but the owner after the label blocks the issue, even while smith works on it |
 | Comments | Only the owner's reach a prompt, and only while nobody else has edited them since |
-| Work order | The `smith:working` issue, then the review queue, then the oldest labelled issue across the repositories. A `smith:working` issue without the owner's `smith` loses `smith:working` and is not worked on. An issue with a `smith/<n>` pull request, in any state, is not taken again |
-| A run | Clones the repository twice in `/var/lib/smith-daemon/runs/`: `work/`, mounted at `/workspace` on branch `smith/<n>`, and a bare clone the container never sees. Runs the work container with `--cpus 2 --memory 3g` for at most 2 hours, with `CLAUDE_CODE_OAUTH_TOKEN`, `ENGRAM_CLOUD_TOKEN` and `ENGRAM_PROJECT`, and removes it and both clones after. The GitHub token reaches git only through its environment |
-| The pull request | Fetches the new commits from `work/` into the bare clone, pushes them to `smith/<n>` without `--force`, opens the pull request titled with the first commit and with `Closes #<n>`, asks `JSisques` to review it, comments `smith pushed <sha>: CI attempt 1 of 3. Feedback read at <time>.`, and removes `smith:working` from the issue |
+| Work order | The `smith:working` issue, then the review queue, then the oldest labelled issue across the repositories. A `smith:working` issue without the owner's `smith` loses `smith:working` and is not worked on. An issue with a pull request of smith, in any state, is not taken again: one authored by `jsisques-smith[bot]` whose head names the issue ([ADR-0074](../decisions/0074-smith-commits-as-the-owner-on-conventional-branches.md)) |
+| A run | Clones the repository twice in `/var/lib/smith-daemon/runs/`: `work/`, mounted at `/workspace` on a local branch, or on the pull request's branch for review work, and a bare clone the container never sees. Runs the work container with `--cpus 2 --memory 3g` for at most 2 hours, with `CLAUDE_CODE_OAUTH_TOKEN`, `ENGRAM_CLOUD_TOKEN` and `ENGRAM_PROJECT`, and removes it and both clones after. The GitHub token reaches git only through its environment. The commits carry the owner's name and noreply email, from `GET /users/JSisques`, as author and committer |
+| The pull request | Fetches the new commits from `work/` into the bare clone, pushes them without `--force` to `<type>/<n>-<slug>`, named after the first commit, such as `feat/34-add-post-release-checks-skill`, opens the pull request titled with that commit and with `Closes #<n>`, asks `JSisques` to review it, comments `smith pushed <sha>: CI attempt 1 of 3. Feedback read at <time>.`, and removes `smith:working` from the issue |
 | A run with nothing to push | A timeout, a failure, no new commit, or a push GitHub refuses (a change to `.github/workflows/`, for one) blocks the issue, or the pull request for review work, naming which. The run's output goes to the journal, never to GitHub |
 | The review queue | The open smith pull requests with a conflict, red CI on the head, or the owner's feedback newer than smith's last push, oldest first. One run handles all of a pull request's work, and its prompt names the conflict, the failing checks (never their output) and the feedback |
-| CI attempts | Every push to `smith/<n>` is an attempt, counted from smith's attempt comments. Red CI or a conflict after the third: smith says which in a comment, applies `smith:blocked` to the pull request and leaves it open. The owner's next comment there resets the count |
+| CI attempts | Every push to a pull request of smith is an attempt, counted from smith's attempt comments. Red CI or a conflict after the third: smith says which in a comment, applies `smith:blocked` to the pull request and leaves it open. The owner's next comment there resets the count |
 | Review work and the issue | An edit to the issue by anyone but the owner since the label blocks its pull request too: apply `smith` to the issue again, then comment on the pull request |
-| A branch without a pull request | When a write to GitHub failed after the push, the next poll blocks the issue instead of running again: open the pull request from `smith/<n>` by hand, or delete the branch and apply `smith` again |
+| A branch without a pull request | When a write to GitHub failed after the push, or someone started the issue on a branch named after it, the next poll blocks the issue instead of running, and the comment names the branch: open the pull request from it by hand, or delete it and apply `smith` again |
 | Quota | A run that fails and reports Claude Code's usage limit in its last lines pauses all work for 1 hour, kept in `/var/lib/smith-daemon/quota-paused-until`, and notifies once. Then the same work is tried again, on the same models |
 
 A blocked issue gets `smith:blocked` and the comment `smith is blocked: <reason>`. To take it again, fix the issue if needed, then **remove `smith` and apply it again**: the daemon removes `smith:blocked` and judges it again. A blocked pull request moves again when the owner comments on it.
@@ -497,7 +497,7 @@ Each message gets one attempt. A send that fails is a `notify_failed` line in th
 
 #### Logs
 
-The daemon logs one JSON object per line to the journal, and Grafana Alloy ships it to Loki as `unit="smith-daemon.service"`. Every line has `level` and `msg`; while it handles an issue, or the pull request of its `smith/<n>` branch, every line also has `issue`, and `pull_request` for review work. Every GitHub request is logged before it is sent and with its result, and every run with the tokens it used:
+The daemon logs one JSON object per line to the journal, and Grafana Alloy ships it to Loki as `unit="smith-daemon.service"`. Every line has `level` and `msg`; while it handles an issue, or the pull request of the branch that names it, every line also has `issue`, and `pull_request` for review work. Every GitHub request is logged before it is sent and with its result, and every run with the tokens it used:
 
 ```text
 {"event": "github_attempt", "method": "POST", "path": "/repos/JSisques/skills/issues/7/labels", "level": "INFO", "msg": "github attempt POST /repos/JSisques/skills/issues/7/labels", "issue": "JSisques/skills#7"}
@@ -561,7 +561,9 @@ ssh root@192.168.0.200 'pct exec 207 -- journalctl _SYSTEMD_UNIT=smith-daemon.se
 # opened JSisques/skills#<pr> for JSisques/skills#<number>
 # notify JSisques/skills#<number>: pull request #<pr> is ready for review: https://github.com/JSisques/skills/pull/<pr>
 gh pr view -R JSisques/skills <pr> --json headRefName,body,reviewRequests --jq '.headRefName, (.body | split("\n")[0]), [.reviewRequests[].login]'
-# smith/<number>, Closes #<number>, ["JSisques"]
+# <type>/<number>-<slug>, Closes #<number>, ["JSisques"]
+gh api repos/JSisques/skills/pulls/<pr>/commits --jq '.[] | "\(.author.login) \(.committer.login)"'
+# JSisques JSisques, for every commit
 ssh root@192.168.0.200 'pct exec 207 -- docker ps -a --filter label=smith.run=1 --format "{{.Names}}"'
 # nothing: no run container is left
 ssh root@192.168.0.200 'pct exec 207 -- ls /var/lib/smith-daemon/runs/JSisques__skills'

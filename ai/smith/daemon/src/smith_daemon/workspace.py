@@ -3,9 +3,10 @@
 
 The installation token reaches git only through the environment of each
 command (GIT_CONFIG_*), never argv, a URL or a file, so nothing in `work/`
-holds it. After the run, `smith/<n>` is fetched from `work/` into `push.git`
-over file://, which runs only git's upload-pack in `work/`, and pushed from
-`push.git`: no hook or configuration the container wrote runs in the daemon.
+holds it. After the run, the work branch is fetched from `work/` into
+`push.git` over file://, which runs only git's upload-pack in `work/`, and
+pushed from `push.git` to the head the worker names (ADR-0074): no hook or
+configuration the container wrote runs in the daemon.
 """
 
 import base64
@@ -51,8 +52,12 @@ class Run:
     root: Path
     base: str
     # The commit the new work starts from: the default branch for an issue,
-    # the head of `smith/<n>` for review work.
+    # the head of its pull request for review work.
     start: str
+    # The branch the run commits on in `work/`: a local one for an issue,
+    # whose name on GitHub is decided after the run, or the pull request's
+    # head for review work.
+    local: str
 
     @property
     def work(self) -> Path:
@@ -62,9 +67,9 @@ class Run:
     def push(self) -> Path:
         return self.root / "push.git"
 
-    @property
-    def branch(self) -> str:
-        return f"smith/{self.number}"
+
+# The branch an issue's run commits on, never pushed under this name.
+LOCAL_BRANCH = "smith-work"
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -94,10 +99,12 @@ class Workspace:
         token: str,
         base: str,
         identity: tuple[str, str],
-        existing: bool,
+        head: str | None,
     ) -> Run:
-        """Clones `repo` twice and checks out `smith/<number>` in `work/`: new
-        from `base`, or the branch already on GitHub for review work."""
+        """Clones `repo` twice and checks out the work branch in `work/`: a
+        local one from `base` for an issue (`head` None), or `head`, the
+        branch already on GitHub, for review work. The commits of the run
+        carry `identity`, the owner's name and email (ADR-0074)."""
         root = self._runs / repo.replace("/", "__") / str(number)
         self.remove_path(root)
         root.mkdir(parents=True)
@@ -111,20 +118,21 @@ class Workspace:
             None,
         )
         work = root / "work"
-        branch = f"smith/{number}"
-        if existing:
-            git(["git", "checkout", "--quiet", "-B", branch, f"origin/{branch}"], {}, work)
+        if head is not None:
+            local = head
+            git(["git", "checkout", "--quiet", "-B", head, f"origin/{head}"], {}, work)
         else:
-            git(["git", "checkout", "--quiet", "-b", branch, f"origin/{base}"], {}, work)
+            local = LOCAL_BRANCH
+            git(["git", "checkout", "--quiet", "-b", local, f"origin/{base}"], {}, work)
         git(["git", "config", "user.name", identity[0]], {}, work)
         git(["git", "config", "user.email", identity[1]], {}, work)
         start = git(["git", "rev-parse", "HEAD"], {}, work).strip()
-        return Run(repo=repo, number=number, root=root, base=base, start=start)
+        return Run(repo=repo, number=number, root=root, base=base, start=start, local=local)
 
     def collect(self, run: Run) -> list[str]:
-        """Fetches `smith/<n>` from `work/` into `push.git` and returns the
-        subjects of its new commits, oldest first. None when the branch does
-        not descend from where the run started, as a rewrite would not."""
+        """Fetches the work branch from `work/` into `push.git` and returns
+        the subjects of its new commits, oldest first. None when the branch
+        does not descend from where the run started, as a rewrite would not."""
         git = self._git
         # A `.git` file in work/ would send the fetch to any repository it
         # names: only the directory the clone made is read.
@@ -141,7 +149,7 @@ class Workspace:
                 "--quiet",
                 "--no-tags",
                 source,
-                f"+refs/heads/{run.branch}:refs/smith/candidate",
+                f"+refs/heads/{run.local}:refs/smith/candidate",
             ],
             {},
             run.push,
@@ -161,17 +169,17 @@ class Workspace:
         )
         return [line for line in subjects.splitlines() if line.strip()]
 
-    def push(self, run: Run, token: str) -> str:
-        """Pushes the fetched commits to `smith/<n>`, fast-forward only, and
-        returns the new head."""
+    def push(self, run: Run, token: str, head: str) -> str:
+        """Pushes the fetched commits to the branch `head` on GitHub,
+        fast-forward only, and returns the new commit."""
         git = self._git
-        head = git(["git", "rev-parse", "refs/smith/candidate"], {}, run.push).strip()
+        sha = git(["git", "rev-parse", "refs/smith/candidate"], {}, run.push).strip()
         git(
-            ["git", "push", "--quiet", "origin", f"refs/smith/candidate:refs/heads/{run.branch}"],
+            ["git", "push", "--quiet", "origin", f"refs/smith/candidate:refs/heads/{head}"],
             _auth(token),
             run.push,
         )
-        return head
+        return sha
 
     def remove(self, run: Run) -> None:
         self.remove_path(run.root)

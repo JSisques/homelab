@@ -16,6 +16,7 @@ from smith_daemon.daemon import Daemon, QuotaPause
 from smith_daemon.github import GitHubError
 from smith_daemon.logs import JsonFormatter
 from smith_daemon.model import CheckRun, Comment, Event, PullRequest
+from smith_daemon.rules import issue_number
 from smith_daemon.runner import Outcome
 from smith_daemon.worker import Smith, attempt_comment
 from smith_daemon.workspace import GitError, Run
@@ -29,15 +30,18 @@ class SmithFake(FakeGitHub):
     opened: list[tuple] = field(default_factory=list)
     reviewers: list[tuple] = field(default_factory=list)
     branches: set[tuple[str, str]] = field(default_factory=set)
+    identities: list[tuple[str, str]] = field(default_factory=list)
 
-    def has_branch(self, repo: str, branch: str) -> bool:
-        return (repo, branch) in self.branches
+    def issue_branch(self, repo: str, number: int) -> str | None:
+        named = sorted(b for r, b in self.branches if r == repo and issue_number(b) == number)
+        return named[0] if named else None
 
     def bot_login(self) -> str:
         return BOT
 
-    def bot_identity(self, repo: str) -> tuple[str, str]:
-        return BOT, f"1+{BOT}@users.noreply.github.com"
+    def identity(self, repo: str, login: str) -> tuple[str, str]:
+        self.identities.append((repo, login))
+        return "The Owner", f"2+{login}@users.noreply.github.com"
 
     def git_token(self, repo: str) -> str:
         return "ghs_secret"
@@ -53,7 +57,7 @@ class SmithFake(FakeGitHub):
 
     def create_pull_request(self, repo, head, base, title, body) -> int:
         self.opened.append((repo, head, base, title, body))
-        self.smith_pull_requests_of.add((repo, int(head.split("/")[1])))
+        self.smith_pull_requests_of.add((repo, issue_number(head)))
         return 50 + len(self.opened)
 
     def request_review(self, repo, number, login) -> None:
@@ -83,19 +87,19 @@ class Clones:
     pushed: list[str] = field(default_factory=list)
     removed: int = 0
 
-    def prepare(self, repo, number, token, base, identity, existing) -> Run:
-        self.prepared.append((repo, number, base, existing))
-        return Run(repo, number, Path("/state/runs/x"), base, "start")
+    def prepare(self, repo, number, token, base, identity, head) -> Run:
+        self.prepared.append((repo, number, base, head, identity))
+        return Run(repo, number, Path("/state/runs/x"), base, "start", head or "smith-work")
 
     def collect(self, run: Run) -> list[str]:
         return list(self.commits)
 
-    def push(self, run: Run, token: str) -> str:
-        self.pushed.append(run.branch)
-        self.on_push(run)
+    def push(self, run: Run, token: str, head: str) -> str:
+        self.pushed.append(head)
+        self.on_push(run, head)
         return "abc123"
 
-    def on_push(self, run: Run) -> None:
+    def on_push(self, run: Run, head: str) -> None:
         pass
 
     def remove(self, run: Run) -> None:
@@ -133,7 +137,7 @@ def world(tmp_path):
     github = SmithFake()
     clones, container, notes, clock = Clones(), Container(), Notes(), Clock()
     # A push leaves the branch on GitHub, as a real one does.
-    clones.on_push = lambda run: github.branches.add((run.repo, run.branch))
+    clones.on_push = lambda run, head: github.branches.add((run.repo, head))
     pause = QuotaPause(tmp_path / "quota-paused-until", notes)
     smith = Smith(github, OWNER, clones, container, notes, pause, clock)
     daemon = Daemon(github, OWNER, smith, smith, notes, pause=pause, clock=clock)
@@ -153,15 +157,39 @@ def test_a_finished_run_opens_a_pull_request_that_closes_the_issue(world):
     github.add_issue(7)
     assert daemon.run_once()
     assert github.opened == [
-        (REPO, "smith/7", "main", "feat: add a greeting", "Closes #7\n\n- feat: add a greeting")
+        (
+            REPO,
+            "feat/7-add-a-greeting",
+            "main",
+            "feat: add a greeting",
+            "Closes #7\n\n- feat: add a greeting",
+        )
     ]
     assert github.reviewers == [(REPO, 51, OWNER)]
     assert ("comment", REPO, 51, attempt_comment("abc123", 1, at(100))) in github.writes
     assert ("comment", REPO, 7, "smith opened #51 for this issue.") in github.writes
     assert ("remove_label", REPO, 7, "smith:working") in github.writes
-    assert clones.pushed == ["smith/7"]
+    assert clones.pushed == ["feat/7-add-a-greeting"]
     assert clones.removed == 1
     assert "Do\nnot push" in container.prompts[0]
+
+
+def test_the_branch_follows_the_type_of_the_first_commit(world):
+    github, clones, *_, daemon = world
+    github.add_issue(7)
+    clones.commits = ["fix(greeting): say it twice", "docs: explain it"]
+    daemon.run_once()
+    assert clones.pushed == ["fix/7-say-it-twice"]
+    assert github.opened[0][1:4] == ("fix/7-say-it-twice", "main", "fix(greeting): say it twice")
+
+
+def test_the_commits_of_an_issue_carry_the_owners_identity(world):
+    github, clones, *_, daemon = world
+    github.add_issue(7)
+    daemon.run_once()
+    assert github.identities == [(REPO, OWNER)]
+    identity = ("The Owner", f"2+{OWNER}@users.noreply.github.com")
+    assert clones.prepared == [(REPO, 7, "main", None, identity)]
 
 
 @pytest.mark.parametrize(
@@ -251,9 +279,22 @@ def test_the_review_queue_works_the_oldest_smith_pull_request_first(world):
     github.prs[9] = smith_pr(number=9, issue=7, created=1, checks=failing)
     github.prs[13] = smith_pr(number=13, issue=8, created=0, author=STRANGER, checks=failing)
     assert daemon.run_once()
-    assert clones.prepared == [(REPO, 7, "main", True)]
+    identity = ("The Owner", f"2+{OWNER}@users.noreply.github.com")
+    assert clones.prepared == [(REPO, 7, "main", "smith/7", identity)]
+    assert clones.pushed == ["smith/7"], "a pull request of earlier releases keeps its branch"
     assert "CI is failing: python." in container.prompts[0]
     assert ("comment", REPO, 9, attempt_comment("abc123", 1, at(100))) in github.writes
+
+
+def test_review_work_pushes_to_the_conventional_head_of_its_pull_request(world):
+    github, clones, container, *_, daemon = world
+    github.add_issue(7)
+    github.issues[(REPO, 7)] = replace(github.issues[(REPO, 7)], labels=frozenset())
+    failing = (CheckRun("python", "failure"),)
+    github.prs[9] = smith_pr(head="fix/7-say-it-twice", checks=failing)
+    assert daemon.run_once()
+    assert [p[3] for p in clones.prepared] == ["fix/7-say-it-twice"]
+    assert clones.pushed == ["fix/7-say-it-twice"]
 
 
 def test_owner_feedback_reaches_the_review_prompt_but_an_edited_one_does_not(world):
@@ -358,8 +399,18 @@ def test_a_failure_after_the_push_does_not_rerun_the_issue(world):  # S2, item 4
     daemon.serve(interval=0, sleep=lambda _: None, cycles=4)
     assert len(container.prompts) == 1
     blocked = [w for w in github.writes if w[:3] == ("comment", REPO, 7)]
-    assert "`smith/7` already exists without a pull request" in blocked[0][3]
+    assert "`feat/7-add-a-greeting` already exists without a pull request" in blocked[0][3]
     assert ("add_label", REPO, 7, "smith:blocked") in github.writes
+
+
+def test_a_branch_of_earlier_releases_without_a_pull_request_blocks_the_issue(world):
+    github, clones, container, *_, daemon = world
+    github.add_issue(7)
+    github.branches.add((REPO, "smith/7"))
+    daemon.run_once()
+    assert container.prompts == []
+    blocked = [w for w in github.writes if w[:3] == ("comment", REPO, 7)]
+    assert "`smith/7` already exists without a pull request" in blocked[0][3]
 
 
 def test_an_issue_in_progress_with_its_pull_request_is_not_run_again(world):  # S2
@@ -413,7 +464,7 @@ def test_a_stranger_comment_does_not_reset_the_attempts(world):  # S3, S7
     assert clones.prepared == []
 
 
-def refuse(run, token):
+def refuse(run, token, head):
     raise GitError(
         "push exited 1: refusing to allow a GitHub App to update workflow without `workflows`"
     )

@@ -1600,20 +1600,22 @@ jobs:
                       return self.reply([{"id": 1}])
                   if url.path == "/app":
                       return self.reply({"slug": "jsisques-smith"})
-                  if unquote(url.path) == "/users/jsisques-smith[bot]":
-                      return self.reply({"id": 42})
+                  if url.path == "/users/JSisques":
+                      # The owner, whose identity smith's commits carry (ADR-0074).
+                      return self.reply({"login": "JSisques", "id": 44, "name": "The Owner"})
                   if url.path == "/installation/repositories":
                       return self.reply({"repositories": [{"full_name": "JSisques/skills"}]})
                   if url.path == "/repos/JSisques/skills":
                       return self.reply({"default_branch": "main"})
-                  if url.path.startswith("/repos/JSisques/skills/git/matching-refs/heads/smith/"):
-                      # Asked before a run: no smith branch yet.
+                  if url.path == "/repos/JSisques/skills/git/matching-refs/heads/":
+                      # Asked before a run: no branch names an issue yet.
                       return self.reply([])
                   if url.path == "/repos/JSisques/skills/pulls":
-                      query = parse_qs(url.query)
-                      if "head" in query:
-                          head = query["head"][0].split(":", 1)[1]
-                          return self.reply([{"number": pulls[head]}] if head in pulls else [])
+                      if parse_qs(url.query).get("state") == ["all"]:
+                          return self.reply([
+                              {"number": n, "head": {"ref": head}, "user": {"login": "jsisques-smith[bot]"}}
+                              for head, n in pulls.items()
+                          ])
                       # The review queue is checked by the daemon's tests.
                       return self.reply([])
                   if url.path == "/repos/JSisques/skills/issues":
@@ -1805,18 +1807,19 @@ jobs:
             status=1
           fi
           # The run (#153, ADR-0070): the work container gets the clone and
-          # only its two credentials, never in argv; the commit it made is
-          # pushed to smith/1 and becomes a pull request that closes the
-          # issue, with the owner asked to review it; the container and the
-          # clones are removed.
+          # only its two credentials, never in argv; the commit it made, as
+          # the owner, is pushed to feat/1-say-hello, named after it
+          # (ADR-0074), and becomes a pull request that closes the issue,
+          # with the owner asked to review it; the container and the clones
+          # are removed.
           worker=ai/smith/daemon/src/smith_daemon/worker.py
           runner=ai/smith/daemon/src/smith_daemon/runner.py
           fake() { docker exec smith cat "/var/lib/smith-daemon/fake-docker.$1"; }
           if ! jq -e 'select(.method == "POST" and .path == "/repos/JSisques/skills/pulls"
-                and .body.head == "smith/1" and .body.base == "main" and .body.title == "feat: say hello"
+                and .body.head == "feat/1-say-hello" and .body.base == "main" and .body.title == "feat: say hello"
                 and (.body.body | startswith("Closes #1")))' "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
             journal | tail -n 30
-            echo "::error file=$worker::the run did not open a pull request from smith/1 that closes the issue"
+            echo "::error file=$worker::the run did not open a pull request from feat/1-say-hello that closes the issue"
             status=1
           fi
           if ! jq -e 'select(.method == "POST" and .path == "/repos/JSisques/skills/pulls/51/requested_reviewers"
@@ -1824,9 +1827,11 @@ jobs:
             echo "::error file=$worker::the owner was not asked to review the pull request"
             status=1
           fi
-          pushed=$(docker exec -u smith-daemon smith git --git-dir=/var/lib/smith-daemon/remote/JSisques/skills.git log -1 --format=%s smith/1 2>&1)
-          if [ "$pushed" != "feat: say hello" ]; then
-            echo "::error file=ai/smith/daemon/src/smith_daemon/workspace.py::the commit of the run is not on smith/1"
+          pushed=$(docker exec -u smith-daemon smith git --git-dir=/var/lib/smith-daemon/remote/JSisques/skills.git \
+            log -1 --format='%s|%an <%ae>|%cn <%ce>' feat/1-say-hello 2>&1)
+          owner='The Owner <44+JSisques@users.noreply.github.com>'
+          if [ "$pushed" != "feat: say hello|$owner|$owner" ]; then
+            echo "::error file=ai/smith/daemon/src/smith_daemon/workspace.py::the commit of the run is not on feat/1-say-hello as the owner: $pushed"
             status=1
           fi
           run=$(fake argv | grep '^run ' || true)

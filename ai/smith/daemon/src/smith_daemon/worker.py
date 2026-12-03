@@ -26,6 +26,7 @@ from smith_daemon.model import Issue, PullRequest
 from smith_daemon.rules import (
     ReviewJob,
     attempt_number,
+    branch_name,
     change_reason,
     issue_number,
     pending,
@@ -49,10 +50,10 @@ finish.
 
 class SmithGitHub(GitHubPort, Protocol):
     def bot_login(self) -> str: ...
-    def bot_identity(self, repo: str) -> tuple[str, str]: ...
+    def identity(self, repo: str, login: str) -> tuple[str, str]: ...
     def git_token(self, repo: str) -> str: ...
     def default_branch(self, repo: str) -> str: ...
-    def has_branch(self, repo: str, branch: str) -> bool: ...
+    def issue_branch(self, repo: str, number: int) -> str | None: ...
     def issue_events(self, repo: str, number: int) -> list: ...
     def issue(self, repo: str, number: int) -> Issue: ...
     def smith_pull_requests(self, repo: str) -> list[PullRequest]: ...
@@ -70,10 +71,10 @@ class Clones(Protocol):
         token: str,
         base: str,
         identity: tuple[str, str],
-        existing: bool,
+        head: str | None,
     ) -> Run: ...
     def collect(self, run: Run) -> list[str]: ...
-    def push(self, run: Run, token: str) -> str: ...
+    def push(self, run: Run, token: str, head: str) -> str: ...
     def remove(self, run: Run) -> None: ...
 
 
@@ -117,19 +118,20 @@ class Smith:
         repo, number = issue.repo, issue.number
         ref = f"{repo}#{number}"
         # A branch without a pull request: an earlier run pushed, then a
-        # write to GitHub failed. A new run could not push over it, so the
+        # write to GitHub failed, or someone started the issue by hand. The
         # owner decides, instead of a run every poll.
-        if self.github.has_branch(repo, f"smith/{number}"):
+        existing = self.github.issue_branch(repo, number)
+        if existing is not None:
             block(
                 self.github,
                 self.notifier,
                 issue,
-                f"`smith/{number}` already exists without a pull request. Open one from it, "
+                f"`{existing}` already exists without a pull request. Open one from it, "
                 f"or delete the branch and apply `smith` again.",
             )
             return True
         base = self.github.default_branch(repo)
-        outcome, commits, run = self._run(repo, number, base, prompt + DELIVERY, existing=False)
+        outcome, commits, run = self._run(repo, number, base, prompt + DELIVERY, head=None)
         try:
             if outcome.quota:
                 self.pause.start(self.clock(), ref)
@@ -139,16 +141,18 @@ class Smith:
                 block(self.github, self.notifier, issue, reason)
                 return True
             token = self.github.git_token(repo)
+            # Named after the first commit, which is also the title (ADR-0074).
+            head = branch_name(number, commits[0])
             try:
-                sha = self.clones.push(run, token)
+                sha = self.clones.push(run, token, head)
             except GitError as error:
                 log.warning("push refused %s: %s", ref, error)
-                block(self.github, self.notifier, issue, _refused(number))
+                block(self.github, self.notifier, issue, _refused(head))
                 return True
             body = f"Closes #{number}\n\n" + "\n".join(f"- {subject}" for subject in commits)
             # No feedback can be older than the pull request itself.
             opened_at = self.clock()
-            pr = self.github.create_pull_request(repo, run.branch, base, commits[0], body)
+            pr = self.github.create_pull_request(repo, head, base, commits[0], body)
             self.github.request_review(repo, pr, self.owner)
             self.github.comment(repo, pr, attempt_comment(sha, 1, opened_at))
             self.github.comment(repo, number, f"smith opened #{pr} for this issue.")
@@ -225,7 +229,7 @@ class Smith:
             + review_section(review)
             + DELIVERY
         )
-        outcome, commits, run = self._run(pr.repo, number, pr.base, prompt, existing=True)
+        outcome, commits, run = self._run(pr.repo, number, pr.base, prompt, head=pr.head)
         try:
             if outcome.quota:
                 self.pause.start(self.clock(), ref)
@@ -235,10 +239,10 @@ class Smith:
                 self._block_pull_request(pr, reason)
                 return True
             try:
-                sha = self.clones.push(run, self.github.git_token(pr.repo))
+                sha = self.clones.push(run, self.github.git_token(pr.repo), pr.head)
             except GitError as error:
                 log.warning("push refused %s: %s", ref, error)
-                self._block_pull_request(pr, _refused(number))
+                self._block_pull_request(pr, _refused(pr.head))
                 return True
             self.github.comment(pr.repo, pr.number, attempt_comment(sha, made + 1, self._read_at))
             self.notifier.notify(
@@ -251,11 +255,13 @@ class Smith:
     # Shared
 
     def _run(
-        self, repo: str, number: int, base: str, prompt: str, existing: bool
+        self, repo: str, number: int, base: str, prompt: str, head: str | None
     ) -> tuple[Outcome, list[str], Run]:
         token = self.github.git_token(repo)
-        identity = self.github.bot_identity(repo)
-        run = self.clones.prepare(repo, number, token, base, identity, existing)
+        # The commits carry the owner as author and committer; the app still
+        # pushes and opens the pull request (ADR-0074).
+        identity = self.github.identity(repo, self.owner)
+        run = self.clones.prepare(repo, number, token, base, identity, head)
         name = f"smith-run-{repo.split('/', 1)[1]}-{number}"
         try:
             outcome = self.container.run(name, run.work, repo.split("/", 1)[1], prompt)
@@ -292,12 +298,12 @@ def _log_usage(name: str, outcome: Outcome) -> None:
     )
 
 
-def _refused(number: int) -> str:
+def _refused(head: str) -> str:
     """Why a push GitHub refused stops the work: the same run would be refused
     again. Git's own message stays in the journal."""
     return (
-        f"GitHub refused the push to `smith/{number}`. The work app cannot change "
-        f"`.github/workflows/`, and `smith/{number}` only moves forward."
+        f"GitHub refused the push to `{head}`. The work app cannot change "
+        f"`.github/workflows/`, and `{head}` only moves forward."
     )
 
 
