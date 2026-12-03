@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/JSisques/homelab/compare/v0.3.1...v0.3.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **platform:** skip an LXC folder without a Compose project ([#192](https://github.com/JSisques/homelab/issues/192)) ([57ffe7a](https://github.com/JSisques/homelab/commit/57ffe7a46e9c8add33ac32033ce01e637a9bb852))
+
 ## [0.3.1](https://github.com/JSisques/homelab/compare/v0.3.0...v0.3.1) (2026-12-03)
 
 
