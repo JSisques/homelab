@@ -1,6 +1,6 @@
 # ADR-0065: An LXC declares its Proxmox firewall in its inventory, and smith reaches only the egress proxy and Engram Cloud
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0073](0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md): smith also reaches the egress proxy's registry port, `3129`, for its Docker daemon only
 - **Date:** 2026-12-01
 - **Builds:** [ADR-0032](0032-hermes-network-egress.md), the firewall of the `smith` LXC, and the `443` limit of the `engram` LXC that [ADR-0063](0063-engram-lxc-compose-and-managed-users.md) deferred
 

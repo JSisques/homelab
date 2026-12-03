@@ -1,6 +1,6 @@
 # ADR-0061: The egress proxy is Squid installed with apt in its own LXC, by a role the inventory lists, and only smith may use it
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0073](0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md): a second port, `3129`, for the registry only
 - **Date:** 2026-11-30
 
 ## Decision

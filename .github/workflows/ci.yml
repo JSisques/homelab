@@ -466,7 +466,10 @@ jobs:
             exit 1
           fi
           # The client used by the next steps: it sends CONNECT <host>:443, or
-          # to the port given as <host>:<port>, and prints Squid's status line. With "tunnel", it then opens TLS
+          # to the port given as <host>:<port>, to the proxy at <address>, or
+          # <address>:<port> for a port other than 3128, and prints Squid's
+          # status line, or "no connection" and the error when the proxy
+          # cannot be reached. With "tunnel", it then opens TLS
           # through the tunnel and sends a HEAD request through it every
           # second, so the server never closes it as idle, until /signal/go
           # exists. It prints "open" after the first answer, and "kept"
@@ -485,8 +488,13 @@ jobs:
               return data.split(b"\r\n", 1)[0].decode()
 
           proxy, host = sys.argv[1], sys.argv[2]
+          address, _, port = proxy.partition(":")
           target = host if ":" in host else f"{host}:443"
-          s = socket.create_connection((proxy, 3128), timeout=30)
+          try:
+              s = socket.create_connection((address, int(port or 3128)), timeout=30)
+          except OSError as error:
+              print(f"no connection: {error}", flush=True)
+              sys.exit()
           s.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode())
           print(head(s), flush=True)
           if len(sys.argv) > 3:
@@ -508,16 +516,17 @@ jobs:
       - name: Check who may connect where
         run: |
           status=0
+          # expect <client> <host> <status> [<proxy>:<port>]
           connect() {
             docker run --rm --network lan --ip "$1" -v "$RUNNER_TEMP/signal:/signal:ro" "$CLIENT_IMAGE" \
-              python /signal/connect.py "$PROXY_IP" "$2"
+              python /signal/connect.py "${3:-$PROXY_IP}" "$2"
           }
           expect() {
-            answer=$(connect "$1" "$2")
+            answer=$(connect "$1" "$2" "${4:-}")
             case "$answer" in
               *" $3 "*) ;;
               *)
-                echo "::error file=network/lxc.yaml::CONNECT $2 from $1 answered '$answer', not $3"
+                echo "::error file=network/lxc.yaml::CONNECT $2 from $1 to ${4:-$PROXY_IP} answered '$answer', not $3"
                 status=1
                 ;;
             esac
@@ -533,6 +542,17 @@ jobs:
           expect "$SMITH_IP" api.github.com:80 403
           expect "$SMITH_IP" 140.82.121.6 403
           expect "$OTHER_IP" api.github.com 403
+          # GHCR only on the registry port, which tunnels nothing else, and
+          # only for smith (ADR-0073).
+          registry="$PROXY_IP:3129"
+          expect "$SMITH_IP" ghcr.io 403
+          expect "$SMITH_IP" pkg-containers.githubusercontent.com 403
+          expect "$SMITH_IP" ghcr.io 200 "$registry"
+          expect "$SMITH_IP" pkg-containers.githubusercontent.com 200 "$registry"
+          expect "$SMITH_IP" api.github.com 403 "$registry"
+          expect "$SMITH_IP" sub.ghcr.io 403 "$registry"
+          expect "$SMITH_IP" ghcr.io:80 403 "$registry"
+          expect "$OTHER_IP" ghcr.io 403 "$registry"
           if ! docker exec egress-proxy journalctl -u squid.service --no-pager | grep -q "TCP_DENIED/403 .* CONNECT example.com:443"; then
             docker exec egress-proxy journalctl -u squid.service --no-pager | tail -n 20
             echo "::error file=platform/roles/squid/templates/squid.conf.j2::the denied CONNECT to example.com is not in the journal of squid.service"
@@ -544,18 +564,35 @@ jobs:
       # Debian 13 container at smith's address gets the base role's egress
       # tasks from ai/lxc.yaml, then loses its DNS: apt must still fetch the
       # packages the base role installs, from the repositories it adds, and
-      # only through the proxy. The firewall itself is Proxmox's, checked
-      # after deploy (docs/post-release-checks.md).
-      - name: Check smith installs its packages through the proxy
+      # only through the proxy. Then Docker, installed in it, must pull from
+      # GHCR, which only its daemon reaches, and a container it runs must be
+      # refused GHCR on both ports of the proxy (ADR-0073). It runs systemd,
+      # as the LXC does, so Docker starts with the egress drop-in. The
+      # firewall itself is Proxmox's, checked after deploy
+      # (docs/post-release-checks.md).
+      - name: Check smith installs its packages and pulls from GHCR through the proxy
         run: |
           status=0
           egress=platform/roles/base/tasks/egress.yaml
           # Removed at the end, however the step ends: the next steps start
           # their clients at smith's address.
-          trap 'docker rm -f smith >/dev/null' EXIT
-          docker run -d --name smith --hostname smith --network lan --ip "$SMITH_IP" --privileged \
-            -v "$PWD:/repo:ro" debian:trixie sleep infinity
-          docker exec smith sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ansible-core >/dev/null'
+          trap 'docker rm -f -v smith >/dev/null' EXIT
+          # Docker's and containerd's storage on volumes: overlay storage
+          # cannot sit on the overlay of the container itself.
+          docker run -d --name smith --hostname smith --network lan --ip "$SMITH_IP" \
+            --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
+            -v /var/lib/docker -v /var/lib/containerd -v "$RUNNER_TEMP/signal:/signal:ro" -v "$PWD:/repo:ro" debian:trixie bash -c \
+            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd systemd-sysv ansible-core >/dev/null && exec /sbin/init'
+          state=
+          for _ in $(seq 120); do
+            state=$(docker exec smith systemctl is-system-running 2>/dev/null || true)
+            case "$state" in running|degraded) break ;; esac
+            sleep 2
+          done
+          case "$state" in
+            running|degraded) ;;
+            *) echo "::error::systemd did not finish starting in the smith container: '$state'"; exit 1 ;;
+          esac
           # Docker bind-mounts /etc/hosts, which the role must replace, and
           # /etc/resolv.conf, emptied so no name resolves. The package lists
           # fetched above are removed.
@@ -622,6 +659,64 @@ jobs:
             echo "::error file=$egress::the Docker CLI does not give containers the proxy by address, or sends Engram Cloud through it"
             status=1
           fi
+          # Docker, as the base role installs it, starts with the drop-in: the
+          # daemon pulls a GHCR image, here the one the work container copies
+          # Engram from, through the registry port (ADR-0073).
+          if ! docker exec smith sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker-ce containerd.io >/dev/null'; then
+            echo "::error file=network/lxc.yaml::smith could not install Docker through the proxy"
+            exit 1
+          fi
+          # Started as the base role starts it: the image's policy-rc.d keeps
+          # the package from starting it.
+          if ! docker exec smith systemctl start docker; then
+            docker exec smith journalctl -u docker.service --no-pager | tail -n 20
+            echo "::error file=$egress::Docker does not start with the egress drop-in"
+            exit 1
+          fi
+          proxy=$(docker exec smith docker info --format '{{.HTTPSProxy}}' || true)
+          if [ "$proxy" != http://egress-proxy.homelab.jsisques.net:3129 ]; then
+            echo "::error file=$egress::the Docker daemon uses '$proxy', not the proxy's registry port"
+            status=1
+          fi
+          # Every start adds the rule once: a restart neither drops nor
+          # repeats it.
+          docker exec smith systemctl restart docker
+          rules=$(docker exec smith iptables -w -S DOCKER-USER || true)
+          if [ "$(printf '%s\n' "$rules" | grep -c -- "-d $PROXY_IP/32 -p tcp -m tcp --dport 3129 -j REJECT --reject-with tcp-reset")" != 1 ]; then
+            printf '%s\n' "$rules"
+            echo "::error file=$egress::a start of the Docker daemon does not leave exactly one DOCKER-USER rule that refuses the registry port to containers"
+            status=1
+          fi
+          # With no DNS, the daemon reaches GHCR only through the proxy, and
+          # only on the registry port, since 3128 denies it. Squid logs a
+          # tunnel only when it closes, and the daemon keeps them open for a
+          # while, so the pull itself is the proof.
+          image=$(sed -n 's|^FROM \(ghcr\.io/[^ ]*\) AS engram$|\1|p' ai/smith/work-container/Dockerfile)
+          if ! docker exec smith docker pull -q "$image"; then
+            echo "::error file=network/lxc.yaml::smith's Docker daemon could not pull $image through the proxy"
+            status=1
+          fi
+          # A container of smith, as the work container: GHCR is denied on
+          # the general port, and the registry port refuses the connection.
+          docker save "$CLIENT_IMAGE" | docker exec -i smith docker load -q >/dev/null
+          inside() {
+            docker exec smith docker run --rm -v /signal:/signal:ro "$CLIENT_IMAGE" python /signal/connect.py "$1" "$2"
+          }
+          for host in ghcr.io pkg-containers.githubusercontent.com; do
+            answer=$(inside "$PROXY_IP" "$host")
+            case "$answer" in
+              *" 403 "*) ;;
+              *) echo "::error file=network/lxc.yaml::CONNECT $host from a container of smith answered '$answer', not 403"; status=1 ;;
+            esac
+            answer=$(inside "$PROXY_IP:3129" "$host")
+            case "$answer" in
+              *"Connection refused"*) ;;
+              *)
+                echo "::error file=$egress::CONNECT $host from a container of smith to the registry port answered '$answer', not a refused connection"
+                status=1
+                ;;
+            esac
+          done
           # The base role reads the daemon's proxy from these keys of docker
           # info; a template such as {{.HTTPSProxy}} uses other names.
           if ! docker info --format json | jq -e 'has("HttpsProxy") and has("NoProxy") and has("LoggingDriver")' >/dev/null; then

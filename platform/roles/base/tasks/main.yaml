@@ -121,6 +121,15 @@
   changed_when: false
   when: egress_proxy is defined
 
+# Added by every start of the daemon (ADR-0073), so a daemon started before
+# its drop-in changed may lack it.
+- name: Read the rule that keeps containers off the registry port
+  ansible.builtin.command: iptables -w -C {{ base_egress_registry_rule }}
+  register: base_registry_rule
+  changed_when: false
+  failed_when: false
+  when: egress_proxy is defined
+
 - name: Restart Docker with the egress proxy
   ansible.builtin.systemd_service:
     name: docker
@@ -128,19 +137,25 @@
     daemon_reload: true
   when: >-
     egress_proxy is defined and
-    ((base_docker_proxy.stdout | from_json).HttpsProxy != base_egress_proxy_url or
-     (base_docker_proxy.stdout | from_json).NoProxy != base_egress_no_proxy)
+    ((base_docker_proxy.stdout | from_json).HttpsProxy != base_egress_daemon_proxy_url or
+     (base_docker_proxy.stdout | from_json).NoProxy != base_egress_no_proxy or
+     base_registry_rule.rc != 0)
 
 # A daemon.json Docker rejects stops the daemon, so the run checks the driver
 # Docker reports, not the file. Behind the egress proxy, it also checks the
-# proxy Docker reports.
+# proxy Docker reports, and the rule.
 - name: Check Docker sends container logs to the journal
   ansible.builtin.command: docker info --format json
   register: base_docker_info
   changed_when: false
   failed_when: >-
     (base_docker_info.stdout | from_json).LoggingDriver != "journald" or
-    (egress_proxy is defined and (base_docker_info.stdout | from_json).HttpsProxy != base_egress_proxy_url)
+    (egress_proxy is defined and (base_docker_info.stdout | from_json).HttpsProxy != base_egress_daemon_proxy_url)
+
+- name: Check containers cannot reach the registry port
+  ansible.builtin.command: iptables -w -C {{ base_egress_registry_rule }}
+  changed_when: false
+  when: egress_proxy is defined
 
 # Grafana Alloy, the same on every LXC and on the host (ADR-0048).
 - name: Apply the Alloy role

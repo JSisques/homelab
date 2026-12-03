@@ -73,7 +73,11 @@ all:
         - deb.debian.org
         - download.docker.com
         - apt.grafana.com
-        # The smith work container image on GHCR (ADR-0067): the registry, and
-        # the host its layers are downloaded from.
+      # The smith work container image on GHCR (ADR-0067): the registry, and
+      # the host its layers are downloaded from. Only on squid_registry_port,
+      # which only smith's Docker daemon reaches, never its containers
+      # (ADR-0073).
+      squid_registry_port: 3129
+      squid_registry_allowlist:
         - ghcr.io
         - pkg-containers.githubusercontent.com

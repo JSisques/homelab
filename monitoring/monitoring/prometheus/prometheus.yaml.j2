@@ -59,6 +59,7 @@ scrape_configs:
           module: dns_engram
       - targets:
           - {{ hostvars['egress-proxy'].ip }}:{{ hostvars['egress-proxy'].squid_port | default(3128) }}  # Squid, the egress proxy
+          - {{ hostvars['egress-proxy'].ip }}:{{ hostvars['egress-proxy'].squid_registry_port | default(3129) }}  # Squid's registry port, for smith's Docker daemon (ADR-0073)
         labels:
           module: tcp_connect
     relabel_configs:
