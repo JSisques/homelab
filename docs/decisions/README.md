@@ -76,6 +76,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md) | The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude | Accepted |
 | [0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md) | smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts | Accepted |
 | [0071](0071-smith-notifies-on-telegram-and-logs-json-by-issue.md) | smith notifies the owner on Telegram through Squid, and logs one JSON line per event with the issue and the tokens of each run | Accepted |
+| [0072](0072-smith-heartbeat-and-probes-of-release-3.md) | smith's heartbeat is a file its daemon beats and a root timer publishes, and the blackbox exporter resolves names with AdGuard Home | Accepted |
 
 ## Statuses
 

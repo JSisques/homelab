@@ -20,6 +20,7 @@ from pathlib import Path
 from smith_daemon import telegram
 from smith_daemon.daemon import Daemon, QuotaPause, log
 from smith_daemon.github import API_URL, GitHub, rsa_signer
+from smith_daemon.heartbeat import Heartbeat
 from smith_daemon.logs import JsonFormatter
 from smith_daemon.runner import TOKENS, Docker
 from smith_daemon.worker import Smith
@@ -82,7 +83,10 @@ def main(argv: list[str] | None = None) -> int:
         telegram.Telegram(os.environ[TELEGRAM_TOKEN], int(chat), api_url=args.telegram_api_url)
     )
     pause = QuotaPause(args.state_dir / "quota-paused-until", notifier)
+    # Published by smith-heartbeat.timer, as root (ADR-0072).
+    heartbeat = Heartbeat(args.state_dir / "heartbeat")
     docker = Docker(
+        beat=heartbeat.beat,
         image=args.image,
         environ=os.environ,
         timeout=args.run_timeout,
@@ -109,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         review_queue=smith,
         notifier=notifier,
         pause=pause,
+        beat=heartbeat.beat,
     )
     log.info("started owner=%s interval=%ss image=%s", args.owner, args.interval, args.image)
     daemon.serve(interval=args.interval, sleep=time.sleep)

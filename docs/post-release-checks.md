@@ -294,3 +294,22 @@ After the deploy, with the labels `smith`, `smith:working` and `smith:blocked` i
 - [ ] The same request is in Loki, under `unit="smith-daemon.service"`.
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-daemon-acceptance-criteria).
+
+## Monitoring
+
+### Probes of Engram, AdGuard Home, the egress proxy and smith ([#155](https://github.com/JSisques/homelab/issues/155))
+
+After the deploy, with the commands of [domains/monitoring.md](domains/monitoring.md#check-the-release-3-probes-acceptance-criteria):
+
+- [ ] Every check is up: `https://engram.homelab.jsisques.net/health`, `192.168.0.203:53`, `192.168.0.204:53` and `192.168.0.206:3128` have `probe_success` `1`, and so do the three earlier checks.
+- [ ] The blackbox exporter container uses `192.168.0.203` and `192.168.0.204` as its DNS servers.
+- [ ] Engram's certificate has more than 14 days left, and `CertificateExpiringSoon` and `SmithHeartbeatStale` are `ok inactive`.
+- [ ] `smith.prom` is published: `time() - smith_heartbeat_timestamp_seconds` for `smith` is below 360 seconds, and `smith-heartbeat.timer` is active on CT `207`:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 207 -- systemctl is-active smith-heartbeat.timer'
+  # active
+  ```
+
+- [ ] During a run longer than 15 minutes, `SmithHeartbeatStale` stays inactive.
+- [ ] Stopping `smith-daemon.service` while idle fires `SmithHeartbeatStale` on Telegram 10 to 16 minutes later, and starting it again resolves it.

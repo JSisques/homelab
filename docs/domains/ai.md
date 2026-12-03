@@ -516,7 +516,19 @@ sum by (issue) (sum_over_time({unit="smith-daemon.service"} | json | event="usag
 
 The tokens are Claude Code's, every agent and subagent of the run, cache included: not the quota Anthropic counts, which it does not publish, but the measure that shows which issues use the most ([ADR-0033](../decisions/0033-hermes-models-and-budget.md)).
 
-The `Python` CI check runs its tests, and the `smith daemon` check applies the role in Debian 13 and runs it against a fake GitHub and a fake Telegram ([repository.md](../repository.md#ci-checks)).
+#### Heartbeat
+
+Prometheus alerts when the daemon stops working, from a heartbeat ([ADR-0072](../decisions/0072-smith-heartbeat-and-probes-of-release-3.md)):
+
+| Piece | What it does |
+|-------|--------------|
+| `/var/lib/smith-daemon/heartbeat` | An empty file. The daemon moves its modification time forward after every poll that ends, and every minute while a run lasts. A poll that fails, such as GitHub or the egress proxy down, does not move it; one paused by an exhausted quota does |
+| `smith-heartbeat.timer` | Every minute, runs `smith-heartbeat.service`, which runs `/usr/local/sbin/smith-heartbeat` as `root`: it writes the file's time as `smith_heartbeat_timestamp_seconds` to `smith.prom` in the [textfile directory](platform.md#grafana-alloy). Before the first poll there is no file, and `smith.prom` is removed. Installed by the `smith_daemon` role, which runs the script once and fails if it does |
+| `SmithHeartbeatStale` | Fires when the heartbeat is older than 15 minutes, or missing ([smith alert](monitoring.md#smith-alert)) |
+
+The daemon cannot write the textfile directory, which only `root` can, so the timer publishes for it. A run beats while it lasts, so a run of up to 2 hours never fires the alert.
+
+The `Python` CI check runs its tests, and the `smith daemon` check applies the role in Debian 13 and runs it against a fake GitHub and a fake Telegram, then checks the heartbeat in `smith.prom` ([repository.md](../repository.md#ci-checks)).
 
 #### Check the daemon acceptance criteria
 

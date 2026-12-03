@@ -9,9 +9,11 @@ whatever happened, and any left from a crash is removed at start (S6, AC3).
 import json
 import logging
 import subprocess
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from smith_daemon.rules import quota_exhausted
 
@@ -37,25 +39,50 @@ class Finished:
     timed_out: bool = False
 
 
-# Runs `argv` with `env` as its whole environment; stops it at `timeout`.
-Execute = Callable[[list[str], Mapping[str, str], float | None], Finished]
+Beat = Callable[[], None]
+
+# How often a command with a heartbeat beats while it runs (ADR-0072): well
+# within the 15 minutes of SmithHeartbeatStale.
+BEAT_SECONDS: float = 60
 
 
-def execute(argv: list[str], env: Mapping[str, str], timeout: float | None) -> Finished:
+class Execute(Protocol):
+    """Runs `argv` with `env` as its whole environment; stops it at `timeout`,
+    and calls `beat` every BEAT_SECONDS while it waits."""
+
+    def __call__(
+        self,
+        argv: list[str],
+        env: Mapping[str, str],
+        timeout: float | None,
+        beat: Beat | None = None,
+    ) -> Finished: ...
+
+
+def execute(
+    argv: list[str], env: Mapping[str, str], timeout: float | None, beat: Beat | None = None
+) -> Finished:
     process = subprocess.Popen(
         argv, env=dict(env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
     )
-    try:
-        output, _ = process.communicate(timeout=timeout)
-        return Finished(process.returncode, output or "")
-    except subprocess.TimeoutExpired:
-        name = argv[argv.index("--name") + 1] if "--name" in argv else None
-        if name:
-            subprocess.run(
-                ["docker", "stop", "--time", "30", name], capture_output=True, check=False
-            )
-        output, _ = process.communicate()
-        return Finished(process.returncode or -1, output or "", timed_out=True)
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
+        left = None if deadline is None else max(deadline - time.monotonic(), 0)
+        wait = left if beat is None else BEAT_SECONDS if left is None else min(BEAT_SECONDS, left)
+        try:
+            # Waiting again after a TimeoutExpired loses no output.
+            output, _ = process.communicate(timeout=wait)
+            return Finished(process.returncode, output or "")
+        except subprocess.TimeoutExpired:
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+            if beat is not None:
+                beat()
+    name = argv[argv.index("--name") + 1] if "--name" in argv else None
+    if name:
+        subprocess.run(["docker", "stop", "--time", "30", name], capture_output=True, check=False)
+    output, _ = process.communicate()
+    return Finished(process.returncode or -1, output or "", timed_out=True)
 
 
 @dataclass(frozen=True)
@@ -117,8 +144,10 @@ class Docker:
         engram_ip: str | None = None,
         proxy: str | None = None,
         run: Execute = execute,
+        beat: Beat | None = None,
     ) -> None:
         self._image = image
+        self._beat = beat
         self._timeout = timeout
         self._cpus = cpus
         self._memory = memory
@@ -170,7 +199,10 @@ class Docker:
         argv += ["opencode", "run", "--agent", "gentle-orchestrator", "--auto", prompt]
         log.info("run start %s image=%s", name, self._image)
         try:
-            finished = self._run(argv, self._env, self._timeout)
+            # A run lasts up to its timeout, longer than SmithHeartbeatStale
+            # allows: it beats while it waits, so a busy daemon is not a
+            # stuck one (ADR-0072).
+            finished = self._run(argv, self._env, self._timeout, self._beat)
         finally:
             self._run(["docker", "rm", "--force", name], self._env, 60)
         # The output can carry text from the repository: it goes to the

@@ -283,6 +283,61 @@ def test_an_unexpected_answer_is_logged_and_waits_the_interval(github, caplog):
     assert "KeyError" in caplog.text
 
 
+def test_every_poll_that_ends_beats_the_heartbeat(github):
+    beats: list[None] = []
+    smith = Daemon(
+        github=github,
+        owner=OWNER,
+        worker=Recorder(),
+        review_queue=Recorder(),
+        notifier=Recorder(),
+        beat=lambda: beats.append(None),
+    )
+    smith.serve(interval=300, sleep=lambda _: None, cycles=2)
+    assert len(beats) == 2
+
+
+def test_a_poll_that_fails_does_not_beat_the_heartbeat(github):
+    def broken() -> list[str]:
+        raise KeyError("repositories")
+
+    github.repositories = broken
+    beats: list[None] = []
+    smith = Daemon(
+        github=github,
+        owner=OWNER,
+        worker=Recorder(),
+        review_queue=Recorder(),
+        notifier=Recorder(),
+        beat=lambda: beats.append(None),
+    )
+    smith.serve(interval=300, sleep=lambda _: None, cycles=2)
+    assert beats == []
+
+
+def test_a_daemon_paused_by_a_quota_still_beats_the_heartbeat(github, tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from smith_daemon.daemon import QuotaPause
+
+    recorder = Recorder()
+    pause = QuotaPause(tmp_path / "quota-paused-until", recorder)
+    pause.start(datetime.now(UTC), "JSisques/skills#1")
+    assert pause.active(datetime.now(UTC) + timedelta(minutes=1))
+    beats: list[None] = []
+    smith = Daemon(
+        github=github,
+        owner=OWNER,
+        worker=recorder,
+        review_queue=recorder,
+        notifier=recorder,
+        pause=pause,
+        beat=lambda: beats.append(None),
+    )
+    smith.serve(interval=300, sleep=lambda _: None, cycles=1)
+    assert len(beats) == 1
+
+
 def test_a_github_error_is_logged_and_waits_the_interval(github, caplog):
     from smith_daemon.github import GitHubError
 

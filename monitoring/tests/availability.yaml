@@ -66,6 +66,39 @@ tests:
             exp_annotations:
               summary: http://192.168.0.202:9090/-/healthy has failed its availability check for 3 minutes
 
+  # A DNS or TCP check fails the same way as a URL: one AdGuard Home replica
+  # that stops answering fires alone, and the proxy port fires too.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox", instance="192.168.0.203:53", module="dns_engram"}'
+        values: "1x5"
+      - series: 'probe_success{job="blackbox", instance="192.168.0.204:53", module="dns_engram"}'
+        values: "0x5"
+      - series: 'probe_success{job="blackbox", instance="192.168.0.206:3128", module="tcp_connect"}'
+        values: "0x5"
+      - series: 'up{job="blackbox", instance="192.168.0.203:53", module="dns_engram"}'
+        values: "1x5"
+      - series: 'up{job="blackbox", instance="192.168.0.204:53", module="dns_engram"}'
+        values: "1x5"
+      - series: 'up{job="blackbox", instance="192.168.0.206:3128", module="tcp_connect"}'
+        values: "1x5"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ProbeFailed
+        exp_alerts:
+          - exp_labels:
+              job: blackbox
+              instance: 192.168.0.204:53
+              module: dns_engram
+            exp_annotations:
+              summary: 192.168.0.204:53 has failed its availability check for 3 minutes
+          - exp_labels:
+              job: blackbox
+              instance: 192.168.0.206:3128
+              module: tcp_connect
+            exp_annotations:
+              summary: 192.168.0.206:3128 has failed its availability check for 3 minutes
+
   # The blackbox exporter does not answer: no probe_success, every check
   # fires through up.
   - interval: 1m

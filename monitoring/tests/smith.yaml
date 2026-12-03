@@ -1,0 +1,90 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/smith.yaml, run by the
+# Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+#
+# time() starts at 0 in every test, so a heartbeat of 0 means "the daemon
+# beat when the test began". 15 minutes are 900 seconds.
+rule_files:
+  - ../monitoring/prometheus/rules/smith.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A heartbeat that stops fires once it is over 15 minutes old, and not at
+  # 15 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'smith_heartbeat_timestamp_seconds{job="alloy", instance="smith"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: SmithHeartbeatStale
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: SmithHeartbeatStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: smith
+            exp_annotations:
+              summary: smith's daemon has not polled for over 15 minutes, or its heartbeat is missing
+
+  # An idle daemon polls every 5 minutes, and never fires.
+  - interval: 1m
+    input_series:
+      - series: 'smith_heartbeat_timestamp_seconds{job="alloy", instance="smith"}'
+        values: "0x4 300x4 600x4 900x4 1200x4 1500x4"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: SmithHeartbeatStale
+        exp_alerts: []
+      - eval_time: 29m
+        alertname: SmithHeartbeatStale
+        exp_alerts: []
+
+  # A run of almost 2 hours beats every minute, and never fires.
+  - interval: 1m
+    input_series:
+      - series: 'smith_heartbeat_timestamp_seconds{job="alloy", instance="smith"}'
+        values: "0+60x120"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: SmithHeartbeatStale
+        exp_alerts: []
+      - eval_time: 119m
+        alertname: SmithHeartbeatStale
+        exp_alerts: []
+
+  # A poll after the alert resolves it at once.
+  - interval: 1m
+    input_series:
+      - series: 'smith_heartbeat_timestamp_seconds{job="alloy", instance="smith"}'
+        values: "0x19 1200x5"
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: SmithHeartbeatStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: smith
+            exp_annotations:
+              summary: smith's daemon has not polled for over 15 minutes, or its heartbeat is missing
+      - eval_time: 20m
+        alertname: SmithHeartbeatStale
+        exp_alerts: []
+
+  # The metric is missing, as before the first poll or while the smith LXC
+  # is not scraped.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="alloy", instance="smith"}'
+        values: "1x5"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SmithHeartbeatStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: smith
+            exp_annotations:
+              summary: smith's daemon has not polled for over 15 minutes, or its heartbeat is missing

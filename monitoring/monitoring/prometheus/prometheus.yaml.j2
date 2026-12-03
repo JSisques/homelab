@@ -32,21 +32,35 @@ scrape_configs:
 {% endfor %}
 
   # Availability checks: the blackbox exporter of the same Compose project
-  # probes each URL with the module of its group (blackbox/blackbox.yaml).
-  # The instance label is the URL probed. A check fails the ProbeFailed alert
-  # (rules/availability.yaml).
+  # probes each target with the module of its group (blackbox/blackbox.yaml).
+  # The instance label is the target probed. A check fails the ProbeFailed
+  # alert (rules/availability.yaml), and a certificate of an http_2xx check
+  # about to expire the CertificateExpiringSoon alert
+  # (rules/certificates.yaml).
   - job_name: blackbox
     metrics_path: /probe
     static_configs:
       - targets:
           - http://192.168.0.202:3000/api/health  # Grafana
           - http://192.168.0.202:9090/-/healthy   # Prometheus
+          # Engram Cloud through Traefik, by the name AdGuard Home resolves,
+          # with its Let's Encrypt certificate verified (ADR-0057).
+          - https://engram.homelab.jsisques.net/health
         labels:
           module: http_2xx
       - targets:
           - https://192.168.0.200:8006/  # Proxmox web interface
         labels:
           module: http_2xx_self_signed
+      - targets:
+          - {{ hostvars['adguard-home-1'].ip }}:53  # AdGuard Home, the primary
+          - {{ hostvars['adguard-home-2'].ip }}:53  # AdGuard Home, the replica
+        labels:
+          module: dns_engram
+      - targets:
+          - {{ hostvars['egress-proxy'].ip }}:{{ hostvars['egress-proxy'].squid_port | default(3128) }}  # Squid, the egress proxy
+        labels:
+          module: tcp_connect
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target

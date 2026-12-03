@@ -1,0 +1,17 @@
+# Certificate alerts (ADR-0047), from the http_2xx checks of the blackbox job
+# in prometheus.yaml.j2, whose certificates are verified, such as Engram's
+# (ADR-0057). Tested by monitoring/tests/certificates.yaml. See
+# docs/domains/monitoring.md.
+groups:
+  - name: certificates
+    rules:
+      # Traefik renews a Let's Encrypt certificate 30 days before it expires,
+      # so one with under 14 days left has failed to renew for over two
+      # weeks. A self-signed certificate, checked with http_2xx_self_signed,
+      # is left out. While a check fails there is no certificate to read, and
+      # ProbeFailed reports it instead.
+      - alert: CertificateExpiringSoon
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox", module="http_2xx"} - time() < 14 * 86400
+        for: 10m
+        annotations:
+          summary: "The certificate of {{ $labels.instance }} expires in less than 14 days"
