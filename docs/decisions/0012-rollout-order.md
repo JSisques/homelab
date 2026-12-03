@@ -1,6 +1,6 @@
 # ADR-0012: Rollout order: one domain per release
 
-- **Status:** Accepted. Amended by [ADR-0059](0059-release-3-builds-only-the-network-pieces-ai-needs.md): release 3 ships `ai` with only the pieces of `network` it needs
+- **Status:** Accepted. Amended by [ADR-0059](0059-release-3-builds-only-the-network-pieces-ai-needs.md): release 3 ships `ai` with only the pieces of `network` it needs. Amended by [ADR-0081](0081-release-4-builds-the-rest-of-network.md): release 4 builds the rest of `network`
 - **Date:** 2026-11-27
 
 ## Decision

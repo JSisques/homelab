@@ -1,6 +1,6 @@
 # ADR-0037: Tailscale is a second access path alongside WireGuard
 
-- **Status:** Accepted. Placement proposed
+- **Status:** Accepted. Placement proposed. Amended by [ADR-0082](0082-tailscale-subnet-router-in-userspace-networking.md): the placement is accepted, in userspace networking, with the policy managed by OpenTofu
 - **Date:** 2026-11-29
 
 ## Decision

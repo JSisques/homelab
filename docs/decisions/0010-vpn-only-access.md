@@ -1,6 +1,6 @@
 # ADR-0010: VPN-only access
 
-- **Status:** Accepted. VPN layout proposed
+- **Status:** Accepted. VPN layout proposed. Amended by [ADR-0083](0083-admin-wireguard-vpn-configured-from-git.md): the admin VPN is accepted; the friends VPN stays proposed
 - **Date:** 2026-11-27
 
 ## Decision
