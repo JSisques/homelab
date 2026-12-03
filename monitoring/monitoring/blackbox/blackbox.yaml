@@ -17,3 +17,28 @@ modules:
     http:
       tls_config:
         insecure_skip_verify: true
+
+  # A DNS server that resolves engram.homelab.jsisques.net to the engram LXC
+  # (ADR-0060), over UDP as the LAN asks. An answer with another address, or
+  # none, fails, so a replica that lost its rewrites is caught too.
+  dns_engram:
+    prober: dns
+    timeout: 5s
+    dns:
+      query_name: engram.homelab.jsisques.net
+      query_type: A
+      transport_protocol: udp
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      valid_rcodes:
+        - NOERROR
+      validate_answer_rrs:
+        fail_if_none_matches_regexp:
+          - "\\s192\\.168\\.0\\.205$"
+
+  # A TCP port that accepts a connection, such as the port of the egress
+  # proxy (ADR-0061). Squid refuses the requests of every client but smith,
+  # after the connection, so the check only knows the port is open.
+  tcp_connect:
+    prober: tcp
+    timeout: 5s

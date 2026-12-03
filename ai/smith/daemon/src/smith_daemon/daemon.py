@@ -150,6 +150,7 @@ class Daemon:
         notifier: Notifier,
         pause: QuotaPause | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        beat: Callable[[], None] = lambda: None,
     ) -> None:
         self.github = github
         self.owner = owner
@@ -158,6 +159,7 @@ class Daemon:
         self.notifier = notifier
         self.pause = pause
         self.clock = clock
+        self.beat = beat
 
     def run_once(self) -> bool:
         """Does the next piece of work. True when work was finished, so the
@@ -190,6 +192,9 @@ class Daemon:
             done += 1
             try:
                 finished = self.run_once()
+                # Only a poll that ended (ADR-0072): one that fails, such as
+                # GitHub or the proxy down, lets the heartbeat age.
+                self.beat()
             except GitHubError as error:
                 log.warning("cycle failed: %s", error)
                 finished = False

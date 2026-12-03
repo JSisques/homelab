@@ -409,19 +409,24 @@ Checks that services answer, from the outside, as a user reaches them ([ADR-0047
 | CPU, memory | 0.1 cores and 64 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
 | Port | None published. Prometheus reaches it at `blackbox:9115`, its service name, so nobody else on the LAN can make it send requests | |
-| Modules | [`monitoring/monitoring/blackbox/blackbox.yaml`](../../monitoring/monitoring/blackbox/blackbox.yaml): `http_2xx`, a request that must answer with a 2xx status within 5 seconds, and `http_2xx_self_signed`, the same without verifying the certificate. The whole folder is mounted at `/etc/blackbox`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Blackbox config` CI check fails the pull request if the exporter rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| DNS | The two AdGuard Home replicas, `192.168.0.203` and `192.168.0.204` (`dns:` in `compose.yaml`), so a name under `homelab.jsisques.net` resolves as it does for the LAN's clients. The LXC itself keeps the router, which does not resolve them | [ADR-0072](../decisions/0072-smith-heartbeat-and-probes-of-release-3.md) |
+| Modules | [`monitoring/monitoring/blackbox/blackbox.yaml`](../../monitoring/monitoring/blackbox/blackbox.yaml): `http_2xx`, a request that must answer with a 2xx status within 5 seconds, with its certificate verified; `http_2xx_self_signed`, the same without verifying the certificate; `dns_engram`, a UDP query for the `A` record of `engram.homelab.jsisques.net` that must answer `NOERROR` with `192.168.0.205`; and `tcp_connect`, a TCP connection that must open within 5 seconds. The whole folder is mounted at `/etc/blackbox`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Blackbox config` CI check fails the pull request if the exporter rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Checks
 
-The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), each with the `module` label of its group. The `instance` label is the URL probed.
+The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), each with the `module` label of its group. The `instance` label is the target probed: a URL, or an address and port.
 
-| Service | URL | Module |
-|---------|-----|--------|
+| Service | Target | Module |
+|---------|--------|--------|
 | Grafana | `http://192.168.0.202:3000/api/health` | `http_2xx` |
 | Prometheus | `http://192.168.0.202:9090/-/healthy` | `http_2xx` |
+| Engram Cloud | `https://engram.homelab.jsisques.net/health` | `http_2xx`: through Traefik, by the name AdGuard Home resolves, with its Let's Encrypt certificate verified ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)). Its certificate is watched by the [certificate alert](#certificate-alert) |
 | Proxmox web interface | `https://192.168.0.200:8006/` | `http_2xx_self_signed`: the host serves a self-signed certificate. Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
+| AdGuard Home, the primary | `192.168.0.203:53` | `dns_engram`: each replica is its own check, so one that stops answering, or lost the `engram` record, is named ([ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md)) |
+| AdGuard Home, the replica | `192.168.0.204:53` | `dns_engram` |
+| Egress proxy | `192.168.0.206:3128` | `tcp_connect`: Squid refuses every client but smith after the connection, so the check only knows its port is open ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
 
-The URLs are the addresses a user reaches, so a check also fails when the published port does. To add a check, add its URL to the group of its module, or a new group with a new module in `blackbox.yaml`. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard.
+The targets are the addresses a user reaches, so a check also fails when the published port does. The addresses of AdGuard Home and the egress proxy come from their inventories. With both AdGuard Home replicas down, the Engram check fails too, as it does for the LAN's clients. To add a check, add its target to the group of its module, or a new group with a new module in `blackbox.yaml`. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard.
 
 ### Availability alert
 
@@ -431,7 +436,7 @@ The URLs are the addresses a user reaches, so a check also fails when the publis
 |------------|-------|
 | `probe_success{job="blackbox"} == 0 or up{job="blackbox"} == 0` | 3 minutes |
 
-Its unit tests, [`monitoring/tests/availability.yaml`](../../monitoring/tests/availability.yaml), cover a check that fails, one that recovers before 3 minutes, and the exporter down.
+Its unit tests, [`monitoring/tests/availability.yaml`](../../monitoring/tests/availability.yaml), cover a check that fails, one that recovers before 3 minutes, a DNS check of one replica and the TCP check of the proxy that fail, and the exporter down.
 
 ### Check the blackbox exporter acceptance criteria
 
@@ -451,6 +456,38 @@ ssh root@192.168.0.200 'pct exec 202 -- docker start services-grafana-1'
 # Limits and restart policy
 ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-blackbox-1 --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.RestartPolicy.Name}}'"
 # 100000000 67108864 unless-stopped
+```
+
+### Check the release 3 probes acceptance criteria
+
+After a deploy of the release that adds the checks of Engram Cloud, AdGuard Home and the egress proxy, and smith's heartbeat ([#155](https://github.com/JSisques/homelab/issues/155)), from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# Every check succeeds, the new ones included
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=probe_success' | jq -r '.data.result[] | "\(.metric.instance) \(.metric.module) \(.value[1])"'
+# https://engram.homelab.jsisques.net/health http_2xx 1, 192.168.0.203:53 dns_engram 1,
+# 192.168.0.204:53 dns_engram 1, 192.168.0.206:3128 tcp_connect 1, and the three earlier checks 1
+
+# The blackbox exporter resolves with AdGuard Home
+ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-blackbox-1 --format '{{.HostConfig.Dns}}'"
+# [192.168.0.203 192.168.0.204]
+
+# Engram's certificate has more than 14 days left
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=(probe_ssl_earliest_cert_expiry{module="http_2xx"} - time()) / 86400' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+# https://engram.homelab.jsisques.net/health, a number of days above 14
+
+# smith's heartbeat is under 6 minutes old, and the new rules are loaded and inactive
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=time() - smith_heartbeat_timestamp_seconds' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+# smith, a number of seconds below 360
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "certificates" or .name == "smith") | .rules[] | "\(.name) \(.health) \(.state)"'
+# CertificateExpiringSoon ok inactive, SmithHeartbeatStale ok inactive
+
+# Stopping smith's daemon while idle fires SmithHeartbeatStale on Telegram
+# about 15 minutes after its last beat, so 10 to 16 minutes after the stop,
+# plus up to 30 seconds of group_wait. Start it again: its first poll
+# resolves it, and the resolution arrives within 7 minutes
+ssh root@192.168.0.200 'pct exec 207 -- systemctl stop smith-daemon.service'
+ssh root@192.168.0.200 'pct exec 207 -- systemctl start smith-daemon.service'
 ```
 
 ## Deploy alerts
@@ -506,6 +543,30 @@ Prometheus alerts when the Engram database has not been backed up for over a day
 The backup runs once a day, so a healthy last success is never older than 24 hours plus the time a dump takes; 26 hours leave two for it. A run missed while the LXC was off starts at its next boot.
 
 Its unit tests, [`monitoring/tests/backup.yaml`](../../monitoring/tests/backup.yaml), cover a backup that ages past 26 hours, firing only 5 minutes after, a daily backup and one 25 hours late that never fire, a late backup that resolves it, and a missing metric.
+
+## Certificate alert
+
+Prometheus alerts when a certificate the [blackbox exporter](#checks) verifies is about to expire, such as Engram's ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)), from the expiry each `http_2xx` check reads. The rule is in [`rules/certificates.yaml`](../../monitoring/monitoring/prometheus/rules/certificates.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the URL, and `module`.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `CertificateExpiringSoon` | `probe_ssl_earliest_cert_expiry{job="blackbox", module="http_2xx"} - time() < 14 * 86400` | 10 minutes | The certificate of an `http_2xx` check expires in less than 14 days. Traefik renews a Let's Encrypt certificate 30 days before it expires, so it has failed to renew for over two weeks: read Traefik's log in the LXC. The renewed certificate resolves it |
+
+The self-signed certificate of the Proxmox web interface, checked with `http_2xx_self_signed`, is left out. While a check fails there is no certificate to read, and [`ProbeFailed`](#availability-alert) reports it instead.
+
+Its unit tests, [`monitoring/tests/certificates.yaml`](../../monitoring/tests/certificates.yaml), cover a certificate with 13 days left, firing only after 10 minutes, ones with exactly 14 and with 60 days left that never fire, a renewal that resolves it, and a self-signed certificate left out.
+
+## smith alert
+
+Prometheus alerts when smith's daemon stops working, from the heartbeat the `smith` LXC publishes ([Heartbeat](ai.md#heartbeat), [ADR-0072](../decisions/0072-smith-heartbeat-and-probes-of-release-3.md)). The rule is in [`rules/smith.yaml`](../../monitoring/monitoring/prometheus/rules/smith.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `smith`.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `SmithHeartbeatStale` | `time() - smith_heartbeat_timestamp_seconds{job="alloy", instance="smith"} > 15 * 60`, or `absent()` of the same series | None | The daemon has not ended a poll for over 15 minutes: it is stopped, hangs outside a run, or cannot reach GitHub through the egress proxy. Also when the metric is missing, before the first poll or while the `smith` LXC is not scraped. The next poll resolves it |
+
+The daemon polls every 5 minutes while idle, so 15 minutes are two missed polls, and beats every minute while a run lasts, so a run of up to 2 hours never fires it. It needs no `for`: the age is read from the metric itself, and a series is only missing 5 minutes after its last scrape, so one missed scrape never fires it.
+
+Its unit tests, [`monitoring/tests/smith.yaml`](../../monitoring/tests/smith.yaml), cover a heartbeat that stops, firing after 15 minutes and not at them, an idle daemon and a run of almost 2 hours that never fire, a poll that resolves it, and a missing metric.
 
 ## Disk alert
 

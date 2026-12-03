@@ -1,0 +1,15 @@
+# Every minute, so the heartbeat Prometheus reads is at most a minute plus the
+# scrape interval behind the daemon's (ADR-0072). AccuracySec is lowered from
+# its default of one minute, as for container-metrics.timer. Installed by the
+# smith_daemon role.
+[Unit]
+Description=Publish smith's heartbeat, every minute
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#heartbeat
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+Unit=smith-heartbeat.service
+
+[Install]
+WantedBy=timers.target

@@ -116,6 +116,13 @@ services:
     restart: unless-stopped
     command:
       - --config.file=/etc/blackbox/blackbox.yaml
+    # The two AdGuard Home replicas, as the LAN's clients use, so the probe of
+    # https://engram.homelab.jsisques.net resolves the name as they do. The
+    # LXC itself keeps the router, which does not resolve homelab names
+    # (docs/domains/network.md).
+    dns:
+      - 192.168.0.203
+      - 192.168.0.204
     # No published port: only Prometheus, by the service name, asks it to
     # probe, so nobody else on the LAN can make it send requests.
     volumes:

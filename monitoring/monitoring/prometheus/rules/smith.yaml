@@ -1,0 +1,18 @@
+# smith alerts (ADR-0072), from the heartbeat smith-heartbeat publishes in the
+# smith LXC. Tested by monitoring/tests/smith.yaml. See
+# docs/domains/monitoring.md.
+groups:
+  - name: smith
+    rules:
+      # The daemon beats after every poll, every 5 minutes while idle, and
+      # every minute while a run lasts, so 15 minutes are two missed polls.
+      # Also fires when the metric is missing: before the first poll, or
+      # while the smith LXC is not scraped. No `for`: the age is read from
+      # the metric itself, and a series is only missing 5 minutes after its
+      # last scrape, so one missed scrape never fires it.
+      - alert: SmithHeartbeatStale
+        expr: >-
+          time() - smith_heartbeat_timestamp_seconds{job="alloy", instance="smith"} > 15 * 60
+          or absent(smith_heartbeat_timestamp_seconds{job="alloy", instance="smith"})
+        annotations:
+          summary: "smith's daemon has not polled for over 15 minutes, or its heartbeat is missing"

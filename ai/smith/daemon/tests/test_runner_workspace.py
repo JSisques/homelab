@@ -2,10 +2,13 @@
 in argv, the container always removed, pushes never forced (S1, S6, AC3)."""
 
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
 
+from smith_daemon import runner
 from smith_daemon.runner import Docker, Finished
 from smith_daemon.workspace import GitError, Run, Workspace
 
@@ -22,10 +25,12 @@ ENV = {
 class Commands:
     def __init__(self, answer=None):
         self.seen: list[tuple[list[str], dict]] = []
+        self.beats: dict[str, object] = {}
         self.answer = answer or (lambda argv: Finished(0, ""))
 
-    def __call__(self, argv, env, timeout):
+    def __call__(self, argv, env, timeout, beat=None):
         self.seen.append((list(argv), dict(env)))
+        self.beats[argv[1]] = beat
         return self.answer(argv)
 
 
@@ -112,6 +117,51 @@ def test_an_exhausted_quota_is_read_from_the_output():
     commands = Commands(lambda argv: Finished(1, "Claude usage limit reached. Resets 5pm."))
     outcome = docker(commands).run("n", Path("/w"), "skills", "Do it.")
     assert outcome.quota
+
+
+# The heartbeat while a run lasts (#155): the daemon is busy, not stuck
+
+
+def test_the_run_beats_the_heartbeat_and_nothing_else_does():
+    def beat() -> None:
+        pass
+
+    commands = Commands()
+    container = Docker("ghcr.io/jsisques/smith-work-container:tree", ENV, run=commands, beat=beat)
+    container.remove_leftovers()
+    container.run("n", Path("/w"), "skills", "Do it.")
+    assert commands.beats == {"ps": None, "run": beat, "rm": None}
+
+
+def test_a_command_beats_while_it_runs_and_keeps_its_output(monkeypatch):
+    monkeypatch.setattr(runner, "BEAT_SECONDS", 0.05)
+    beats: list[None] = []
+    finished = runner.execute(
+        [sys.executable, "-c", "import time; time.sleep(0.5); print('done')"],
+        os.environ,
+        30,
+        lambda: beats.append(None),
+    )
+    assert finished == Finished(0, "done\n")
+    assert len(beats) >= 2
+
+
+def test_a_command_without_a_heartbeat_waits_for_its_end():
+    finished = runner.execute([sys.executable, "-c", "print('done')"], os.environ, 30)
+    assert finished == Finished(0, "done\n")
+
+
+def test_a_command_past_its_timeout_still_stops_while_beating(monkeypatch):
+    monkeypatch.setattr(runner, "BEAT_SECONDS", 0.05)
+    beats: list[None] = []
+    finished = runner.execute(
+        [sys.executable, "-c", "import time; time.sleep(1)"],
+        os.environ,
+        0.2,
+        lambda: beats.append(None),
+    )
+    assert finished.timed_out
+    assert 1 <= len(beats) <= 5
 
 
 # The quota a run used (#154, S3): the entrypoint's last line

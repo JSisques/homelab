@@ -1,0 +1,10 @@
+# Publishes smith's heartbeat in smith.prom, in the textfile directory of the
+# LXC's Alloy (ADR-0072). Started by smith-heartbeat.timer; installed by the
+# smith_daemon role.
+[Unit]
+Description=Publish smith's heartbeat
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#heartbeat
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/smith-heartbeat

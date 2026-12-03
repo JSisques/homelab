@@ -1,0 +1,71 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/certificates.yaml, run
+# by the Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+#
+# time() starts at 0 in every test, so an expiry of N seconds means "N
+# seconds after the test began". 14 days are 1209600 seconds.
+rule_files:
+  - ../monitoring/prometheus/rules/certificates.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A certificate with 13 days left fires after 10 minutes, not before.
+  - interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://engram.homelab.jsisques.net/health", module="http_2xx"}'
+        values: "1123200x15"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: CertificateExpiringSoon
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: CertificateExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              job: blackbox
+              instance: https://engram.homelab.jsisques.net/health
+              module: http_2xx
+            exp_annotations:
+              summary: The certificate of https://engram.homelab.jsisques.net/health expires in less than 14 days
+
+  # A certificate with exactly 14 days left, or 60, never fires.
+  - interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://engram.homelab.jsisques.net/health", module="http_2xx"}'
+        values: "1209600+60x15"
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://other.homelab.jsisques.net/", module="http_2xx"}'
+        values: "5184000x15"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CertificateExpiringSoon
+        exp_alerts: []
+
+  # A renewed certificate resolves it at once.
+  - interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://engram.homelab.jsisques.net/health", module="http_2xx"}'
+        values: "1123200x11 7776000x3"
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: CertificateExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              job: blackbox
+              instance: https://engram.homelab.jsisques.net/health
+              module: http_2xx
+            exp_annotations:
+              summary: The certificate of https://engram.homelab.jsisques.net/health expires in less than 14 days
+      - eval_time: 12m
+        alertname: CertificateExpiringSoon
+        exp_alerts: []
+
+  # The self-signed certificate of the Proxmox web interface is left out.
+  - interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://192.168.0.200:8006/", module="http_2xx_self_signed"}'
+        values: "86400x15"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CertificateExpiringSoon
+        exp_alerts: []

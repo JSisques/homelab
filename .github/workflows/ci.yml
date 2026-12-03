@@ -1619,6 +1619,9 @@ jobs:
             | .all.hosts.smith.smith_daemon_image = "ghcr.io/jsisques/smith-work-container:ci"' \
             ai/lxc.yaml > "$RUNNER_TEMP/lxc.yaml"
           docker cp "$RUNNER_TEMP/lxc.yaml" smith:/lxc.yaml
+          # The textfile directory the Alloy role of the base role creates
+          # before this role, where the heartbeat is published (ADR-0072).
+          docker exec smith install -d -m 0755 /var/lib/alloy/textfile
           deploy() {
             docker exec -e ANSIBLE_ROLES_PATH=/repo/platform/roles -e ANSIBLE_PYTHON_INTERPRETER=/usr/bin/python3 \
               smith ansible-playbook -i /lxc.yaml /smith.yaml
@@ -1819,6 +1822,21 @@ jobs:
           pid=$(docker exec smith systemctl show -p MainPID --value smith-daemon.service)
           if [ "$pid" = 0 ] || [ "$(docker exec smith stat -c %u:%G "/proc/$pid")" != 1000:docker ]; then
             echo "::error file=platform/roles/smith_daemon/templates/smith-daemon.service.j2::the daemon does not run as UID 1000 in the docker group"
+            status=1
+          fi
+          # The heartbeat (#155, ADR-0072): the polls above beat it, and the
+          # root script publishes its time, within the last 2 minutes, for
+          # SmithHeartbeatStale. The timer runs it every minute.
+          heartbeat=platform/roles/smith_daemon/files/smith-heartbeat.sh
+          docker exec smith /usr/local/sbin/smith-heartbeat
+          beat=$(docker exec smith sed -n 's/^smith_heartbeat_timestamp_seconds \([0-9]*\)$/\1/p' /var/lib/alloy/textfile/smith.prom 2>/dev/null || true)
+          if [ -z "$beat" ] || [ $(( $(docker exec smith date +%s) - beat )) -gt 120 ]; then
+            docker exec smith cat /var/lib/alloy/textfile/smith.prom 2>&1 || true
+            echo "::error file=$heartbeat::smith.prom does not hold a heartbeat from the last 2 minutes"
+            status=1
+          fi
+          if [ "$(docker exec smith systemctl is-active smith-heartbeat.timer)" != active ]; then
+            echo "::error file=platform/roles/smith_daemon/files/smith-heartbeat.timer::the heartbeat timer is not active"
             status=1
           fi
           exit "$status"
