@@ -1,6 +1,6 @@
 # Post-release checks
 
-What to check on the server once the deploy agent has applied a release, for changes that CI and `tofu plan` cannot prove. Each item names the change that added it. Once an item has passed on a deployed release, move it to [`post-release-checks/<version>/check-list.md`](post-release-checks/), ticked; the commands stay in the document of its domain. The checks of v0.3.0 to v0.3.2 are in [v0.3.0](post-release-checks/v0.3.0/check-list.md), [v0.3.1](post-release-checks/v0.3.1/check-list.md) and [v0.3.2](post-release-checks/v0.3.2/check-list.md); the items below are the ones still open.
+What to check on the server once the deploy agent has applied a release, for changes that CI and `tofu plan` cannot prove. Each item names the change that added it. Once an item has passed on a deployed release, move it to [`post-release-checks/<version>/check-list.md`](post-release-checks/), ticked; the commands stay in the document of its domain. The checks of v0.3.0 to v0.3.3 are in [v0.3.0](post-release-checks/v0.3.0/check-list.md), [v0.3.1](post-release-checks/v0.3.1/check-list.md), [v0.3.2](post-release-checks/v0.3.2/check-list.md) and [v0.3.3](post-release-checks/v0.3.3/check-list.md), which the owner reviews on 2026-12-04; the items below are the ones still open.
 
 Run every command from any machine on the LAN or the VPN. First, confirm the release is deployed:
 
@@ -66,13 +66,6 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-backup-accep
 - [ ] In `portfolio`, the work App pushes a branch and opens a pull request, but cannot push to `main`, nor merge, before or after the owner approves ([the commands](domains/ai.md#check-the-credentials-acceptance-criteria)). It needs the `smith: only the owner updates main` ruleset first ([Protect main of the pilot repositories](domains/ai.md#protect-main-of-the-pilot-repositories)): `portfolio` has only its own `protect-main`, which asks for no approval.
 
 ### smith runs the work container ([#153](https://github.com/JSisques/homelab/issues/153))
-
-- [ ] After the deploy of the release of [#196](https://github.com/JSisques/homelab/pull/196) ([ADR-0074](decisions/0074-smith-commits-as-the-owner-on-conventional-branches.md)), the next issue smith works ends in a pull request from `<type>/<n>-<slug>`, named after its first commit, whose commits are authored and committed as the owner; the open pull requests from `smith/<n>` are still worked on their branch and their issues are not taken again ([the commands](domains/ai.md#check-the-daemon-acceptance-criteria)):
-
-  ```bash
-  gh pr view -R JSisques/skills <pr> --json headRefName --jq .headRefName                                  # <type>/<number>-<slug>
-  gh api repos/JSisques/skills/pulls/<pr>/commits --jq '.[] | "\(.author.login) \(.committer.login)"'   # JSisques JSisques
-  ```
 
 - [ ] The first time a quota runs out, the journal shows `quota exhausted ... paused until`; if it shows a failed run instead, add the message Claude Code printed to `QUOTA_PATTERNS` in [`rules.py`](../ai/smith/daemon/src/smith_daemon/rules.py).
 
