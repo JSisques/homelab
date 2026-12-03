@@ -49,7 +49,7 @@ The owner's `ENGRAM_CLOUD_TOKEN` syncs only the projects of `ENGRAM_CLOUD_ALLOWE
 
 ### Traefik
 
-[`traefik.yaml`](../../ai/engram/traefik/traefik.yaml) opens `443` with a certificate for `engram.homelab.jsisques.net`, requested from Let's Encrypt with the DNS-01 challenge on Cloudflare, and renewed by Traefik before it expires. [`dynamic.yaml`](../../ai/engram/traefik/dynamic.yaml) routes that name to Engram Cloud. Any other name gets `404`. It has no dashboard and no plain HTTP port.
+[`traefik.yaml`](../../ai/engram/traefik/traefik.yaml) opens `443` with a certificate for `engram.homelab.jsisques.net`, requested from Let's Encrypt with the DNS-01 challenge on Cloudflare, and renewed by Traefik before it expires. Traefik does not check the challenge's TXT record itself before asking Let's Encrypt to validate it: the LAN answers every outgoing DNS query on port 53, even one sent to Cloudflare's own servers, and never shows the record, so that check always timed out (seen on the v0.3.0 deploy). It waits 30 seconds for Cloudflare to publish the record instead. [`dynamic.yaml`](../../ai/engram/traefik/dynamic.yaml) routes that name to Engram Cloud. Any other name gets `404`. It has no dashboard and no plain HTTP port.
 
 Its log shows the certificate request:
 
