@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/JSisques/homelab/compare/v0.3.2...v0.3.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai:** commit smith's work as the owner on branches named after its first commit ([#196](https://github.com/JSisques/homelab/issues/196)) ([f420feb](https://github.com/JSisques/homelab/commit/f420feba152c2254b04108bed48b7b84bcdbffa3))
+
 ## [0.3.2](https://github.com/JSisques/homelab/compare/v0.3.1...v0.3.2) (2026-12-03)
 
 
