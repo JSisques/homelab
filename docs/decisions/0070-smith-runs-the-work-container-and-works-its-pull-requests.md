@@ -1,6 +1,6 @@
 # ADR-0070: smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0074](0074-smith-commits-as-the-owner-on-conventional-branches.md): the commits carry the owner's identity, and the branch is `<type>/<n>-<slug>`, named after the first commit, instead of `smith/<n>`
 - **Date:** 2026-12-02
 - **Amends:** [ADR-0068](0068-smith-daemon-service-and-rules.md), on the daemon's user and what it may write
 - **Builds:** [ADR-0030](0030-hermes-issue-to-pull-request-agent.md), [ADR-0033](0033-hermes-models-and-budget.md), [ADR-0058](0058-smith-agent-daemon-and-work-container.md) and [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md), on how an issue becomes a pull request and how the review queue, the CI attempts and the quota are enforced

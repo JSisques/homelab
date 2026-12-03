@@ -7,6 +7,7 @@ from smith_daemon.rules import (
     ReviewJob,
     attempt_number,
     blocked_on_owner,
+    branch_name,
     failing_checks,
     issue_number,
     judge,
@@ -199,14 +200,51 @@ def test_an_issue_with_a_smith_pull_request_is_ignored():
     verdict = judge(issue(), [labelled()], OWNER, smith_pull_request=True)
     assert not verdict.accepted
     assert verdict.block_reason is None
-    assert "smith/7" in verdict.ignore_reason
+    assert verdict.ignore_reason == "a pull request of smith for #7 already exists"
 
 
-def test_the_issue_number_comes_from_a_smith_head_ref():
+def test_the_issue_number_comes_from_a_conventional_head_ref():
+    assert issue_number("feat/7-add-a-greeting") == 7
+    assert issue_number("fix/153") == 153
+    assert issue_number("chore/12-a1-b2") == 12
+
+
+def test_a_smith_head_ref_of_earlier_releases_still_names_its_issue():
     assert issue_number("smith/7") == 7
     assert issue_number("smith/153") == 153
-    assert issue_number("main") is None
-    assert issue_number("smith/x") is None
+
+
+def test_a_ref_without_an_issue_number_names_no_issue():
+    heads = ("main", "smith/x", "feat/add-a-greeting", "feat/7-", "Feat/7", "feat/7-Add", "a/b/7")
+    for head in heads:
+        assert issue_number(head) is None, head
+
+
+def test_the_branch_comes_from_the_first_commit_of_the_run():
+    assert branch_name(1, "feat: say hello") == "feat/1-say-hello"
+    assert (
+        branch_name(34, "feat(skills): add post-release-checks skill")
+        == "feat/34-add-post-release-checks-skill"
+    )
+    assert branch_name(9, "fix!: drop the old flag") == "fix/9-drop-the-old-flag"
+    assert branch_name(5, "Fix: Añadir árbol") == "fix/5-anadir-arbol"
+
+
+def test_a_subject_that_is_not_a_conventional_commit_gives_a_chore_branch():
+    assert branch_name(3, "Add the greeting") == "chore/3-add-the-greeting"
+
+
+def test_a_long_subject_is_cut_at_a_word_boundary():
+    name = branch_name(7, "feat: " + "word " * 20)
+    slug = name.removeprefix("feat/7-")
+    assert len(slug) <= 48
+    assert slug == "-".join(["word"] * 9)
+    assert issue_number(name) == 7
+
+
+def test_a_subject_without_letters_or_digits_gives_the_type_and_number_only():
+    assert branch_name(4, "docs: ¿?!") == "docs/4"
+    assert issue_number(branch_name(4, "docs: ¿?!")) == 4
 
 
 def test_the_first_attempt_is_one_without_attempt_comments():
@@ -260,8 +298,11 @@ def test_the_review_queue_takes_the_oldest_smith_pull_request_first():
     unknown = pr(number=23, head="smith/10", mergeable=None, checks=red)
     quiet = pr(number=24, head="smith/11")
     foreign = pr(number=25, head="main", checks=red)
-    jobs = pending([newer, older, stranger, unknown, quiet, foreign], BOT, OWNER)
-    assert [job.pr.number for job in jobs] == [20, 21]
+    conventional = pr(number=26, head="fix/12-a-bug", created=3, checks=red)
+    owners = pr(number=27, head="feat/13-mine", author=OWNER, checks=red)
+    prs = [newer, older, stranger, unknown, quiet, foreign, conventional, owners]
+    jobs = pending(prs, BOT, OWNER)
+    assert [job.pr.number for job in jobs] == [20, 21, 26]
     assert jobs[0].failing == ("python",)
     assert jobs[1].conflict
 

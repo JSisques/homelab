@@ -295,9 +295,11 @@ def test_an_app_author_from_graphql_gets_its_bot_suffix():
 def test_smith_pull_requests_carry_what_the_review_queue_reads():
     api = installed(FakeAPI())
     repo = "/repos/JSisques/skills"
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
     api.routes[("GET", f"{repo}/pulls?state=open&per_page=100")] = [
-        {"number": 9, "head": {"ref": "smith/7"}},
-        {"number": 10, "head": {"ref": "feature"}},
+        {"number": 9, "head": {"ref": "smith/7"}, "user": {"login": "jsisques-smith[bot]"}},
+        {"number": 10, "head": {"ref": "feature"}, "user": {"login": "jsisques-smith[bot]"}},
+        {"number": 11, "head": {"ref": "feat/8-mine"}, "user": {"login": "JSisques"}},
     ]
     api.routes[("GET", f"{repo}/pulls/9")] = {
         "head": {"ref": "smith/7", "sha": "abc"},
@@ -357,6 +359,57 @@ def test_smith_pull_requests_carry_what_the_review_queue_reads():
     assert [(c.name, c.conclusion) for c in pr.checks] == [("python", "failure"), ("lint", "")]
     assert [r.body for r in pr.reviews] == ["Needs work."]
     assert [(c.path, c.line, c.body) for c in pr.review_comments] == [("a.py", 3, "Off by one.")]
+
+
+def test_a_pull_request_of_smith_in_any_state_is_found_by_the_issue_its_head_names():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    api.routes[("GET", "/repos/JSisques/skills/pulls?state=all&per_page=100")] = Response(
+        [
+            {"number": 3, "head": {"ref": "feat/8-mine"}, "user": {"login": "JSisques"}},
+            {"number": 4, "head": {"ref": "smith/9"}, "user": {"login": "jsisques-smith[bot]"}},
+        ],
+        link='<https://api.github.com/repos/JSisques/skills/pulls?state=all&page=2>; rel="next"',
+    )
+    api.routes[("GET", "/repos/JSisques/skills/pulls?state=all&page=2")] = [
+        {"number": 5, "head": {"ref": "fix/7-a-bug"}, "user": {"login": "jsisques-smith[bot]"}},
+    ]
+    github = client(api)
+    assert github.has_smith_pull_request("JSisques/skills", 7)
+    assert github.has_smith_pull_request("JSisques/skills", 9)
+    assert not github.has_smith_pull_request("JSisques/skills", 8), "the owner's own"
+    assert not github.has_smith_pull_request("JSisques/skills", 6)
+
+
+def test_the_branch_that_names_an_issue_is_found_among_every_head():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/repos/JSisques/skills/git/matching-refs/heads/")] = [
+        {"ref": "refs/heads/main"},
+        {"ref": "refs/heads/feature-7"},
+        {"ref": "refs/heads/fix/7-a-bug"},
+        {"ref": "refs/heads/smith/9"},
+    ]
+    github = client(api)
+    assert github.issue_branch("JSisques/skills", 7) == "fix/7-a-bug"
+    assert github.issue_branch("JSisques/skills", 9) == "smith/9"
+    assert github.issue_branch("JSisques/skills", 8) is None
+
+
+def test_the_identity_is_the_users_name_and_noreply_email():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/users/JSisques")] = {"login": "JSisques", "id": 44, "name": "Javier P"}
+    api.routes[("GET", "/users/nameless")] = {"login": "nameless", "id": 45, "name": None}
+    github = client(api)
+    assert github.identity("JSisques/skills", "JSisques") == (
+        "Javier P",
+        "44+JSisques@users.noreply.github.com",
+    )
+    assert github.identity("JSisques/skills", "nameless") == (
+        "nameless",
+        "45+nameless@users.noreply.github.com",
+    )
+    github.identity("JSisques/skills", "JSisques")
+    assert [p for _, p, *_ in api.seen].count("/users/JSisques") == 1, "read once"
 
 
 def test_the_git_token_is_the_installation_token_and_is_never_logged(caplog):

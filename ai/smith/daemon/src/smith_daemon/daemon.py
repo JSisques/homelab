@@ -234,7 +234,7 @@ class Daemon:
         # is done, never run again.
         if self.github.has_smith_pull_request(repo, issue.number):
             self.github.remove_label(repo, issue.number, WORKING)
-            log.info("done %s: it has a `smith/%s` pull request", _ref(issue), issue.number)
+            log.info("done %s: it has a pull request of smith", _ref(issue))
             return False
         reason = change_reason(events, self.owner)
         if reason is None:
