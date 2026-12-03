@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/JSisques/homelab/compare/v0.3.0...v0.3.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai:** get Engram's certificate behind the LAN's DNS interception ([#190](https://github.com/JSisques/homelab/issues/190)) ([e0b2c42](https://github.com/JSisques/homelab/commit/e0b2c42cd891666b3f14cf3789875275b8e6f039))
+
 ## [0.3.0](https://github.com/JSisques/homelab/compare/v0.2.1...v0.3.0) (2026-12-03)
 
 
