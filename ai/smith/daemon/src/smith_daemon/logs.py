@@ -2,7 +2,7 @@
 systemd sends to the journal and Grafana Alloy to Loki.
 
 Every line has `level` and `msg`. While the daemon works on an issue, or on
-the pull request of its `smith/<n>` branch, it also has `issue`
+the pull request of the branch that names it, it also has `issue`
 (`owner/repo#n`), so one LogQL query finds every action and the quota of an
 issue: `{unit="smith-daemon.service"} | json | issue="JSisques/homelab#154"`.
 """

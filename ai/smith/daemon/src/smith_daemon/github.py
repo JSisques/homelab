@@ -31,6 +31,7 @@ from smith_daemon.model import (
     Review,
     ReviewComment,
 )
+from smith_daemon.rules import issue_number
 
 API_URL = "https://api.github.com"
 log = logging.getLogger("smith_daemon")
@@ -182,6 +183,7 @@ class GitHub:
         self._tokens: dict[int, tuple[str, float]] = {}
         self._installation_of: dict[str, int] = {}
         self._bot: str | None = None
+        self._identities: dict[str, tuple[str, str]] = {}
 
     # Transport
 
@@ -360,11 +362,16 @@ class GitHub:
             self._bot = f"{answer['slug']}[bot]"
         return self._bot
 
-    def bot_identity(self, repo: str) -> tuple[str, str]:
-        """The name and the noreply email smith's commits carry."""
-        login = self.bot_login()
-        answer, _ = self._send("GET", f"/users/{quote(login, safe='')}", self._auth(repo))
-        return login, f"{answer['id']}+{login}@users.noreply.github.com"
+    def identity(self, repo: str, login: str) -> tuple[str, str]:
+        """The name and the noreply email of the GitHub user `login`: smith's
+        commits carry the owner's as author and committer (ADR-0074). Its
+        profile name, or the login when it has none. Read once."""
+        if login not in self._identities:
+            answer, _ = self._send("GET", f"/users/{quote(login, safe='')}", self._auth(repo))
+            name = answer.get("name") or answer["login"]
+            email = f"{answer['id']}+{answer['login']}@users.noreply.github.com"
+            self._identities[login] = (name, email)
+        return self._identities[login]
 
     def git_token(self, repo: str) -> str:
         """The installation token git pushes and clones with. Never logged."""
@@ -380,28 +387,36 @@ class GitHub:
         item, _ = self._send("GET", f"/repos/{repo}/issues/{number}", self._auth(repo))
         return _issue(repo, item)
 
-    def has_branch(self, repo: str, branch: str) -> bool:
-        """Whether `branch` exists on GitHub. matching-refs answers a list,
-        empty or with longer names, never 404."""
-        path = f"/repos/{repo}/git/matching-refs/heads/{quote(branch)}"
+    def issue_branch(self, repo: str, number: int) -> str | None:
+        """The branch on GitHub whose name names issue `number`
+        (`<type>/<n>-<slug>`, or `smith/<n>` of earlier releases), if any.
+        matching-refs with an empty prefix answers every head, never 404."""
+        path = f"/repos/{repo}/git/matching-refs/heads/"
         answer, _ = self._send("GET", path, self._auth(repo))
-        return any(ref.get("ref") == f"refs/heads/{branch}" for ref in answer or [])
+        for ref in answer or []:
+            name = (ref.get("ref") or "").removeprefix("refs/heads/")
+            if issue_number(name) == number:
+                return name
+        return None
 
     def has_smith_pull_request(self, repo: str, number: int) -> bool:
-        """Whether a pull request from `smith/<number>` exists, in any state."""
-        owner = repo.split("/", 1)[0]
-        head = quote(f"{owner}:smith/{number}", safe="")
-        path = f"/repos/{repo}/pulls?head={head}&state=all&per_page=1"
-        answer, _ = self._send("GET", path, self._auth(repo))
-        return bool(answer)
+        """Whether a pull request of smith's app whose head names issue
+        `number` exists, in any state. The owner's own are never smith's."""
+        bot = self.bot_login()
+        return any(
+            _login(item.get("user")) == bot and issue_number(item["head"]["ref"]) == number
+            for item in self._all(f"/repos/{repo}/pulls?state=all&per_page=100", self._auth(repo))
+        )
 
     def smith_pull_requests(self, repo: str) -> list[PullRequest]:
-        """The open pull requests from a `smith/` branch, with what the review
-        queue reads: mergeability, labels, comments, reviews and checks."""
+        """The open pull requests of smith's app whose head names an issue,
+        with what the review queue reads: mergeability, labels, comments,
+        reviews and checks."""
         auth = self._auth(repo)
+        bot = self.bot_login()
         found = []
         for item in self._all(f"/repos/{repo}/pulls?state=open&per_page=100", auth):
-            if not item["head"]["ref"].startswith("smith/"):
+            if _login(item.get("user")) != bot or issue_number(item["head"]["ref"]) is None:
                 continue
             number = item["number"]
             detail, _ = self._send("GET", f"/repos/{repo}/pulls/{number}", auth)

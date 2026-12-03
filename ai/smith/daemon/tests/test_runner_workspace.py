@@ -244,9 +244,9 @@ class Git:
 def test_the_token_reaches_git_only_through_the_environment(tmp_path):
     git = Git()
     workspace = Workspace(tmp_path, git=git)
-    run = workspace.prepare("JSisques/skills", 7, "ghs_secret", "main", ("bot", "b@x"), False)
+    run = workspace.prepare("JSisques/skills", 7, "ghs_secret", "main", ("Owner", "o@x"), None)
     workspace.collect(run)
-    workspace.push(run, "ghs_secret")
+    workspace.push(run, "ghs_secret", "feat/7-one")
     for argv, env, _ in git.seen:
         assert not any("ghs_secret" in part for part in argv)
         assert not any("ghs_secret" in value for value in env.values())
@@ -259,9 +259,9 @@ def test_the_token_reaches_git_only_through_the_environment(tmp_path):
 def test_work_is_fetched_over_file_and_pushed_without_force(tmp_path):
     git = Git()
     workspace = Workspace(tmp_path, git=git)
-    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), False)
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("Owner", "o@x"), None)
     assert workspace.collect(run) == ["feat: one", "fix: two"]
-    workspace.push(run, "t")
+    workspace.push(run, "t", "feat/7-one")
     fetch = next(argv for argv, _, _ in git.seen if "fetch" in argv)
     assert f"file://{run.work}" in fetch
     push = next(argv for argv, _, cwd in git.seen if "push" in argv)
@@ -271,14 +271,14 @@ def test_work_is_fetched_over_file_and_pushed_without_force(tmp_path):
 
 def test_a_rewritten_branch_gives_nothing_to_push(tmp_path):
     workspace = Workspace(tmp_path, git=Git(ancestor=False))
-    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), False)
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("Owner", "o@x"), None)
     assert workspace.collect(run) == []
 
 
 def test_a_git_file_in_work_is_never_followed(tmp_path):
     git = Git()
     workspace = Workspace(tmp_path, git=git)
-    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), False)
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("Owner", "o@x"), None)
     (run.work / ".git").rmdir()
     (run.work / ".git").write_text("gitdir: /var/lib/smith-daemon/elsewhere.git\n")
     assert workspace.collect(run) == []
@@ -287,14 +287,52 @@ def test_a_git_file_in_work_is_never_followed(tmp_path):
 
 def test_review_work_checks_out_the_existing_branch(tmp_path):
     git = Git()
-    Workspace(tmp_path, git=git).prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), True)
+    workspace = Workspace(tmp_path, git=git)
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("Owner", "o@x"), "fix/7-a-bug")
     checkout = next(argv for argv, _, _ in git.seen if "checkout" in argv)
-    assert checkout[-2:] == ["smith/7", "origin/smith/7"]
+    assert checkout[-3:] == ["-B", "fix/7-a-bug", "origin/fix/7-a-bug"]
+    workspace.collect(run)
+    fetch = next(argv for argv, _, _ in git.seen if "fetch" in argv)
+    assert "+refs/heads/fix/7-a-bug:refs/smith/candidate" in fetch
+
+
+def test_review_work_on_a_smith_branch_of_earlier_releases_checks_it_out(tmp_path):
+    git = Git()
+    Workspace(tmp_path, git=git).prepare("JSisques/skills", 7, "t", "main", ("O", "o@x"), "smith/7")
+    checkout = next(argv for argv, _, _ in git.seen if "checkout" in argv)
+    assert checkout[-3:] == ["-B", "smith/7", "origin/smith/7"]
+
+
+def test_issue_work_starts_a_local_branch_from_the_base(tmp_path):
+    git = Git()
+    workspace = Workspace(tmp_path, git=git)
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("Owner", "o@x"), None)
+    checkout = next(argv for argv, _, _ in git.seen if "checkout" in argv)
+    assert checkout[-3:] == ["-b", run.local, "origin/main"]
+    assert not run.local.startswith("smith/")
+
+
+def test_the_push_goes_to_the_head_it_is_given(tmp_path):
+    git = Git()
+    workspace = Workspace(tmp_path, git=git)
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("Owner", "o@x"), None)
+    workspace.collect(run)
+    workspace.push(run, "t", "feat/7-one")
+    push = next(argv for argv, _, _ in git.seen if "push" in argv)
+    assert push[-1] == "refs/smith/candidate:refs/heads/feat/7-one"
+
+
+def test_the_commits_of_a_run_carry_the_identity_it_is_given(tmp_path):
+    git = Git()
+    workspace = Workspace(tmp_path, git=git)
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("Javier", "1+JSisques@x"), None)
+    configs = [argv[-2:] for argv, _, cwd in git.seen if argv[1] == "config" and cwd == run.work]
+    assert configs == [["user.name", "Javier"], ["user.email", "1+JSisques@x"]]
 
 
 def test_the_run_directory_is_removed(tmp_path):
     workspace = Workspace(tmp_path, git=Git())
-    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("bot", "b@x"), False)
+    run = workspace.prepare("JSisques/skills", 7, "t", "main", ("Owner", "o@x"), None)
     assert run.root.exists()
     workspace.remove(run)
     assert not run.root.exists()

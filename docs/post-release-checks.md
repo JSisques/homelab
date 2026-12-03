@@ -255,7 +255,7 @@ After the deploy, once the `smith work container image` workflow has published t
   # 1000:docker
   ```
 
-- [ ] A test issue in `skills`, labelled `smith` by the owner, ends in a pull request from `smith/<n>` that closes it, with the owner asked to review it ([the commands](domains/ai.md#check-the-daemon-acceptance-criteria)).
+- [ ] A test issue in `skills`, labelled `smith` by the owner, ends in a pull request that closes it, with the owner asked to review it; from `smith/<n>` before the release of [ADR-0074](decisions/0074-smith-commits-as-the-owner-on-conventional-branches.md), from `<type>/<n>-<slug>` with commits authored and committed as the owner after it ([the commands](domains/ai.md#check-the-daemon-acceptance-criteria)).
 - [ ] No container is left after the run: `docker ps -a --filter label=smith.run=1` prints nothing, and `/var/lib/smith-daemon/runs/` holds no clone.
 - [ ] The first time a quota runs out, the journal shows `quota exhausted ... paused until`; if it shows a failed run instead, add the message Claude Code printed to `QUOTA_PATTERNS` in [`rules.py`](../ai/smith/daemon/src/smith_daemon/rules.py).
 
