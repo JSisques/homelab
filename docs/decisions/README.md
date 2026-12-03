@@ -74,11 +74,11 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md) | The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder | Amended by ADR-0069, ADR-0073, ADR-0077 |
 | [0068](0068-smith-daemon-service-and-rules.md) | smith's daemon is a systemd service with Debian's python3-cryptography, and reads who changed an issue from its timeline and its edit history | Amended by ADR-0070, ADR-0071 |
 | [0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md) | The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude | Amended by ADR-0078 |
-| [0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md) | smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts | Amended by ADR-0074 |
+| [0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md) | smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts | Amended by ADR-0074, ADR-0080 |
 | [0071](0071-smith-notifies-on-telegram-and-logs-json-by-issue.md) | smith notifies the owner on Telegram through Squid, and logs one JSON line per event with the issue and the tokens of each run | Accepted |
 | [0072](0072-smith-heartbeat-and-probes-of-release-3.md) | smith's heartbeat is a file its daemon beats and a root timer publishes, and the blackbox exporter resolves names with AdGuard Home | Accepted |
 | [0073](0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) | smith reaches GHCR only through a registry port of the egress proxy that only its Docker daemon uses | Accepted |
-| [0074](0074-smith-commits-as-the-owner-on-conventional-branches.md) | smith commits as the owner, on branches named after the first commit | Accepted |
+| [0074](0074-smith-commits-as-the-owner-on-conventional-branches.md) | smith commits as the owner, on branches named after the first commit | Amended by ADR-0080 |
 | [0075](0075-dns-01-without-a-local-propagation-check.md) | The DNS-01 challenge waits for Cloudflare instead of checking the TXT record from the LAN | Accepted |
 | [0076](0076-post-release-checks-archived-per-release.md) | Post-release checks are archived per release, under the release that brought each change | Accepted |
 | [0077](0077-smith-work-container-image-holds-only-what-it-runs.md) | The smith work container image holds only what it runs, below a size CI enforces | Accepted |
