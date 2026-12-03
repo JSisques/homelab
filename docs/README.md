@@ -11,6 +11,7 @@ Everything about this homelab is documented here. If it is not in `docs/`, it do
 | [repository.md](repository.md) | How this GitHub repository is configured |
 | [open-questions.md](open-questions.md) | What is still undecided |
 | [post-release-checks.md](post-release-checks.md) | What to check on the server once a release is deployed |
+| [post-release-checks/](post-release-checks/) | The checks that passed on each deployed release, one `<version>/check-list.md` per release |
 | [decisions/](decisions/README.md) | Why each decision was made (Architecture Decision Records) |
 
 ## Documentation policy
@@ -23,7 +24,7 @@ Everything about this homelab is documented here. If it is not in `docs/`, it do
 | Add, change, or remove a domain or service | [`domains.md`](domains.md) and `docs/domains/<domain>.md` |
 | Change how deployment, releases, or recovery work | [`architecture.md`](architecture.md) |
 | Change GitHub settings, CI, or branch protection | [`repository.md`](repository.md) |
-| Ship a change that can only be checked once a release is deployed | [`post-release-checks.md`](post-release-checks.md), as commands with their expected output |
+| Ship a change that can only be checked once a release is deployed | [`post-release-checks.md`](post-release-checks.md), as commands with their expected output; once checked, move them to `post-release-checks/<version>/check-list.md` |
 | Add a manual step of any kind | The document of the area it belongs to, as exact commands |
 | Resolve an open question | Remove it from [`open-questions.md`](open-questions.md) and link the ADR that answers it |
 
