@@ -13,13 +13,13 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0007](0007-encrypted-remote-state.md) | Encrypted remote infrastructure state | Accepted |
 | [0008](0008-release-versioning.md) | Release versioning and the major-version gate | Accepted |
 | [0009](0009-roll-forward.md) | Roll forward instead of rollback | Accepted |
-| [0010](0010-vpn-only-access.md) | VPN-only access | Accepted (VPN layout proposed) |
+| [0010](0010-vpn-only-access.md) | VPN-only access | Accepted (friends VPN proposed), amended by ADR-0083 |
 | [0011](0011-greenfield-bootstrap.md) | Greenfield start and bootstrap | Accepted |
-| [0012](0012-rollout-order.md) | Rollout order: one domain per release | Amended by ADR-0059 |
+| [0012](0012-rollout-order.md) | Rollout order: one domain per release | Amended by ADR-0059, ADR-0081 |
 | [0013](0013-first-version-and-pre-1-0-behaviour.md) | First version and pre-1.0 behaviour | Accepted |
 | [0014](0014-dependency-updates-with-renovate.md) | Dependency updates with Renovate | Accepted |
 | [0015](0015-automated-proxmox-host.md) | Automated Proxmox host | Accepted |
-| [0016](0016-host-reboot-maintenance-window.md) | Host reboot maintenance window | Accepted |
+| [0016](0016-host-reboot-maintenance-window.md) | Host reboot maintenance window | Amended by ADR-0085 |
 | [0017](0017-platform-includes-the-host.md) | `platform/` includes the Proxmox host | Accepted |
 | [0018](0018-state-bucket-on-aws-s3.md) | State bucket on AWS S3 | Accepted |
 | [0019](0019-diagrams-as-code-with-mermaid.md) | Diagrams as code with Mermaid | Accepted |
@@ -40,7 +40,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0034](0034-per-lxc-secrets.md) | Each LXC receives only the secrets it declares | Accepted |
 | [0035](0035-hermes-credentials.md) | Hermes credentials are generated once from the owner's PC and stored in the `.env` | Amended by ADR-0058, ADR-0069 |
 | [0036](0036-opentofu-root-module-at-repository-root.md) | The OpenTofu root module lives at the repository root | Accepted |
-| [0037](0037-tailscale-second-access-path.md) | Tailscale is a second access path alongside WireGuard | Accepted (placement proposed) |
+| [0037](0037-tailscale-second-access-path.md) | Tailscale is a second access path alongside WireGuard | Amended by ADR-0082 |
 | [0038](0038-ansible-reaches-lxc-through-the-host.md) | Ansible reaches every LXC through the Proxmox host, with `pct exec` | Accepted |
 | [0039](0039-deployed-version-record.md) | The agent records the deployed version in a file, and ignores an older latest release | Accepted |
 | [0040](0040-held-release-record.md) | The agent records a held release in a file, and holds it without failing | Accepted |
@@ -85,6 +85,11 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0078](0078-tools-of-the-smith-work-container.md) | A tool joins the smith work container only if it runs inside it and sends nothing out; language servers and a local Playwright are the first | Accepted |
 | [0079](0079-deploy-progress-while-a-release-is-applied.md) | The deploy agent publishes its progress while it applies a release | Accepted |
 | [0080](0080-redo-a-smith-issue-by-closing-its-pull-request.md) | The owner asks smith to redo an issue by closing its pull request without merging it | Accepted |
+| [0081](0081-release-4-builds-the-rest-of-network.md) | Release 4 builds the rest of `network`, starting with Tailscale | Accepted |
+| [0082](0082-tailscale-subnet-router-in-userspace-networking.md) | Tailscale is a subnet router in its own LXC, in userspace networking, with its policy managed by OpenTofu | Accepted |
+| [0083](0083-admin-wireguard-vpn-configured-from-git.md) | The admin WireGuard VPN runs in the kernel, in its own LXC, with its peers and rules in Git | Accepted |
+| [0084](0084-shared-traefik-and-homepage-from-one-list-of-routes.md) | The shared Traefik and homepage run in one LXC, configured from one list of routes | Accepted |
+| [0085](0085-dns-while-the-host-is-down.md) | The LAN accepts no DNS during planned host reboots, and falls back to the router by hand when the host fails | Accepted |
 
 ## Statuses
 
