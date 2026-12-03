@@ -1,6 +1,6 @@
 # ADR-0044: The agent publishes its state in one textfile at the end of every run
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0079](0079-deploy-progress-while-a-release-is-applied.md): a second textfile publishes the progress of a deploy while it runs
 - **Date:** 2026-11-29
 - **Extends:** [ADR-0005](0005-deploy-observability.md), which lists the four metrics the agent publishes through Alloy without naming them or saying when they are written
 

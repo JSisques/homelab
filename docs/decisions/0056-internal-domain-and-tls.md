@@ -1,6 +1,6 @@
 # ADR-0056: Services are named under `homelab.jsisques.net`, resolved only by AdGuard, with Let's Encrypt certificates from the DNS-01 challenge
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0075](0075-dns-01-without-a-local-propagation-check.md): Traefik waits for Cloudflare instead of checking the TXT record from the LAN
 - **Date:** 2026-11-30
 - **Answers:** the internal domain and TLS left open by [ADR-0022](0022-ip-addressing-plan.md)
 
