@@ -1,6 +1,6 @@
 # Post-release checks: v0.2.1
 
-Checks run on the server after v0.2.1 was deployed, archived as they stood when they left the live list in [#166](https://github.com/JSisques/homelab/pull/166). Every ticked item passed on the deployed v0.2.1 (CT 202 `monitoring`). "Agent of the release" could only be checked on the deploy of the next release, so it stays unticked here and moved to [post-release-checks.md](../../post-release-checks.md).
+Checks run on the server after v0.2.1 was deployed, archived as they stood when they left the live list in [#166](https://github.com/JSisques/homelab/pull/166). Every ticked item passed on the deployed v0.2.1 (CT 202 `monitoring`). All of them shipped in v0.2.0 but were first checked on v0.2.1, so there is no separate list for v0.2.0; v0.1.0 had no post-release checks. "Agent of the release" could only be checked on the deploy of the next release, so it stays unticked here and moved to [post-release-checks.md](../../post-release-checks.md).
 
 `FilesystemAlmostFull` fired for the host's `/mnt/pve/nas` at 99%: the alert worked, the NAS needed space.
 
