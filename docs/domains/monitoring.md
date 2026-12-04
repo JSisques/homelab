@@ -312,13 +312,13 @@ Then open `http://192.168.0.202:3000/d/deploy-agent` and check that it shows tha
 
 ### Availability dashboard
 
-The state and history of every [availability check](#checks), at `http://192.168.0.202:3000/d/availability`. It replaces a status page ([ADR-0047](../decisions/0047-monitoring-stack.md)). It reads the `blackbox` job of [Prometheus](#scrape-targets), the same series as the [availability alert](#availability-alert), one row or bar per URL, so a new check appears in it after the deploy that adds it, with no change to the dashboard.
+The state and history of every [availability check](#checks), at `http://192.168.0.202:3000/d/availability`. It replaces a status page ([ADR-0047](../decisions/0047-monitoring-stack.md)). It reads the `blackbox` job of [Prometheus](#scrape-targets), the same series as the [availability alert](#availability-alert), one row or bar per check, named by its `service` label ([Checks](#checks)). The name comes from the scrape configuration, not from the dashboard, so a new check appears in it after the deploy that adds it, with no change to the dashboard. Every panel lists the checks in the order of their names, `AdGuard primary` first and `Proxmox` last, with a `Join by field` and an `Organize fields by name` transformation sorting by the `service` label.
 
 | Panel | What it shows |
 |-------|---------------|
-| Checks | The result of the last check of each URL: `Up` in green, `Down` in red, as `ProbeFailed` will fire after 3 minutes `Down` |
+| Checks | The result of the last check of each service: `Up` in green, `Down` in red, as `ProbeFailed` will fire after 3 minutes `Down` |
 | Check history | The result of each check over the time range: green while `Up`, red while `Down` |
-| Availability | The share of the checks of each URL that succeeded over the time range: green at 100%, orange below |
+| Availability | The share of the checks of each service that succeeded over the time range: green at 100%, orange below |
 | Response time | How long each check took, from the request to the answer. A check gives up after the 5 seconds of its module |
 
 Like `ProbeFailed`, every panel but Response time counts a check as `Down` while the blackbox exporter does not answer (`up{job="blackbox"} == 0`), so the checks cannot stop silently.
@@ -332,11 +332,12 @@ After a deploy of the release that adds it, with the same variables as the [LXC 
 curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/dashboards/uid/availability" | jq -r '"\(.dashboard.title) \(.meta.folderUid) \(.meta.provisioned)"'
 # Availability homelab true
 
-# Its Checks panel reads every check, Up
+# Its Checks panel reads every check, by its service, Up
 curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
-  -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"max by (instance) (probe_success{job=\"blackbox\"} or on(instance) up{job=\"blackbox\"})","instant":true}]}' \
-  | jq -r '.results.A.frames[] | "\(.schema.fields[1].labels.instance) \(.data.values[1][0])"'
-# http://192.168.0.202:3000/api/health 1, http://192.168.0.202:9090/-/healthy 1, https://192.168.0.200:8006/ 1
+  -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"})","instant":true}]}' \
+  | jq -r '.results.A.frames[] | "\(.schema.fields[1].labels.service) \(.data.values[1][0])"' | sort
+# AdGuard primary 1, AdGuard replica 1, Egress proxy 1, Egress proxy registry 1,
+# Engram Cloud 1, Grafana 1, Prometheus 1, Proxmox 1
 
 # A failing check is red at a glance: stop the blackbox exporter, so every
 # check fails, and start it again within 2 minutes, before ProbeFailed fires
@@ -344,7 +345,7 @@ ssh root@192.168.0.200 'pct exec 202 -- docker stop services-blackbox-1'
 ssh root@192.168.0.200 'pct exec 202 -- docker start services-blackbox-1'
 ```
 
-Open `http://192.168.0.202:3000/d/availability` before starting the exporter again: within 30 seconds every check shows `Down` in red. After the start, they turn `Up` in green within 30 seconds, and Check history shows the red stretch.
+Open `http://192.168.0.202:3000/d/availability` before starting the exporter again: within 30 seconds every check shows `Down` in red. After the start, they turn `Up` in green within 30 seconds, and Check history shows the red stretch. Checks, Check history, Availability and Response time show the names of the [Checks](#checks) table, from `AdGuard primary` to `Proxmox`, in the same order.
 
 ### Admin user
 
@@ -414,30 +415,30 @@ Checks that services answer, from the outside, as a user reaches them ([ADR-0047
 
 ### Checks
 
-The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), each with the `module` label of its group. The `instance` label is the target probed: a URL, or an address and port.
+The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), each with two labels set next to it: `module`, the module it is probed with, and `service`, the name of the check in the [availability dashboard](#availability-dashboard) and the [availability alert](#availability-alert). Both are on `probe_success` and on `up`. The `instance` label is the target probed: a URL, or an address and port.
 
-| Service | Target | Module |
-|---------|--------|--------|
-| Grafana | `http://192.168.0.202:3000/api/health` | `http_2xx` |
-| Prometheus | `http://192.168.0.202:9090/-/healthy` | `http_2xx` |
-| Engram Cloud | `https://engram.homelab.jsisques.net/health` | `http_2xx`: through Traefik, by the name AdGuard Home resolves, with its Let's Encrypt certificate verified ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)). Its certificate is watched by the [certificate alert](#certificate-alert) |
-| Proxmox web interface | `https://192.168.0.200:8006/` | `http_2xx_self_signed`: the host serves a self-signed certificate. Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
-| AdGuard Home, the primary | `192.168.0.203:53` | `dns_engram`: each replica is its own check, so one that stops answering, or lost the `engram` record, is named ([ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md)) |
-| AdGuard Home, the replica | `192.168.0.204:53` | `dns_engram` |
-| Egress proxy | `192.168.0.206:3128` | `tcp_connect`: Squid refuses every client but smith after the connection, so the check only knows its port is open ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
-| Egress proxy, registry port | `192.168.0.206:3129` | `tcp_connect`: the port smith's Docker daemon pulls images through ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)) |
+| `service` | Target | Module |
+|-----------|--------|--------|
+| `Grafana` | `http://192.168.0.202:3000/api/health` | `http_2xx` |
+| `Prometheus` | `http://192.168.0.202:9090/-/healthy` | `http_2xx` |
+| `Engram Cloud` | `https://engram.homelab.jsisques.net/health` | `http_2xx`: through Traefik, by the name AdGuard Home resolves, with its Let's Encrypt certificate verified ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)). Its certificate is watched by the [certificate alert](#certificate-alert) |
+| `Proxmox` | `https://192.168.0.200:8006/`, the web interface | `http_2xx_self_signed`: the host serves a self-signed certificate. Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
+| `AdGuard primary` | `192.168.0.203:53` | `dns_engram`: each replica is its own check, so one that stops answering, or lost the `engram` record, is named ([ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md)) |
+| `AdGuard replica` | `192.168.0.204:53` | `dns_engram` |
+| `Egress proxy` | `192.168.0.206:3128` | `tcp_connect`: Squid refuses every client but smith after the connection, so the check only knows its port is open ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
+| `Egress proxy registry` | `192.168.0.206:3129` | `tcp_connect`: the port smith's Docker daemon pulls images through ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)) |
 
-The targets are the addresses a user reaches, so a check also fails when the published port does. The addresses of AdGuard Home and the egress proxy come from their inventories. With both AdGuard Home replicas down, the Engram check fails too, as it does for the LAN's clients. To add a check, add its target to the group of its module, or a new group with a new module in `blackbox.yaml`. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard.
+The targets are the addresses a user reaches, so a check also fails when the published port does. The addresses of AdGuard Home and the egress proxy come from their inventories. With both AdGuard Home replicas down, the Engram check fails too, as it does for the LAN's clients. To add a check, add an entry with its target, its `module` and its `service`, with a new module in `blackbox.yaml` if none fits. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard. A check with no `service` label is named after its target, by a relabel rule of the job, so it still has its own row.
 
 ### Availability alert
 
-[`rules/availability.yaml`](../../monitoring/monitoring/prometheus/rules/availability.yaml) has one alert, `ProbeFailed`, for a check that fails for 3 minutes in a row. It also fires for every check when the blackbox exporter does not answer, so the checks cannot stop silently. Its labels are `job`, `instance`, the URL, and `module`, so each URL is its own message on Telegram, and so is its resolution.
+[`rules/availability.yaml`](../../monitoring/monitoring/prometheus/rules/availability.yaml) has one alert, `ProbeFailed`, for a check that fails for 3 minutes in a row. It also fires for every check when the blackbox exporter does not answer, so the checks cannot stop silently. Its labels are `job`, `instance`, the target probed, `module` and `service`, so each check is its own message on Telegram, and so is its resolution. Its summary names the service, such as `Egress proxy has failed its availability check for 3 minutes`, and the message lists the labels, so the target probed is in it too.
 
 | Expression | `for` |
 |------------|-------|
 | `probe_success{job="blackbox"} == 0 or up{job="blackbox"} == 0` | 3 minutes |
 
-Its unit tests, [`monitoring/tests/availability.yaml`](../../monitoring/tests/availability.yaml), cover a check that fails, one that recovers before 3 minutes, a DNS check of one replica and the TCP check of the proxy that fail, and the exporter down.
+Its unit tests, [`monitoring/tests/availability.yaml`](../../monitoring/tests/availability.yaml), cover a check that fails, one that recovers before 3 minutes, a DNS check of one replica and the TCP check of the proxy that fail, and the exporter down, each with the `service` label in the alert's labels and summary.
 
 ### Check the blackbox exporter acceptance criteria
 
@@ -492,6 +493,23 @@ curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.grou
 ssh root@192.168.0.200 'pct exec 207 -- systemctl stop smith-daemon.path smith-daemon.service'
 ssh root@192.168.0.200 'pct exec 207 -- systemctl start smith-daemon.path'
 ```
+
+### Check the service names acceptance criteria
+
+After a deploy of the release that names the checks after their services ([#197](https://github.com/JSisques/homelab/issues/197)), from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# One series per service of the Checks table, every one 1
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=max by (service) (probe_success{job="blackbox"})' | jq -r '.data.result[] | "\(.metric.service) \(.value[1])"' | sort
+# AdGuard primary 1, AdGuard replica 1, Egress proxy 1, Egress proxy registry 1,
+# Engram Cloud 1, Grafana 1, Prometheus 1, Proxmox 1
+
+# up carries the same names
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=count by (service) (up{job="blackbox"})' | jq -r '.data.result[].metric.service' | sort
+# the same eight names
+```
+
+Then open `http://192.168.0.202:3000/d/availability`: Checks, Check history, Availability and Response time show the eight names, from `AdGuard primary` to `Proxmox`, in the same order.
 
 ## Deploy alerts
 

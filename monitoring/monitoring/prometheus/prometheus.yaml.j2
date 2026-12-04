@@ -32,36 +32,51 @@ scrape_configs:
 {% endfor %}
 
   # Availability checks: the blackbox exporter of the same Compose project
-  # probes each target with the module of its group (blackbox/blackbox.yaml).
-  # The instance label is the target probed. A check fails the ProbeFailed
-  # alert (rules/availability.yaml), and a certificate of an http_2xx check
-  # about to expire the CertificateExpiringSoon alert
+  # probes each target with its module (blackbox/blackbox.yaml). The service
+  # label names the check, in the availability dashboard and the ProbeFailed
+  # message; the instance label is the target probed. A check fails the
+  # ProbeFailed alert (rules/availability.yaml), and a certificate of an
+  # http_2xx check about to expire the CertificateExpiringSoon alert
   # (rules/certificates.yaml).
   - job_name: blackbox
     metrics_path: /probe
     static_configs:
-      - targets:
-          - http://192.168.0.202:3000/api/health  # Grafana
-          - http://192.168.0.202:9090/-/healthy   # Prometheus
-          # Engram Cloud through Traefik, by the name AdGuard Home resolves,
-          # with its Let's Encrypt certificate verified (ADR-0057).
-          - https://engram.homelab.jsisques.net/health
+      - targets: ["http://192.168.0.202:3000/api/health"]
         labels:
           module: http_2xx
-      - targets:
-          - https://192.168.0.200:8006/  # Proxmox web interface
+          service: Grafana
+      - targets: ["http://192.168.0.202:9090/-/healthy"]
+        labels:
+          module: http_2xx
+          service: Prometheus
+      # Through Traefik, by the name AdGuard Home resolves, with its Let's
+      # Encrypt certificate verified (ADR-0057).
+      - targets: ["https://engram.homelab.jsisques.net/health"]
+        labels:
+          module: http_2xx
+          service: Engram Cloud
+      # The web interface, with the host's self-signed certificate.
+      - targets: ["https://192.168.0.200:8006/"]
         labels:
           module: http_2xx_self_signed
-      - targets:
-          - {{ hostvars['adguard-home-1'].ip }}:53  # AdGuard Home, the primary
-          - {{ hostvars['adguard-home-2'].ip }}:53  # AdGuard Home, the replica
+          service: Proxmox
+      - targets: ["{{ hostvars['adguard-home-1'].ip }}:53"]
         labels:
           module: dns_engram
-      - targets:
-          - {{ hostvars['egress-proxy'].ip }}:{{ hostvars['egress-proxy'].squid_port | default(3128) }}  # Squid, the egress proxy
-          - {{ hostvars['egress-proxy'].ip }}:{{ hostvars['egress-proxy'].squid_registry_port | default(3129) }}  # Squid's registry port, for smith's Docker daemon (ADR-0073)
+          service: AdGuard primary
+      - targets: ["{{ hostvars['adguard-home-2'].ip }}:53"]
+        labels:
+          module: dns_engram
+          service: AdGuard replica
+      - targets: ["{{ hostvars['egress-proxy'].ip }}:{{ hostvars['egress-proxy'].squid_port | default(3128) }}"]
         labels:
           module: tcp_connect
+          service: Egress proxy
+      # Squid's registry port, for smith's Docker daemon (ADR-0073).
+      - targets: ["{{ hostvars['egress-proxy'].ip }}:{{ hostvars['egress-proxy'].squid_registry_port | default(3129) }}"]
+        labels:
+          module: tcp_connect
+          service: Egress proxy registry
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
@@ -69,5 +84,10 @@ scrape_configs:
         target_label: __param_module
       - source_labels: [__param_target]
         target_label: instance
+      # A check with no service label is named after its target, so it still
+      # has its own row in the dashboard.
+      - source_labels: [service, __param_target]
+        regex: ";(.+)"
+        target_label: service
       - target_label: __address__
         replacement: blackbox:9115

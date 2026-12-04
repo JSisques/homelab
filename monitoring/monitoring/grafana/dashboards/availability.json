@@ -18,18 +18,22 @@
       "id": 1,
       "type": "stat",
       "title": "Checks",
-      "description": "The result of the last check of each URL: Up in green, Down in red. Every check is Down while the blackbox exporter does not answer. The ProbeFailed alert fires after 3 minutes Down.",
+      "description": "The result of the last check of each service, by the service label of the scrape config, in the order of their names: Up in green, Down in red. Every check is Down while the blackbox exporter does not answer. The ProbeFailed alert fires after 3 minutes Down.",
       "gridPos": { "x": 0, "y": 0, "w": 24, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "max by (instance) (probe_success{job=\"blackbox\"} or on(instance) up{job=\"blackbox\"})",
-          "legendFormat": "{{instance}}",
+          "expr": "max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"})",
+          "legendFormat": "{{service}}",
           "instant": true,
           "range": false
         }
+      ],
+      "transformations": [
+        { "id": "joinByField", "options": { "byField": "Time", "mode": "outer" } },
+        { "id": "organize", "options": { "orderByMode": "auto", "orderBy": [{ "type": "label", "name": "service", "desc": false }] } }
       ],
       "fieldConfig": {
         "defaults": {
@@ -56,17 +60,21 @@
       "id": 2,
       "type": "state-timeline",
       "title": "Check history",
-      "description": "The result of each check over the time range, as Prometheus scraped it every 15 seconds: Up in green, Down in red.",
+      "description": "The result of each check over the time range, in the order of their names, as Prometheus scraped it every 15 seconds: Up in green, Down in red.",
       "gridPos": { "x": 0, "y": 5, "w": 24, "h": 7 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "max by (instance) (probe_success{job=\"blackbox\"} or on(instance) up{job=\"blackbox\"})",
-          "legendFormat": "{{instance}}",
+          "expr": "max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"})",
+          "legendFormat": "{{service}}",
           "range": true
         }
+      ],
+      "transformations": [
+        { "id": "joinByField", "options": { "byField": "Time", "mode": "outer" } },
+        { "id": "organize", "options": { "orderByMode": "auto", "orderBy": [{ "type": "label", "name": "service", "desc": false }] } }
       ],
       "fieldConfig": {
         "defaults": {
@@ -91,18 +99,22 @@
       "id": 3,
       "type": "bargauge",
       "title": "Availability",
-      "description": "The share of the checks of each URL that succeeded over the time range: green at 100%, orange below. Time while the blackbox exporter did not answer counts as Down.",
+      "description": "The share of the checks of each service that succeeded over the time range: green at 100%, orange below. Time while the blackbox exporter did not answer counts as Down.",
       "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "avg_over_time(max by (instance) (probe_success{job=\"blackbox\"} or on(instance) up{job=\"blackbox\"})[$__range:15s])",
-          "legendFormat": "{{instance}}",
+          "expr": "avg_over_time(max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"})[$__range:15s])",
+          "legendFormat": "{{service}}",
           "instant": true,
           "range": false
         }
+      ],
+      "transformations": [
+        { "id": "joinByField", "options": { "byField": "Time", "mode": "outer" } },
+        { "id": "organize", "options": { "orderByMode": "auto", "orderBy": [{ "type": "label", "name": "service", "desc": false }] } }
       ],
       "fieldConfig": {
         "defaults": {
@@ -129,17 +141,21 @@
       "id": 4,
       "type": "timeseries",
       "title": "Response time",
-      "description": "How long each check took, from the request to the answer, as the blackbox exporter measured it. A check gives up after 5 seconds.",
+      "description": "How long each check took, in the order of their names, from the request to the answer, as the blackbox exporter measured it. A check gives up after 5 seconds.",
       "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "probe_duration_seconds{job=\"blackbox\"}",
-          "legendFormat": "{{instance}}",
+          "expr": "max by (service) (probe_duration_seconds{job=\"blackbox\"})",
+          "legendFormat": "{{service}}",
           "range": true
         }
+      ],
+      "transformations": [
+        { "id": "joinByField", "options": { "byField": "Time", "mode": "outer" } },
+        { "id": "organize", "options": { "orderByMode": "auto", "orderBy": [{ "type": "label", "name": "service", "desc": false }] } }
       ],
       "fieldConfig": {
         "defaults": {
