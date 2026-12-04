@@ -1,5 +1,7 @@
 # Repository checks (ADR-0023). Every job runs on every pull request, with no
-# path filters: a required check that does not run blocks the merge.
+# workflow path filters: a required check that does not run blocks the merge.
+# The slow jobs skip themselves through `if:` when a pull request does not
+# touch what they check, which reports success (ADR-0089).
 name: CI
 
 on:
@@ -16,6 +18,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The jobs that take minutes run only when a pull request touches what they
+  # check (ADR-0089). A job skipped by its `if:` reports success, so it never
+  # blocks the merge; every job that reads these outputs also runs when this
+  # job did not succeed, so a failure here never skips a check.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      smith: ${{ steps.paths.outputs.smith }}
+      engram: ${{ steps.paths.outputs.engram }}
+      squid: ${{ steps.paths.outputs.squid }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      # A pull request that breaks the selection fails this job, so every
+      # slow check runs on it.
+      - name: Test the selection of the areas
+        run: .github/scripts/changed-areas-test.sh
+      # The paths of each area are in the script.
+      - name: List the areas the pull request touches
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          .github/scripts/changed-areas.sh > "$RUNNER_TEMP/areas"
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/areas"
+
   pr-title:
     name: PR title
     if: github.event_name == 'pull_request'
@@ -411,6 +441,8 @@ jobs:
 
   squid:
     name: Squid config
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.squid == 'true') }}
     runs-on: ubuntu-latest
     env:
       # A Docker network stands in for the LAN, with the addresses ADR-0061
@@ -953,6 +985,8 @@ jobs:
 
   engram:
     name: Engram config
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.engram == 'true') }}
     runs-on: ubuntu-latest
     env:
       NAME: engram.homelab.jsisques.net
@@ -1078,6 +1112,14 @@ jobs:
           expect owner "$owner_token" homelab 200 ai/engram/compose.yaml
           expect owner "$owner_token" other 403 ai/engram/compose.yaml
           exit "$status"
+      # From the cache the smith work container job writes on main.
+      - name: Build the smith work container
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ai/smith/work-container
+          tags: smith-work-container
+          load: true
+          cache-from: type=gha,scope=smith-work-container
       # The smith work container, run as the daemon runs it, saves a memory
       # through Engram's MCP server, as OpenCode does, and exits right after.
       # Its entrypoint waits for autosync to push the memory through
@@ -1090,7 +1132,6 @@ jobs:
           dir=$RUNNER_TEMP/engram
           fail() { echo "::error file=$1::$2"; exit 1; }
           sql() { docker compose --project-directory "$dir" -p engram exec -T postgres psql --username engram --dbname engram -tAc "$1"; }
-          docker build -q -t smith-work-container ai/smith/work-container >/dev/null
           traefik=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' engram-traefik-1)
           init=$(jq -nc '{jsonrpc: "2.0", id: 1, method: "initialize",
             params: {protocolVersion: "2025-06-18", capabilities: {}, clientInfo: {name: "ci", version: "1"}}}')
@@ -1260,6 +1301,8 @@ jobs:
 
   smith-work-container:
     name: smith work container
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.smith == 'true') }}
     runs-on: ubuntu-latest
     env:
       CONTEXT: ai/smith/work-container
@@ -1268,8 +1311,17 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Lint the Dockerfile
         run: docker run --rm -i hadolint/hadolint:v2.15.1 hadolint - < "$CONTEXT/Dockerfile"
+      # Layers come from the GitHub Actions cache, which only main's run
+      # writes: a pull request reads it, and never uploads the image's
+      # gigabytes. The Engram job reads the same cache.
       - name: Build the image
-        run: docker build -t "$IMAGE" "$CONTEXT"
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ${{ env.CONTEXT }}
+          tags: ${{ env.IMAGE }}
+          load: true
+          cache-from: type=gha,scope=smith-work-container
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=smith-work-container,ignore-error=true' || '' }}
       # Each tool answers with the version the Dockerfile pins, so what
       # Renovate updates is what runs (ADR-0067).
       - name: Check the pinned versions
@@ -1337,16 +1389,6 @@ jobs:
           plugins=$(docker run --rm --entrypoint sh "$IMAGE" -c 'cd ~/.config/opencode/plugins && ls | xargs')
           [ "$plugins" = "model-variants.ts opencode-review-transport.ts skill-registry.ts telemetry-runtime.ts" ] ||
             fail "$CONTEXT/configure.mjs" "OpenCode loads the plugins '$plugins'"
-          # The model a run really uses, not the one the configuration names:
-          # with no network and a fake token, the orchestrator's run reaches
-          # claude-agent's Opus and fails only at the API, never falling back
-          # to a model of opencode.ai.
-          timeout 300 docker run --rm --network none -e CLAUDE_CODE_OAUTH_TOKEN=fake "$IMAGE" \
-            opencode run --agent gentle-orchestrator 'Reply with OK' > "$out/run.txt" 2>&1 || true
-          if ! grep -q '> gentle-orchestrator · opus' "$out/run.txt"; then
-            got=$(grep -m 1 'gentle-orchestrator ·' "$out/run.txt" || tail -n 1 "$out/run.txt")
-            fail "$CONTEXT/Dockerfile" "the orchestrator does not run on claude-agent's Opus: $got"
-          fi
           exit "$status"
       # A clone never adds memories to Engram: gentle-ai's Engram plugin, which
       # imports a .engram/ of the repository, is not in the image (ADR-0069).
@@ -1408,26 +1450,37 @@ jobs:
             fail "a clone CodeGraph cannot index did not stop the run (exit $code)"
           fi
           exit "$status"
-      # After `opencode run`, failed or not, the last line is the tokens the
-      # run used, from `opencode stats`, which the daemon logs under the
-      # issue (ADR-0071). With no network the run fails at the API, after
-      # its session and its first step exist.
-      - name: Check the usage line of a run
+      # One run, as the daemon starts it on a clone, checks two things. The
+      # model it really uses, not the one the configuration names: with no
+      # network and a fake token, the orchestrator's run reaches claude-agent's
+      # Opus and fails only at the API, never falling back to a model of
+      # opencode.ai. And, failed or not, its last line is the tokens it used,
+      # from `opencode stats`, which the daemon logs under the issue
+      # (ADR-0071). With no retries, Claude Code fails at the first call
+      # instead of retrying the unreachable API for some three minutes.
+      - name: Check the model and the usage line of a run
         run: |
+          status=0
+          fail() { echo "::error file=$1::$2"; status=1; }
           docker volume create smith-usage >/dev/null
           docker run --rm --user 0 -v smith-usage:/workspace --entrypoint chown "$IMAGE" 1000:1000 /workspace
           docker run --rm -v smith-usage:/workspace --entrypoint sh "$IMAGE" -c 'git init -q && echo a > a.txt &&
             git add a.txt && git -c user.name=ci -c user.email=ci@example.com commit -qm init'
           code=0
-          timeout 300 docker run --rm --network none -e CLAUDE_CODE_OAUTH_TOKEN=fake -v smith-usage:/workspace "$IMAGE" \
-            opencode run --agent gentle-orchestrator 'Reply with OK' > "$RUNNER_TEMP/usage.txt" 2>&1 || code=$?
-          last=$(tail -n 1 "$RUNNER_TEMP/usage.txt")
+          timeout 300 docker run --rm --network none -e CLAUDE_CODE_OAUTH_TOKEN=fake -e CLAUDE_CODE_MAX_RETRIES=0 \
+            -v smith-usage:/workspace "$IMAGE" \
+            opencode run --agent gentle-orchestrator 'Reply with OK' > "$RUNNER_TEMP/run.txt" 2>&1 || code=$?
+          if ! grep -q '> gentle-orchestrator · opus' "$RUNNER_TEMP/run.txt"; then
+            got=$(grep -m 1 'gentle-orchestrator ·' "$RUNNER_TEMP/run.txt" || tail -n 1 "$RUNNER_TEMP/run.txt")
+            fail "$CONTEXT/Dockerfile" "the orchestrator does not run on claude-agent's Opus: $got"
+          fi
+          last=$(tail -n 1 "$RUNNER_TEMP/run.txt")
           if [ "$code" = 0 ] || ! jq -e '.sessions >= 1 and (.tokens.cache.read | type) == "number"' \
               <<<"${last#smith-usage: }" >/dev/null 2>&1 || [ "${last%%:*}" != smith-usage ]; then
-            tail -n 5 "$RUNNER_TEMP/usage.txt"
-            echo "::error file=$CONTEXT/entrypoint.sh::the run (exit $code) did not end with the usage line of its session"
-            exit 1
+            tail -n 5 "$RUNNER_TEMP/run.txt"
+            fail "$CONTEXT/entrypoint.sh" "the run (exit $code) did not end with the usage line of its session"
           fi
+          exit "$status"
       # No GitHub credential, nor any other, is in the image: not in its
       # environment, not in its history, not in any layer, even one a later
       # layer deletes (ADR-0058). Credentials only arrive with docker run -e.

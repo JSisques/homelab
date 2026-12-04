@@ -26,7 +26,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0020](0020-deploy-agent-in-python.md) | Deploy agent in Python, run by a systemd timer | Accepted |
 | [0021](0021-agent-polling-and-health-check.md) | Agent polling interval and health check | Accepted |
 | [0022](0022-ip-addressing-plan.md) | IP addressing plan | Accepted |
-| [0023](0023-ci-checks.md) | CI checks | Accepted |
+| [0023](0023-ci-checks.md) | CI checks | Amended by ADR-0089 |
 | [0024](0024-plan-guard-before-apply.md) | The agent refuses plans that destroy or replace resources | Accepted |
 | [0025](0025-lxc-definitions-in-domain-inventories.md) | LXC definitions live in one inventory file per domain | Accepted |
 | [0026](0026-single-opentofu-state.md) | One OpenTofu root module and one state, on a bucket created by hand | Accepted |
@@ -93,6 +93,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0086](0086-owner-merges-pilot-pull-requests-without-bypass.md) | The owner merges pull requests of the pilot repositories without bypassing rules, and a merge by anyone else is alerted | Accepted |
 | [0087](0087-deploy-progress-textfile.md) | The agent writes its progress to `deploy-progress.prom` at every step of a deploy | Amended by ADR-0088 |
 | [0088](0088-deploy-progress-per-lxc.md) | An Ansible callback publishes which LXC each playbook of a deploy has finished | Accepted |
+| [0089](0089-slow-ci-checks-run-only-when-their-paths-change.md) | The slow CI checks run only when a pull request touches what they check | Accepted |
 
 ## Statuses
 

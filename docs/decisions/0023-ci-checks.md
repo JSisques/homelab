@@ -1,6 +1,6 @@
 # ADR-0023: CI checks
 
-- **Status:** Accepted
+- **Status:** Accepted, rule 2 amended by [ADR-0089](0089-slow-ci-checks-run-only-when-their-paths-change.md)
 - **Date:** 2026-11-27
 
 ## Decision
