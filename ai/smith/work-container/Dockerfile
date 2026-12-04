@@ -2,36 +2,17 @@
 # container per run, where OpenCode with gentle-ai implements an issue and runs
 # its tests. It holds no credential: the daemon passes CLAUDE_CODE_OAUTH_TOKEN
 # and ENGRAM_CLOUD_TOKEN at run time, and never a GitHub or Telegram one.
+#
+# Each tool is installed in a stage of its own, which BuildKit builds in
+# parallel, and copied into the work container with COPY --link, so a new
+# version of one rebuilds its own stage and layer only. Claude Code, which
+# Renovate updates most often, is copied last, so a new version of it leaves
+# the layers above it cached.
 
 # Renovate reads the version of each npm package and release from the comment
 # above it (customManagers:dockerfileVersions in renovate.json).
 # renovate: datasource=github-releases depName=Gentleman-Programming/gentle-ai extractVersion=^v(?<version>.+)$
 ARG GENTLE_AI_VERSION=5.1.0
-
-# Engram's binary is static, so it is copied from its own image, the one the
-# engram LXC runs.
-FROM ghcr.io/gentleman-programming/engram:v3.7.2@sha256:b1c18421a4e8828739376379d2154379cb43686c0e822eed497b879e96ab84ff AS engram
-
-# gentle-ai's release binary, checked against the checksums of its release.
-# Downloaded in a stage of its own, so curl never reaches the work container.
-FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS gentle-ai
-ARG GENTLE_AI_VERSION
-ARG TARGETARCH=amd64
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-# hadolint ignore=DL3008
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl \
-  && rm -rf /var/lib/apt/lists/*
-WORKDIR /download
-RUN asset="gentle-ai_${GENTLE_AI_VERSION}_linux_${TARGETARCH}.tar.gz" \
-  && url="https://github.com/Gentleman-Programming/gentle-ai/releases/download/v${GENTLE_AI_VERSION}" \
-  && curl -fsSLO "$url/$asset" \
-  && curl -fsSLO "$url/checksums.txt" \
-  && grep -E "  $asset\$" checksums.txt | sha256sum -c - \
-  && tar -xzf "$asset" gentle-ai
-
-FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
-
 # The pnpm corepack installs for the node user when a clone does not ask for
 # one with packageManager (ADR-0077).
 # renovate: datasource=npm depName=pnpm
@@ -47,39 +28,88 @@ ARG CLAUDE_CODE_VERSION=2.1.333
 # renovate: datasource=npm depName=@colbymchenry/codegraph
 ARG CODEGRAPH_VERSION=1.6.7
 
+# Engram's binary is static, so it is copied from its own image, the one the
+# engram LXC runs.
+FROM ghcr.io/gentleman-programming/engram:v3.7.2@sha256:b1c18421a4e8828739376379d2154379cb43686c0e822eed497b879e96ab84ff AS engram
+
+# gentle-ai's release binary, checked against the checksums of its release.
+# ADD downloads both, so the stage runs no package manager, and busybox checks
+# and unpacks them.
+FROM busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec AS gentle-ai
+ARG GENTLE_AI_VERSION
+ARG TARGETARCH=amd64
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
+ADD https://github.com/Gentleman-Programming/gentle-ai/releases/download/v${GENTLE_AI_VERSION}/gentle-ai_${GENTLE_AI_VERSION}_linux_${TARGETARCH}.tar.gz \
+    https://github.com/Gentleman-Programming/gentle-ai/releases/download/v${GENTLE_AI_VERSION}/checksums.txt \
+    /download/
+WORKDIR /download
+RUN asset="gentle-ai_${GENTLE_AI_VERSION}_linux_${TARGETARCH}.tar.gz" \
+  && grep -E "  $asset\$" checksums.txt | sha256sum -c - \
+  && tar -xzf "$asset" gentle-ai
+
+# The npm packages are installed under /out, laid out as they are in the work
+# container, which copies /out to its root. npm's cache is a cache mount, so it
+# is kept between local builds and never in a layer.
+FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS npm
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ENV NPM_CONFIG_PREFIX=/out/usr/local \
+    NPM_CONFIG_FUND=false \
+    NPM_CONFIG_AUDIT=false
+
+# The build package declares no command, so opencode links to its binary.
+FROM npm AS opencode
+ARG OPENCODE_VERSION
+RUN --mount=type=cache,target=/root/.npm \
+  npm install --global "@opencode/cli-linux-x64@${OPENCODE_VERSION}" \
+  && mkdir -p /out/usr/local/bin \
+  && ln -s ../lib/node_modules/@opencode/cli-linux-x64/bin/opencode /out/usr/local/bin/opencode
+
+FROM npm AS claude-code
+ARG CLAUDE_CODE_VERSION
+RUN --mount=type=cache,target=/root/.npm \
+  npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+
+# CodeGraph reads its grammars from its own copy in dist/extraction/wasm, and
+# only objc and solidity from tree-sitter-wasms (ADR-0077): the other 34 there,
+# and web-tree-sitter's debug build and C sources, are never loaded, so they
+# never reach the work container. A path that moved in a new version fails the
+# build, instead of keeping them.
+FROM npm AS codegraph
+ARG CODEGRAPH_VERSION
+RUN --mount=type=cache,target=/root/.npm \
+  npm install --global "@colbymchenry/codegraph@${CODEGRAPH_VERSION}" \
+  && codegraph_lib="$(npm root --global)/@colbymchenry/codegraph/node_modules/@colbymchenry/codegraph-linux-x64/lib/node_modules" \
+  && find "$codegraph_lib/tree-sitter-wasms/out" -name '*.wasm' \
+    ! -name tree-sitter-objc.wasm ! -name tree-sitter-solidity.wasm -delete \
+  && rm -r "$codegraph_lib/web-tree-sitter/debug" "$codegraph_lib/web-tree-sitter/lib"
+
+FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+
+ARG PNPM_VERSION
+
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # git for the clone the daemon mounts, ripgrep so OpenCode does not download
 # its own. Their versions follow the Debian release of the pinned base image.
+# apt's lists and packages are cache mounts, kept between local builds and
+# never in a layer, so the base image's docker-clean, which empties them, goes.
 # hadolint ignore=DL3008
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git ripgrep \
-  && rm -rf /var/lib/apt/lists/*
-
-# The build package declares no command, so opencode links to its binary.
-# CodeGraph reads its grammars from its own copy in dist/extraction/wasm, and
-# only objc and solidity from tree-sitter-wasms (ADR-0077): the other 34 there,
-# and web-tree-sitter's debug build and C sources, are never loaded. Deleted in
-# the same layer, so they are not in the image at all. A path that moved in a
-# new version fails the build, instead of keeping them.
-RUN npm install --global --no-fund --no-audit \
-    "@opencode/cli-linux-x64@${OPENCODE_VERSION}" \
-    "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
-    "@colbymchenry/codegraph@${CODEGRAPH_VERSION}" \
-  && ln -s "$(npm root --global)/@opencode/cli-linux-x64/bin/opencode" /usr/local/bin/opencode \
-  && codegraph_lib="$(npm root --global)/@colbymchenry/codegraph/node_modules/@colbymchenry/codegraph-linux-x64/lib/node_modules" \
-  && find "$codegraph_lib/tree-sitter-wasms/out" -name '*.wasm' \
-    ! -name tree-sitter-objc.wasm ! -name tree-sitter-solidity.wasm -delete \
-  && rm -r "$codegraph_lib/web-tree-sitter/debug" "$codegraph_lib/web-tree-sitter/lib" \
-  && npm cache clean --force
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+  rm -f /etc/apt/apt.conf.d/docker-clean \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates git ripgrep
 
 # pnpm is the corepack shim of the Node base image (ADR-0077), so a clone gets
 # the version its packageManager asks for.
 RUN corepack enable pnpm
 
-COPY --from=engram /usr/local/bin/engram /usr/local/bin/engram
-COPY --from=gentle-ai /download/gentle-ai /usr/local/bin/gentle-ai
-COPY --chmod=755 entrypoint.sh /usr/local/bin/smith-work-entrypoint
+COPY --link --from=engram /usr/local/bin/engram /usr/local/bin/engram
+COPY --link --from=gentle-ai /download/gentle-ai /usr/local/bin/gentle-ai
+COPY --link --from=opencode /out/ /
+# OpenCode starts CodeGraph's MCP server when the claude-agent provider is
+# connected below.
+COPY --link --from=codegraph /out/ /
 
 # Not secrets: where Engram Cloud is and how the tools behave unattended.
 # Engram's autosync pushes through POST /sync/mutations/push, which records
@@ -126,6 +156,11 @@ RUN GENTLE_AI_ENGRAM_BIN=/usr/local/bin/engram gentle-ai install \
   && opencode auth login --standalone claude-agent --method claude-login < /dev/null
 COPY --chown=1000:1000 AGENTS.md /home/node/.claude/CLAUDE.md
 COPY --chown=1000:1000 claude.json /home/node/.claude.json
+
+# Nothing above runs Claude Code, so it comes last: it has a new version
+# almost every day.
+COPY --link --chmod=755 entrypoint.sh /usr/local/bin/smith-work-entrypoint
+COPY --link --from=claude-code /out/ /
 
 WORKDIR /workspace
 ENTRYPOINT ["smith-work-entrypoint"]

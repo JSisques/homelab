@@ -1335,7 +1335,7 @@ jobs:
             fi
           }
           run() { docker run --rm "$IMAGE" "$@"; }
-          # The work container and the stage that downloads gentle-ai share it.
+          # The work container and the stage that installs the npm packages share it.
           node=$(awk -F'[:-]' '/^FROM node:/ { print $2; exit }' "$CONTEXT/Dockerfile")
           engram=$(sed -n 's|^FROM ghcr.io/gentleman-programming/engram:v\([0-9.]*\)@.*|\1|p' "$CONTEXT/Dockerfile")
           expect node "$(run node --version)" "v$node"
