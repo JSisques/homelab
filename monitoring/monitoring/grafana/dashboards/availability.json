@@ -166,7 +166,7 @@
       "id": 4,
       "type": "timeseries",
       "title": "Response time",
-      "description": "How long each check took, in the order of their names, from the request to the answer, as the blackbox exporter measured it. A check gives up after 5 seconds.",
+      "description": "How long each check took, in the order of their names, from the request to the answer, as the blackbox exporter measured it. A check gives up after 5 seconds. The axis is logarithmic, so a spike near 5 seconds does not flatten the usual milliseconds.",
       "gridPos": { "x": 12, "y": 12, "w": 12, "h": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -185,11 +185,19 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "min": 0,
           "color": { "mode": "palette-classic" },
-          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 0, "showPoints": "never", "spanNulls": false }
+          "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 0, "showPoints": "never", "spanNulls": false, "scaleDistribution": { "type": "log", "log": 10 } }
         },
-        "overrides": []
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "AdGuard primary" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5794F2" } }] },
+          { "matcher": { "id": "byName", "options": "AdGuard replica" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#B877D9" } }] },
+          { "matcher": { "id": "byName", "options": "Egress proxy" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#FF9830" } }] },
+          { "matcher": { "id": "byName", "options": "Egress proxy registry" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2CC0C" } }] },
+          { "matcher": { "id": "byName", "options": "Engram Cloud" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#73BF69" } }] },
+          { "matcher": { "id": "byName", "options": "Grafana" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#FF7383" } }] },
+          { "matcher": { "id": "byName", "options": "Prometheus" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#4DD2D2" } }] },
+          { "matcher": { "id": "byName", "options": "Proxmox" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#C8A27C" } }] }
+        ]
       },
       "options": {
         "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" },

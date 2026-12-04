@@ -319,7 +319,7 @@ The state and history of every [availability check](#checks), at `http://192.168
 | Checks | The result of the last check of each service: one box per service that shows only its name, green while `Up`, red while `Down`, as `ProbeFailed` will fire after 3 minutes `Down` |
 | Check history | The result of each check over the time range: green while `Up`, red while `Down` |
 | Availability | A table, one row per service: the share of its checks that succeeded over the time range, with two decimals, and how long it was down, as `hh:mm:ss`. Availability is green at 99.9% or more, orange from 99% to under 99.9% and red under 99%, so a 15-second blip over 24 hours (99.98%) stays green |
-| Response time | How long each check took, from the request to the answer. A check gives up after the 5 seconds of its module |
+| Response time | How long each check took, from the request to the answer. A check gives up after the 5 seconds of its module. The Y axis is logarithmic, so the usual milliseconds of every service stay apart when a check nears 5 seconds. Each service of the [Checks](#checks) table has its own fixed color, an override by name in the panel, so no two lines share one. A new check gets a color of the palette until an override is added for it, and that color may repeat another one |
 
 Like `ProbeFailed`, every panel but Response time counts a check as `Down` while the blackbox exporter does not answer (`up{job="blackbox"} == 0`), so the checks cannot stop silently.
 
