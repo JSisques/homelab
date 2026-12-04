@@ -18,21 +18,44 @@ pytestmark = pytest.mark.skipif(
     shutil.which("ansible-playbook") is None, reason="ansible-playbook is not installed"
 )
 
-INVENTORY = """\
-all:
-  vars:
-    ansible_connection: local
-    ansible_python_interpreter: "{{ ansible_playbook_python }}"
-  hosts:
-    fast:
-    slow:
-    broken:
-"""
+
+def inventory(*hosts: str) -> str:
+    return (
+        "all:\n"
+        "  vars:\n"
+        "    ansible_connection: local\n"
+        '    ansible_python_interpreter: "{{ ansible_playbook_python }}"\n'
+        "  hosts:\n" + "".join(f"    {host}:\n" for host in hosts)
+    )
+
+
+def marker() -> str:
+    """The post_tasks of platform/base.yaml: the marker the agent's playbooks end with."""
+    text = (REPO / "platform" / "base.yaml").read_text(encoding="utf-8")
+    return text[text.index("  post_tasks:\n") :]
+
+
+def skip_without_services(host: str) -> str:
+    """The tasks of platform/services.yaml that end an LXC without services, for `host`."""
+    text = (REPO / "platform" / "services.yaml").read_text(encoding="utf-8")
+    start = text.index("    # end_host ends the LXC")
+    end = text.index("\n\n", text.index("ansible.builtin.meta: end_host"))
+    tasks = text[start:end] + "\n"
+    return tasks.replace("services_entries | length == 0", f"inventory_hostname == '{host}'")
+
+
+def lxc_play(tasks: str) -> str:
+    return (
+        "- name: Configure every LXC\n"
+        "  hosts: all\n"
+        "  gather_facts: false\n"
+        "  strategy: free\n"
+        "  tasks:\n" + tasks + marker()
+    )
+
 
 # As platform/services.yaml: a play that reads the repository on localhost, then the LXC.
-# `slow` goes on only once the progress shows the others finished, so it proves each LXC
-# is published as it finishes, while the playbook still runs.
-PLAYBOOK = """\
+READ_REPOSITORY = """\
 - name: Read the repository
   hosts: localhost
   connection: local
@@ -42,11 +65,11 @@ PLAYBOOK = """\
       ansible.builtin.debug:
         msg: read
 
-- name: Configure every LXC
-  hosts: all
-  gather_facts: false
-  strategy: free
-  tasks:
+"""
+
+# `slow` goes on only once the progress shows the others finished, so it proves each LXC is
+# published as it finishes, while the playbook still runs.
+TASKS = """\
     - name: Break one LXC
       ansible.builtin.fail:
         msg: broken on purpose
@@ -60,40 +83,45 @@ PLAYBOOK = """\
         - 'host="slow",state="running"'
         - 'host="fast",state="done"'
         - 'host="broken",state="failed"'
+        - 'host="empty",state="done"'
       when: inventory_hostname == 'slow'
 """
 
 
-def marker() -> str:
-    """The post_tasks of platform/base.yaml: the marker the agent's playbooks end with."""
-    text = (REPO / "platform" / "base.yaml").read_text(encoding="utf-8")
-    return text[text.index("  post_tasks:\n") :]
-
-
-def test_each_lxc_is_published_as_it_finishes_or_fails(tmp_path):
+@pytest.fixture
+def dirs(tmp_path):
     state, textfile = tmp_path / "state", tmp_path / "textfile"
     state.mkdir()
     textfile.mkdir()
     (state / progress.STEPS_FILE).write_text(f"{V}\n{START} base.yaml\n", encoding="utf-8")
-    (tmp_path / "inventory.yaml").write_text(INVENTORY, encoding="utf-8")
-    (tmp_path / "playbook.yaml").write_text(PLAYBOOK + marker(), encoding="utf-8")
-    progress_file = textfile / progress.PROGRESS_FILE
+    return state, textfile
 
-    result = subprocess.run(
-        [
-            "ansible-playbook",
-            "-i",
-            "inventory.yaml",
-            "-e",
-            f"progress_file={progress_file}",
-            "playbook.yaml",
-        ],
-        cwd=tmp_path,
-        env={**os.environ, **progress.ansible_env(state, textfile, V)},
+
+def run_playbook(directory, hosts, playbook, *args, env=None):
+    (directory / "inventory.yaml").write_text(inventory(*hosts), encoding="utf-8")
+    (directory / "playbook.yaml").write_text(playbook, encoding="utf-8")
+    return subprocess.run(
+        ["ansible-playbook", "-i", "inventory.yaml", *args, "playbook.yaml"],
+        cwd=directory,
+        env={**os.environ, **(env or {})},
         capture_output=True,
         text=True,
         timeout=180,
         check=False,
+    )
+
+
+def test_each_lxc_is_published_as_it_finishes_or_fails(tmp_path, dirs):
+    state, textfile = dirs
+    progress_file = textfile / progress.PROGRESS_FILE
+
+    result = run_playbook(
+        tmp_path,
+        ["fast", "slow", "broken", "empty"],
+        READ_REPOSITORY + lxc_play(skip_without_services("empty") + TASKS),
+        "-e",
+        f"progress_file={progress_file}",
+        env=progress.ansible_env(state, textfile, V),
     )
 
     # A failed LXC fails the playbook, as it does today.
@@ -104,15 +132,73 @@ def test_each_lxc_is_published_as_it_finishes_or_fails(tmp_path):
     assert "deploy_progress" not in result.stdout + result.stderr
     text = progress_file.read_text(encoding="utf-8")
     assert step_of(text) == "base.yaml"
-    assert hosts_of(text) == {"fast": "done", "slow": "done", "broken": "failed"}
-    assert counts_of(text) == {"pending": "0", "running": "0", "done": "2", "failed": "1"}
+    assert hosts_of(text) == {"fast": "done", "slow": "done", "broken": "failed", "empty": "done"}
+    assert counts_of(text) == {"pending": "0", "running": "0", "done": "3", "failed": "1"}
     assert problems(text) == []
+
+
+UNREACHABLE = """\
+    - name: Reach a closed port
+      ansible.builtin.ping:
+      vars:
+        ansible_connection: ssh
+        ansible_host: 127.0.0.1
+        ansible_port: 1
+        ansible_timeout: 2
+      when: inventory_hostname == 'b'
+"""
+
+
+@pytest.mark.parametrize(
+    ("tasks", "args", "status", "states"),
+    [
+        (
+            "    - name: Fail and go on\n"
+            "      ansible.builtin.fail:\n"
+            "        msg: ignored\n"
+            "      ignore_errors: true\n",
+            [],
+            0,
+            {"a": "done", "b": "done"},
+        ),
+        (UNREACHABLE, [], 4, {"a": "done", "b": "failed"}),
+        (
+            "    - name: Change nothing\n      ansible.builtin.debug:\n        msg: check\n",
+            ["--check", "--diff"],
+            0,
+            {"a": "done", "b": "done"},
+        ),
+    ],
+    ids=["ignored", "unreachable", "check"],
+)
+def test_each_lxc_ends_as_ansible_counts_it(tmp_path, dirs, tasks, args, status, states):
+    state, textfile = dirs
+
+    result = run_playbook(
+        tmp_path, ["a", "b"], lxc_play(tasks), *args, env=progress.ansible_env(state, textfile, V)
+    )
+
+    assert result.returncode == status, result.stdout + result.stderr
+    text = (textfile / progress.PROGRESS_FILE).read_text(encoding="utf-8")
+    assert hosts_of(text) == states
+
+
+def test_unwritable_progress_does_not_change_the_playbook(tmp_path, dirs):
+    state, _ = dirs
+
+    result = run_playbook(
+        tmp_path,
+        ["a", "b"],
+        lxc_play("    - name: Work\n      ansible.builtin.debug:\n        msg: work\n"),
+        env=progress.ansible_env(state, tmp_path / "missing", V),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"deploy-agent: cannot write the progress to {tmp_path / 'missing'}: " in result.stderr
 
 
 @pytest.mark.parametrize("without", ["deploy", "agent-code"])
 def test_callback_without_a_deploy_or_the_agent_code_leaves_the_playbook_alone(tmp_path, without):
-    (tmp_path / "inventory.yaml").write_text(INVENTORY, encoding="utf-8")
-    (tmp_path / "playbook.yaml").write_text(PLAYBOOK.split("\n\n")[0] + "\n", encoding="utf-8")
     env = progress.ansible_env(tmp_path / "state", tmp_path / "textfile", V)
     if without == "deploy":
         del env[progress.STATE_DIR_ENV], env[progress.TEXTFILE_DIR_ENV]
@@ -120,15 +206,7 @@ def test_callback_without_a_deploy_or_the_agent_code_leaves_the_playbook_alone(t
         # The callback cannot import deploy_agent; Ansible would stop if it failed to load.
         env["PYTHONPATH"] = str(tmp_path)
 
-    result = subprocess.run(
-        ["ansible-playbook", "-i", "inventory.yaml", "playbook.yaml"],
-        cwd=tmp_path,
-        env={**os.environ, **env},
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
+    result = run_playbook(tmp_path, ["a"], READ_REPOSITORY, env=env)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "deploy_progress" not in result.stderr

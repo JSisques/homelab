@@ -286,3 +286,16 @@ def test_lxc_play_runs_each_lxc_freely_and_ends_with_the_marker(playbook):
     assert f"tags: [{progress.DONE_TAG}]" in post_tasks
     # Nothing after it: the marker is the last task of the LXC.
     assert post_tasks.rstrip().endswith(f"tags: [{progress.DONE_TAG}]")
+
+
+@pytest.mark.parametrize("playbook", ["platform/base.yaml", "platform/services.yaml"])
+def test_lxc_ended_early_is_reported_done_first(playbook):
+    # end_host sends the callback no event: the task before it reports the LXC done.
+    text = (REPO / playbook).read_text(encoding="utf-8")
+    tasks = text.split("\n\n")
+    for index, task in enumerate(tasks):
+        if "ansible.builtin.meta: end_host" in task:
+            before = tasks[index - 1]
+            assert f"tags: [{progress.DONE_TAG}]" in before
+            condition = task[task.index("when: ") :].splitlines()[0]
+            assert condition in before
