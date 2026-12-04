@@ -5,9 +5,11 @@ groups:
   - name: availability
     rules:
       # A check that fails, or that cannot run because the blackbox exporter
-      # does not answer, for 3 minutes in a row. One alert per URL.
+      # does not answer, for 3 minutes in a row. One alert per target. The
+      # summary names the service; instance, the target probed, stays a
+      # label, so it is in the message too.
       - alert: ProbeFailed
         expr: probe_success{job="blackbox"} == 0 or up{job="blackbox"} == 0
         for: 3m
         annotations:
-          summary: "{{ $labels.instance }} has failed its availability check for 3 minutes"
+          summary: "{{ $labels.service }} has failed its availability check for 3 minutes"

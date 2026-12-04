@@ -81,3 +81,10 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-backup-accep
 - [ ] During a run longer than 15 minutes, `SmithHeartbeatStale` stays inactive.
 
 Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-the-release-3-probes-acceptance-criteria).
+
+### Availability checks named after their services ([#197](https://github.com/JSisques/homelab/issues/197))
+
+- [ ] `max by (service) (probe_success{job="blackbox"})` returns one series per service, every one `1`: `AdGuard primary`, `AdGuard replica`, `Egress proxy`, `Egress proxy registry`, `Engram Cloud`, `Grafana`, `Prometheus` and `Proxmox`.
+- [ ] Checks, Check history, Availability and Response time of the availability dashboard show those names, in the same order.
+
+Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-the-service-names-acceptance-criteria).
