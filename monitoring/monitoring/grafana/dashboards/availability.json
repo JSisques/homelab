@@ -97,44 +97,69 @@
     },
     {
       "id": 3,
-      "type": "bargauge",
+      "type": "table",
       "title": "Availability",
-      "description": "The share of the checks of each service that succeeded over the time range: green at 100%, orange below. Time while the blackbox exporter did not answer counts as Down.",
-      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
+      "description": "For each service, in the order of their names, the share of its checks that succeeded over the time range and how long it was down. Availability is green at 99.9% or more, orange from 99% and red below. Time while the blackbox exporter did not answer counts as Down.",
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "expr": "avg_over_time(max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"})[$__range:15s])",
-          "legendFormat": "{{service}}",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "15 * sum_over_time((1 - max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"}))[$__range:15s])",
+          "format": "table",
           "instant": true,
           "range": false
         }
       ],
       "transformations": [
-        { "id": "joinByField", "options": { "byField": "Time", "mode": "outer" } },
-        { "id": "organize", "options": { "orderByMode": "auto", "orderBy": [{ "type": "label", "name": "service", "desc": false }] } }
+        { "id": "merge", "options": {} },
+        { "id": "sortBy", "options": { "sort": [{ "field": "service", "desc": false }] } },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": { "Time": true },
+            "indexByName": { "service": 0, "Value #A": 1, "Value #B": 2 },
+            "renameByName": { "service": "Service", "Value #A": "Availability", "Value #B": "Downtime" }
+          }
+        }
       ],
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
-          "unit": "percentunit",
-          "decimals": 2,
-          "min": 0,
-          "max": 1,
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "orange", "value": null }, { "color": "green", "value": 1 }] },
-          "color": { "mode": "thresholds" }
+          "custom": { "align": "auto", "cellOptions": { "type": "auto" } }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Availability" },
+            "properties": [
+              { "id": "unit", "value": "percentunit" },
+              { "id": "decimals", "value": 2 },
+              { "id": "thresholds", "value": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "orange", "value": 0.99 }, { "color": "green", "value": 0.999 }] } },
+              { "id": "color", "value": { "mode": "thresholds" } },
+              { "id": "custom.cellOptions", "value": { "type": "color-background", "mode": "basic" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Downtime" },
+            "properties": [
+              { "id": "unit", "value": "dtdhms" }
+            ]
+          }
+        ]
       },
       "options": {
-        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
-        "orientation": "horizontal",
-        "displayMode": "basic",
-        "valueMode": "color",
-        "showUnfilled": true,
-        "namePlacement": "top"
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": { "show": false, "reducer": ["sum"], "fields": "" }
       }
     },
     {
@@ -142,7 +167,7 @@
       "type": "timeseries",
       "title": "Response time",
       "description": "How long each check took, in the order of their names, from the request to the answer, as the blackbox exporter measured it. A check gives up after 5 seconds.",
-      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
