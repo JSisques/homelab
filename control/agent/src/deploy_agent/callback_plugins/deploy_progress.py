@@ -6,7 +6,7 @@ platform/services.yaml, with the environment progress.ansible_env sets. It only 
 the output stays that of Ansible's default callback, and a playbook run outside a deploy, or
 a progress that cannot be written, runs as it would without it. Ansible turns an error in a
 method into a warning, but stops the playbook when a plugin cannot be loaded, so a missing
-agent's code only turns the callback off.
+agent's code only turns the callback off, with a warning during a deploy.
 """
 
 import os
@@ -36,8 +36,16 @@ class CallbackModule(CallbackBase):
 
     def __init__(self):
         super().__init__()
-        settings = None if progress is None else progress.settings_from(os.environ)
         self._hosts = None
+        if progress is None:
+            # Said only during a deploy, which sets the state directory.
+            if os.environ.get("DEPLOY_PROGRESS_STATE_DIR"):
+                self._display.warning(
+                    "deploy_progress: cannot import the deploy agent's code, "
+                    "so the LXC of this playbook are not published"
+                )
+            return
+        settings = progress.settings_from(os.environ)
         if settings is not None:
             state_dir, textfile_dir, version = settings
             self._hosts = progress.HostStates(

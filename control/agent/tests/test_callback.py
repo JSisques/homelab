@@ -209,5 +209,7 @@ def test_callback_without_a_deploy_or_the_agent_code_leaves_the_playbook_alone(t
     result = run_playbook(tmp_path, ["a"], READ_REPOSITORY, env=env)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "deploy_progress" not in result.stderr
+    # During a deploy, a callback without the agent's code says so; outside one, nothing.
+    warned = "deploy_progress: cannot import the deploy agent's code" in result.stderr
+    assert warned == (without == "agent-code"), result.stderr
     assert sorted(path.name for path in tmp_path.iterdir()) == ["inventory.yaml", "playbook.yaml"]
