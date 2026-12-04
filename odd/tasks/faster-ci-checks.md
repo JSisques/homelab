@@ -20,4 +20,5 @@ Objective: cut the time pull requests wait on `CI`, led by `smith work container
 - L1 (2026-12-04, user): "Podemos hacer algo para que este tipo de checks no tarden tanto? https://github.com/JSisques/homelab/actions/runs/47339683278/job/145063995552?pr=245 que propones?"
 - L2 (2026-12-04, user): "Me gustan las 3 definamos la ultima"
 - L3 (2026-12-04, user): "DE momento solo el A" (gate only `smith work container`, `Squid config`, `Engram config`).
+- L5: native review of 8a05c23 (lineage review-183ae77effeb908f, resilience and reliability) approved and acknowledged. Open advisories, left to the user: no committed test of the path selection (the 20 cases live in a scratch harness); `core.quotePath=false` still leaves names with `"`, `\` or control characters C-quoted, so the comment "match any name" overstates it (`-z` would close it). Not pushed: push and PR are the user's decision.
 - L4: cause of the wait: the entrypoint waits ~30 s for Claude Code's probe, then Claude Code retries the unreachable API for ~3 min; the run happened twice per job.
