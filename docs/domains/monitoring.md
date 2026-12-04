@@ -287,7 +287,7 @@ The `Deploy in progress` row comes first ([ADR-0079](../decisions/0079-deploy-pr
 | Panel | What it shows |
 |-------|---------------|
 | State | `Deploying v0.4.0` in blue, from the checkout to the end of the deploy, or `Idle` in green |
-| Started at, Elapsed | When the deploy started, and the time since. Elapsed turns orange past 50 minutes and red past the hour after which systemd stops the run. A dash when no deploy runs |
+| Started at, Elapsed | When the deploy started, and the time since. Elapsed turns orange past 50 minutes, as `DeployTakingTooLong` fires, and red past the hour after which systemd stops the run. A dash when no deploy runs |
 | Estimated end, Progress | The start plus the duration of the last successful deploy, and the elapsed time over that duration, at most 100%. `Unknown` before a deploy that succeeded |
 | Current step, Step running for | The step the agent runs, such as `base.yaml`, and the time since it started |
 | This step last time | How long the current step took in the last successful deploy. `Unknown` before one |
@@ -538,12 +538,13 @@ Then open `http://192.168.0.202:3000/d/availability`: Checks, Check history, Ava
 
 ## Deploy alerts
 
-Prometheus, not the agent, alerts on a failed deploy, a stale agent, a held release and drift between the deployed version and the latest release ([ADR-0005](../decisions/0005-deploy-observability.md)), from the metrics the deploy agent writes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../decisions/0044-deploy-metrics-file.md)). The rules are in [`rules/deploy.yaml`](../../monitoring/monitoring/prometheus/rules/deploy.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `control`, plus `version` for `DeployVersionHeld` and `DeployDrift`.
+Prometheus, not the agent, alerts on a failed deploy, a stale agent, a deploy that runs too long, a held release and drift between the deployed version and the latest release ([ADR-0005](../decisions/0005-deploy-observability.md)), from the metrics the deploy agent writes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../decisions/0044-deploy-metrics-file.md)) and, for `DeployTakingTooLong`, the progress it publishes while it applies a release ([Deploy progress](control.md#deploy-progress), [ADR-0079](../decisions/0079-deploy-progress-while-a-release-is-applied.md)). The rules are in [`rules/deploy.yaml`](../../monitoring/monitoring/prometheus/rules/deploy.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `control`, plus `version` for `DeployTakingTooLong`, `DeployVersionHeld` and `DeployDrift`.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
 | `DeployFailed` | `deploy_last_exit_code{job="alloy"} != 0` | None | The last run exited `1`: a deploy that failed, or a run that could not finish, such as GitHub unreachable. The next run that exits `0` resolves it, including one that skips the failed version ([ADR-0041](../decisions/0041-failed-versions-record.md)) |
 | `DeployAgentStale` | `time() - deploy_last_success_timestamp_seconds{job="alloy", instance="control"} > 70 * 60`, or `absent()` of the same series | 5 minutes | No run has exited `0` for over 70 minutes: the agent stopped running, or keeps failing. Also when the metric is missing, before the first success or while the control LXC is not scraped |
+| `DeployTakingTooLong` | `(time() - deploy_in_progress_start_timestamp_seconds{job="alloy"} > 50 * 60) * on(job, instance) group_left(version) deploy_in_progress_version_info{job="alloy"}` | None | A deploy has been in progress for over 50 minutes, before systemd stops it at 1 hour (`TimeoutStartSec=1h`); the 0.3 releases took about 38. Its `version` is the release being applied. Not while no deploy runs: the agent publishes the start only during a deploy. The end of the run, or systemd stopping it, resolves it |
 | `DeployVersionHeld` | `max_over_time(deploy_pending_version_info{job="alloy"}[5m]) == 1` | 70 minutes | A release is held above `DEPLOY_MAX_MAJOR` ([ADR-0040](../decisions/0040-held-release-record.md)). Raising `DEPLOY_MAX_MAJOR` resolves it once the run that deploys it ends |
 | `DeployDrift` | `max_over_time(deploy_latest_version_info{job="alloy"}[5m]) unless on(instance, version) max_over_time(deploy_deployed_version_info{job="alloy"}[5m])` | 70 minutes | The latest release the agent read is not the deployed version ([ADR-0054](../decisions/0054-agent-publishes-the-latest-release-for-the-drift-alert.md)): a latest release that failed its deploy and is skipped by every later run ([ADR-0041](../decisions/0041-failed-versions-record.md)), a held release, a latest release older than the deployed one ([ADR-0039](../decisions/0039-deployed-version-record.md)), or a first deploy that never happens. Not while no release is published. The run that deploys the latest release resolves it |
 
@@ -551,7 +552,7 @@ Prometheus, not the agent, alerts on a failed deploy, a stale agent, a held rele
 
 A held release fires both `DeployVersionHeld` and `DeployDrift`; only `DeployVersionHeld` says what to do. While GitHub cannot be read, the agent keeps the last latest release it read, so an outage does not resolve `DeployDrift`; `DeployFailed` and `DeployAgentStale` report the outage itself.
 
-Their unit tests, [`monitoring/tests/deploy.yaml`](../../monitoring/tests/deploy.yaml), cover a failed run and its recovery, an aging and a missing last success, a deploy of almost an hour, a held release across a missed scrape, and a release held for less than 70 minutes. For `DeployDrift`: a latest release that is deployed, one that failed, a held one, one older than the deployed one, nothing deployed yet, no release published, a deploy that ends within 70 minutes, and a missed scrape.
+Their unit tests, [`monitoring/tests/deploy.yaml`](../../monitoring/tests/deploy.yaml), cover a failed run and its recovery, an aging and a missing last success, a deploy of almost an hour, a deploy past 50 minutes and its end, one of 38 minutes followed by the next, no deploy running, a held release across a missed scrape, and a release held for less than 70 minutes. For `DeployDrift`: a latest release that is deployed, one that failed, a held one, one older than the deployed one, nothing deployed yet, no release published, a deploy that ends within 70 minutes, and a missed scrape.
 
 ### Check the deploy alerts acceptance criteria
 
@@ -576,6 +577,11 @@ curl -fs 'http://192.168.0.202:9090/api/v1/query?query=deploy_deployed_version_i
 # The same tag three times
 curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "deploy") | .rules[] | select(.name == "DeployDrift") | "\(.name) \(.health) \(.state)"'
 # DeployDrift ok inactive
+
+# DeployTakingTooLong: loaded and healthy, and inactive while no deploy runs
+# and during a deploy under 50 minutes
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "deploy") | .rules[] | select(.name == "DeployTakingTooLong") | "\(.name) \(.health) \(.state)"'
+# DeployTakingTooLong ok inactive
 ```
 
 ## Backup alert
