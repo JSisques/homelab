@@ -32,6 +32,8 @@ RUN asset="gentle-ai_${GENTLE_AI_VERSION}_linux_${TARGETARCH}.tar.gz" \
 
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 
+# The pnpm corepack installs for the node user when a clone does not ask for
+# one with packageManager (ADR-0077).
 # renovate: datasource=npm depName=pnpm
 ARG PNPM_VERSION=12.25.1
 # OpenCode 2, the first with the claude-agent provider, which runs the Claude
@@ -56,12 +58,15 @@ RUN apt-get update \
 
 # The build package declares no command, so opencode links to its binary.
 RUN npm install --global --no-fund --no-audit \
-    "pnpm@${PNPM_VERSION}" \
     "@opencode/cli-linux-x64@${OPENCODE_VERSION}" \
     "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     "@colbymchenry/codegraph@${CODEGRAPH_VERSION}" \
   && ln -s "$(npm root --global)/@opencode/cli-linux-x64/bin/opencode" /usr/local/bin/opencode \
   && npm cache clean --force
+
+# pnpm is the corepack shim of the Node base image (ADR-0077), so a clone gets
+# the version its packageManager asks for.
+RUN corepack enable pnpm
 
 COPY --from=engram /usr/local/bin/engram /usr/local/bin/engram
 COPY --from=gentle-ai /download/gentle-ai /usr/local/bin/gentle-ai
@@ -76,10 +81,24 @@ ENV ENGRAM_CLOUD_SERVER=https://engram.homelab.jsisques.net \
     ENGRAM_NO_UPDATE_CHECK=1 \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
     DISABLE_AUTOUPDATER=1
+# corepack never asks before a download, and never asks npm for a newer pnpm
+# than the pinned one. A clone that asks for another version downloads it
+# through the egress proxy, which corepack's Node only uses with
+# NODE_USE_ENV_PROXY; with no network it fails, naming the version.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    COREPACK_DEFAULT_TO_LATEST=0 \
+    NODE_USE_ENV_PROXY=1
 
 # The base image's unprivileged node user, by ID.
 USER 1000:1000
 WORKDIR /home/node
+
+# The pinned pnpm, in the node user's corepack cache, so it runs with no
+# network and is the version a clone with no packageManager gets. pnpm 12's
+# package downloads its native binary the first time it runs, so it runs once
+# here.
+RUN corepack install --global "pnpm@${PNPM_VERSION}" \
+  && pnpm --version
 
 # gentle-ai as the owner uses it, without Context7: a remote MCP server that
 # receives free text is a way out for the Claude token (ADR-0069). Engram is
