@@ -1346,6 +1346,16 @@ jobs:
           expect gentle-ai "$(run gentle-ai --version)" "gentle-ai $(pin GENTLE_AI_VERSION)"
           expect engram "$(run engram version)" "engram $engram"
           exit "$status"
+      # One build of OpenCode, the Linux x64 glibc one it runs, and none of
+      # the baseline and musl builds of 270 MB each (ADR-0077).
+      - name: Check the image holds one build of OpenCode
+        run: |
+          builds=$(docker run --rm --entrypoint sh "$IMAGE" -c \
+            'find "$(npm root --global)" -type d -path "*/@opencode/cli-*" -prune -printf "%f\n" | sort | xargs')
+          if [ "$builds" != "cli-linux-x64" ]; then
+            echo "::error file=$CONTEXT/Dockerfile::the image holds the OpenCode builds '$builds', not only 'cli-linux-x64'"
+            exit 1
+          fi
       # gentle-ai as ADR-0069 sets it up: every agent on the Claude model
       # opencode.json gives it, native review on, telemetry off, and only the
       # local MCP servers of Engram and CodeGraph. A remote one, such as
