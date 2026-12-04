@@ -74,6 +74,27 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-backup-accep
 - [ ] Remove `opencode.ai` from the permanent allowlist ([network.md](domains/network.md#allowlists)): Squid's access log shows no request to it from smith's runs. OpenCode asks `models.opencode.ai`, which is not on it, and the runs work while it is denied.
 - [ ] Native review without a terminal: on a run whose change is high risk, gentle-ai reviews it and says so instead of asking.
 
+## Control
+
+### Deploy progress ([#225](https://github.com/JSisques/homelab/issues/225))
+
+The release that ships it is applied by an agent without it, so its run starts at `snapshot`. The checks below are for the deploy after it, whose agent has it from the `checkout` step.
+
+- [ ] While it is applied, the endpoint shows the deploy in progress, its version, its start and its current step, and the step changes as the deploy goes on:
+
+  ```bash
+  curl -s http://192.168.0.201:12345/api/v0/component/prometheus.exporter.unix.system/metrics | grep '^deploy_in_progress'
+  # deploy_in_progress 1, deploy_in_progress_version_info{version="vX.Y.Z"} 1, deploy_in_progress_step_info{step="base.yaml"} 1, ...
+  ```
+
+- [ ] Once it is deployed, `deploy_in_progress` is `0`, and `deploy_last_deploy_step_duration_seconds` has the 15 steps, from `checkout` to `health check`, which add up to `deploy_last_deploy_duration_seconds`:
+
+  ```bash
+  curl -s http://192.168.0.201:12345/api/v0/component/prometheus.exporter.unix.system/metrics | grep -E '^deploy_(in_progress |last_deploy)'
+  ```
+
+Details: [domains/control.md](domains/control.md#deploy-progress).
+
 ## Monitoring
 
 ### Probes of Engram, AdGuard Home, the egress proxy and smith ([#155](https://github.com/JSisques/homelab/issues/155))
