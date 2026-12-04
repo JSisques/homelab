@@ -95,6 +95,13 @@ The release that ships it is applied by an agent without it, so its run starts a
 
 Details: [domains/control.md](domains/control.md#deploy-progress).
 
+### Deploy in progress row ([#227](https://github.com/JSisques/homelab/issues/227))
+
+- [ ] During that same deploy, the `Deploy in progress` row of `http://192.168.0.202:3000/d/deploy-agent` shows `Deploying vX.Y.Z`, its start, the elapsed time, the current step and an estimated end, from the deploy that shipped it.
+- [ ] Once it is deployed, the row shows `Idle` and the duration of that deploy in `Last deploy took`, and `Steps` shows a line per step in the order they ran.
+
+Details: [domains/monitoring.md](domains/monitoring.md#deploy-agent-dashboard).
+
 ## Monitoring
 
 ### Probes of Engram, AdGuard Home, the egress proxy and smith ([#155](https://github.com/JSisques/homelab/issues/155))
