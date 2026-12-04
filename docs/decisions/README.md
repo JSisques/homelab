@@ -70,7 +70,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0063](0063-engram-lxc-compose-and-managed-users.md) | The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand | Accepted |
 | [0064](0064-engram-backup-with-age-to-its-own-bucket.md) | The Engram database is dumped daily, encrypted with age for a public recipient, to a bucket of its own made by hand | Accepted |
 | [0065](0065-smith-lxc-and-the-proxmox-firewall.md) | An LXC declares its Proxmox firewall in its inventory, and smith reaches only the egress proxy and Engram Cloud | Amended by ADR-0073 |
-| [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Amended by ADR-0069, ADR-0071 |
+| [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Amended by ADR-0069, ADR-0071, ADR-0086 |
 | [0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md) | The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder | Amended by ADR-0069, ADR-0073, ADR-0077 |
 | [0068](0068-smith-daemon-service-and-rules.md) | smith's daemon is a systemd service with Debian's python3-cryptography, and reads who changed an issue from its timeline and its edit history | Amended by ADR-0070, ADR-0071 |
 | [0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md) | The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude | Amended by ADR-0078 |
@@ -90,6 +90,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0083](0083-admin-wireguard-vpn-configured-from-git.md) | The admin WireGuard VPN runs in the kernel, in its own LXC, with its peers and rules in Git | Accepted |
 | [0084](0084-shared-traefik-and-homepage-from-one-list-of-routes.md) | The shared Traefik and homepage run in one LXC, configured from one list of routes | Accepted |
 | [0085](0085-dns-while-the-host-is-down.md) | The LAN accepts no DNS during planned host reboots, and falls back to the router by hand when the host fails | Accepted |
+| [0086](0086-owner-merges-pilot-pull-requests-without-bypass.md) | The owner merges pull requests of the pilot repositories without bypassing rules, and a merge by anyone else is alerted | Accepted |
 
 ## Statuses
 
