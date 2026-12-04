@@ -1,11 +1,12 @@
 """The callback with a real ansible-playbook (#226, ADR-0088).
 
-Skipped where Ansible is not installed; the `Deploy progress callback` CI job runs it with
-the ansible-core of Debian 13, the one the deploy agent runs (ADR-0045).
+Run only when DEPLOY_PROGRESS_CALLBACK_TESTS is 1, as the `Deploy progress callback` CI job
+sets it, with the ansible-core of Debian 13, the one the deploy agent runs (ADR-0045).
+Another Ansible, such as the one GitHub's runners ship, runs on another Python and is not
+the one these tests are about.
 """
 
 import os
-import shutil
 import subprocess
 
 import pytest
@@ -15,7 +16,8 @@ from test_progress import START, problems, step_of
 from deploy_agent import progress
 
 pytestmark = pytest.mark.skipif(
-    shutil.which("ansible-playbook") is None, reason="ansible-playbook is not installed"
+    os.environ.get("DEPLOY_PROGRESS_CALLBACK_TESTS") != "1",
+    reason="run by the Deploy progress callback check, with Debian 13's ansible-core",
 )
 
 
