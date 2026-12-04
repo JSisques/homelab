@@ -16,6 +16,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The jobs that take minutes run only when a pull request touches what they
+  # check (ADR-0089). A job skipped by its `if:` reports success, so it never
+  # blocks the merge; every job that reads these outputs also runs when this
+  # job did not succeed, so a failure here never skips a check.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      smith: ${{ steps.paths.outputs.smith }}
+      engram: ${{ steps.paths.outputs.engram }}
+      squid: ${{ steps.paths.outputs.squid }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - name: List the areas the pull request touches
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # A pull request is checked out as its merge commit, whose first
+          # parent is the base: their diff is what the pull request changes.
+          # Anything else, a push to main or a commit that is not a merge,
+          # runs every job, as does a change to the workflows.
+          changed=$RUNNER_TEMP/changed
+          all=false
+          if [ "$EVENT" = pull_request ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
+            git diff --name-only HEAD^1 HEAD | tee "$changed"
+          else
+            echo "$EVENT, not a pull request's merge commit: every job runs"
+            all=true
+            : > "$changed"
+          fi
+          area() {
+            if [ "$all" = true ] || grep -qE "^\.github/|$2" "$changed"; then
+              echo "$1=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$1=false" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          # What each job reads: its build context, the roles, inventories and
+          # scripts it applies, and the files it checks.
+          area smith '^ai/smith/work-container/'
+          area engram '^(ai/engram/|ai/backup-bucket/|platform/roles/engram_backup/|ai/smith/work-container/)'
+          area squid '^(platform/|network/|ai/lxc\.yaml$|ai/smith/work-container/Dockerfile$)'
+          cat "$GITHUB_OUTPUT"
+
   pr-title:
     name: PR title
     if: github.event_name == 'pull_request'
@@ -411,6 +458,8 @@ jobs:
 
   squid:
     name: Squid config
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.squid == 'true') }}
     runs-on: ubuntu-latest
     env:
       # A Docker network stands in for the LAN, with the addresses ADR-0061
@@ -953,6 +1002,8 @@ jobs:
 
   engram:
     name: Engram config
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.engram == 'true') }}
     runs-on: ubuntu-latest
     env:
       NAME: engram.homelab.jsisques.net
@@ -1267,6 +1318,8 @@ jobs:
 
   smith-work-container:
     name: smith work container
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.smith == 'true') }}
     runs-on: ubuntu-latest
     env:
       CONTEXT: ai/smith/work-container

@@ -130,7 +130,7 @@ gh api repos/JSisques/homelab/milestones -f title=control -f "description=..."
 
 ## CI checks
 
-The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on every pull request, with no path filters, and on every push to `main` ([ADR-0023](decisions/0023-ci-checks.md)). Each check is added in the same pull request as the first code it checks.
+The `CI` workflow ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on every pull request, with no workflow path filters, and on every push to `main` ([ADR-0023](decisions/0023-ci-checks.md)). Each check is added in the same pull request as the first code it checks. `smith work container`, `Squid config` and `Engram config` run on a pull request only when it touches what they check, as the `Changed paths` job lists it; skipped, they report success ([ADR-0089](decisions/0089-slow-ci-checks-run-only-when-their-paths-change.md)).
 
 | Check name | What it fails on |
 |------------|------------------|
@@ -212,7 +212,7 @@ The `smith work container image` workflow ([`.github/workflows/smith-work-contai
 - **It authenticates with `GITHUB_TOKEN`,** with `packages: write` for that job only. The token is never a build argument, so no layer holds it.
 - **The package must be public,** since the smith LXC pulls it with no credential. If the first push creates it private, make it public once: the package's **Package settings**, **Change visibility**.
 
-The `smith work container` CI check builds and checks the same Dockerfile on every pull request.
+The `smith work container` CI check builds and checks the same Dockerfile on every pull request that changes the folder, and on every push to `main` ([ADR-0089](decisions/0089-slow-ci-checks-run-only-when-their-paths-change.md)). Its layers come from the GitHub Actions cache, which only the run on `main` writes.
 
 ## Renovate
 

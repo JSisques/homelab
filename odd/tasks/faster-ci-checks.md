@@ -13,7 +13,7 @@ Objective: cut the time pull requests wait on `CI`, led by `smith work container
 
 - T1. S1, S4: merged run in "Check the model and the usage line of a run", `CLAUDE_CODE_MAX_RETRIES=0`. Route: inline. Risk: item 5 (CI). Status: done. Evidence: `opencode run` with no network took 3m42s, 40s with `CLAUDE_CODE_MAX_RETRIES=0`; the new step passes locally in 43s (opus line and `smith-usage:` line), the gentle-ai step in 11s (was 3m43s on #245).
 - T2. S2, S4: build-push-action v7.4.0, cache written only on push to `main`, read by the smith and Engram jobs. Route: inline. Risk: item 5 (CI). Status: written, actionlint clean; the gain is only measurable on GitHub (needs a run on `main` to fill the cache).
-- T3. S3, S4: `changes` job, path map, `if:` on three jobs, ADR-0089, repository.md. Route: inline, path map from one read-only explorer (mapping trigger: ~850 lines of jobs plus Ansible roles). Risk: items 5 and 6 (a missed path skips a check). Status: pending.
+- T3. S3, S4: `changes` job, path map, `if:` on three jobs, ADR-0089, repository.md. Route: inline, path map from one read-only explorer (mapping trigger: ~850 lines of jobs plus Ansible roles). Risk: items 5 and 6 (a missed path skips a check). Status: done. Path map: explorer map corrected by the parent (Squid reads `ai/smith/work-container/Dockerfile`, ci.yml:694, and applies every role the inventory lists, so all of `platform/`; `docs/domains/ai.md` is only an annotation target, not an input). Checks: the `changes` step run on 15 scratch merge commits (each area, `.github/`, push, non-merge): 15/15; actionlint 1.7.12 and lychee --offline clean.
 
 ## Log
 
