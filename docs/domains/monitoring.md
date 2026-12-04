@@ -316,7 +316,7 @@ The state and history of every [availability check](#checks), at `http://192.168
 
 | Panel | What it shows |
 |-------|---------------|
-| Checks | The result of the last check of each service: `Up` in green, `Down` in red, as `ProbeFailed` will fire after 3 minutes `Down` |
+| Checks | The result of the last check of each service: one box per service that shows only its name, green while `Up`, red while `Down`, as `ProbeFailed` will fire after 3 minutes `Down` |
 | Check history | The result of each check over the time range: green while `Up`, red while `Down` |
 | Availability | The share of the checks of each service that succeeded over the time range: green at 100%, orange below |
 | Response time | How long each check took, from the request to the answer. A check gives up after the 5 seconds of its module |
@@ -345,7 +345,7 @@ ssh root@192.168.0.200 'pct exec 202 -- docker stop services-blackbox-1'
 ssh root@192.168.0.200 'pct exec 202 -- docker start services-blackbox-1'
 ```
 
-Open `http://192.168.0.202:3000/d/availability` before starting the exporter again: within 30 seconds every check shows `Down` in red. After the start, they turn `Up` in green within 30 seconds, and Check history shows the red stretch. Checks, Check history, Availability and Response time show the names of the [Checks](#checks) table, from `AdGuard primary` to `Proxmox`, in the same order.
+Open `http://192.168.0.202:3000/d/availability` before starting the exporter again: within 30 seconds every box of Checks turns red. After the start, they turn green within 30 seconds, and Check history shows the red stretch. Checks, Check history, Availability and Response time show the names of the [Checks](#checks) table, from `AdGuard primary` to `Proxmox`, in the same order.
 
 ### Admin user
 
