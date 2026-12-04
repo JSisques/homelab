@@ -1,7 +1,7 @@
 {
   "uid": "deploy-agent",
   "title": "Deploy agent",
-  "description": "The deploy in progress, which the deploy agent of the control LXC publishes at every step (ADR-0087), and the state it publishes at the end of every run (ADR-0044). See docs/domains/monitoring.md#deploy-agent-dashboard.",
+  "description": "The deploy in progress, which the deploy agent of the control LXC publishes at every step (ADR-0087), its log from Loki, and the state it publishes at the end of every run (ADR-0044). See docs/domains/monitoring.md#deploy-agent-dashboard.",
   "tags": ["homelab", "deploy"],
   "timezone": "browser",
   "editable": false,
@@ -542,11 +542,63 @@
       }
     },
     {
+      "id": 24,
+      "type": "logs",
+      "title": "Deploy log",
+      "description": "The journal of the deploy agent, from Loki, newest first: its own lines (deploy-agent: ...), Ansible's PLAY, TASK and PLAY RECAP lines, and every fatal line, without the trailing asterisks Ansible pads its headers with. The module-invocation lines (Invoked with) are left out. The fatal lines of a --check --diff run do not block the deploy (docs/domains/monitoring.md#deploy-agent-dashboard).",
+      "gridPos": { "x": 0, "y": 27, "w": 14, "h": 14 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{instance=\"control\", unit=\"deploy-agent.service\"} != `Invoked with` |~ `^(deploy-agent: |PLAY |TASK \\[|fatal: )` | line_format `{{ regexReplaceAll \"\\\\s*\\\\*+\\\\s*$\" __line__ \"\" }}`",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      }
+    },
+    {
+      "id": 25,
+      "type": "logs",
+      "title": "Deploy errors",
+      "description": "Only the errors of the deploy agent's journal, newest first: Ansible's fatal, FAILED! and [ERROR] lines, and the agent's not deployed lines. Lines of a --diff that only contain these words are left out. The module-invocation lines (Invoked with) are left out. The fatal lines of a --check --diff run do not block the deploy (docs/domains/monitoring.md#deploy-agent-dashboard).",
+      "gridPos": { "x": 14, "y": 27, "w": 10, "h": 14 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{instance=\"control\", unit=\"deploy-agent.service\"} != `Invoked with` |~ `^(fatal: |\\[ERROR\\]|ERROR!)|FAILED!|^deploy-agent: .* not deployed`",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      }
+    },
+    {
       "id": 21,
       "type": "row",
       "title": "Last run",
       "collapsed": false,
-      "gridPos": { "x": 0, "y": 27, "w": 24, "h": 1 },
+      "gridPos": { "x": 0, "y": 41, "w": 24, "h": 1 },
       "panels": []
     },
     {
@@ -554,7 +606,7 @@
       "type": "stat",
       "title": "Deployed version",
       "description": "The release in deployed-version: the last one the agent applied. None until the first deploy, or while the file cannot be read.",
-      "gridPos": { "x": 0, "y": 28, "w": 6, "h": 5 },
+      "gridPos": { "x": 0, "y": 42, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -587,7 +639,7 @@
       "type": "stat",
       "title": "Pending version",
       "description": "The release in pending-version: one held because its major is above DEPLOY_MAX_MAJOR (ADR-0040). None when no release is held. The DeployVersionHeld alert fires after 70 minutes.",
-      "gridPos": { "x": 6, "y": 28, "w": 6, "h": 5 },
+      "gridPos": { "x": 6, "y": 42, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -621,7 +673,7 @@
       "type": "stat",
       "title": "Last exit code",
       "description": "The exit status of the last run: 0, a deploy or nothing to deploy; 1, a failed deploy or a run that could not finish. The DeployFailed alert fires while it is 1.",
-      "gridPos": { "x": 12, "y": 28, "w": 6, "h": 5 },
+      "gridPos": { "x": 12, "y": 42, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -659,7 +711,7 @@
       "type": "stat",
       "title": "Last success",
       "description": "Time since the last run that exited 0. A healthy agent runs every 5 minutes. Red past the 70 minutes of the DeployAgentStale alert. No data until the first run that exits 0.",
-      "gridPos": { "x": 18, "y": 28, "w": 6, "h": 5 },
+      "gridPos": { "x": 18, "y": 42, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -694,7 +746,7 @@
       "type": "state-timeline",
       "title": "Exit code history",
       "description": "The exit code of the last run, as Prometheus scraped it. A run changes it only when it ends.",
-      "gridPos": { "x": 0, "y": 33, "w": 24, "h": 5 },
+      "gridPos": { "x": 0, "y": 47, "w": 24, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {

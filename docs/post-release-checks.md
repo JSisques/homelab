@@ -119,6 +119,13 @@ The release that ships it is applied by its own agent, which has the callback, s
 
 Details: [domains/control.md](domains/control.md#deploy-progress).
 
+### Live log of the deploy ([#228](https://github.com/JSisques/homelab/issues/228))
+
+- [ ] During a deploy, the `Deploy log` panel of `http://192.168.0.202:3000/d/deploy-agent` shows the current `TASK` within a minute, newest first, with no `Invoked with` line.
+- [ ] The `Deploy errors` panel shows the `fatal` lines of that deploy, if any, and no `Invoked with` line.
+
+Details: [domains/monitoring.md](domains/monitoring.md#deploy-agent-dashboard).
+
 ## Monitoring
 
 ### Deploy taking too long alert ([#229](https://github.com/JSisques/homelab/issues/229))
