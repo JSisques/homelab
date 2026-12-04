@@ -128,6 +128,12 @@ Details: [domains/monitoring.md](domains/monitoring.md#deploy-agent-dashboard).
 
 ## Monitoring
 
+### Deploy taking too long alert ([#229](https://github.com/JSisques/homelab/issues/229))
+
+- [ ] Once the release that adds it is deployed, `DeployTakingTooLong` is loaded, healthy and inactive, and stays inactive during the next deploy if it ends within 50 minutes.
+
+Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-the-deploy-alerts-acceptance-criteria).
+
 ### Probes of Engram, AdGuard Home, the egress proxy and smith ([#155](https://github.com/JSisques/homelab/issues/155))
 
 - [ ] During a run longer than 15 minutes, `SmithHeartbeatStale` stays inactive.

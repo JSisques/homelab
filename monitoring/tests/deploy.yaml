@@ -263,6 +263,64 @@ tests:
         alertname: DeployDrift
         exp_alerts: []
 
+  # DeployTakingTooLong: a deploy in progress fires once it has run for over
+  # 50 minutes, and resolves when systemd stops it at 1 hour and the agent
+  # sets its progress to idle.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_in_progress{job="alloy", instance="control"}'
+        values: "1x60 0x10"
+      - series: 'deploy_in_progress_start_timestamp_seconds{job="alloy", instance="control"}'
+        values: "0x60 stale"
+      - series: 'deploy_in_progress_version_info{job="alloy", instance="control", version="v0.3.0"}'
+        values: "1x60 stale"
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: DeployTakingTooLong
+        exp_alerts: []
+      - eval_time: 51m
+        alertname: DeployTakingTooLong
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: control
+              version: v0.3.0
+            exp_annotations:
+              summary: The deploy of v0.3.0 on control has been running for over 50 minutes; systemd stops it at 1 hour
+      - eval_time: 62m
+        alertname: DeployTakingTooLong
+        exp_alerts: []
+
+  # DeployTakingTooLong: a deploy of 38 minutes, as the 0.3 releases took,
+  # and the next one, which starts 5 minutes later, do not fire.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_in_progress{job="alloy", instance="control"}'
+        values: "1x38 0x4 1x40"
+      - series: 'deploy_in_progress_start_timestamp_seconds{job="alloy", instance="control"}'
+        values: "0x38 stale _x3 2580x40"
+      - series: 'deploy_in_progress_version_info{job="alloy", instance="control", version="v0.3.0"}'
+        values: "1x38 stale"
+      - series: 'deploy_in_progress_version_info{job="alloy", instance="control", version="v0.3.1"}'
+        values: "_x43 1x40"
+    alert_rule_test:
+      - eval_time: 38m
+        alertname: DeployTakingTooLong
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: DeployTakingTooLong
+        exp_alerts: []
+
+  # DeployTakingTooLong: no deploy runs, so the agent publishes no start.
+  - interval: 1m
+    input_series:
+      - series: 'deploy_in_progress{job="alloy", instance="control"}'
+        values: "0x80"
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: DeployTakingTooLong
+        exp_alerts: []
+
   # DeployDrift: one missed scrape of the control LXC does not restart the
   # 70 minutes.
   - interval: 1m

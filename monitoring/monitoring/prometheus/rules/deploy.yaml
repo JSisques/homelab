@@ -1,5 +1,6 @@
 # Deploy alerts (ADR-0005), from the metrics the deploy agent writes at the
-# end of every run (ADR-0044). Tested by monitoring/tests/deploy.yaml. See
+# end of every run (ADR-0044) and, for DeployTakingTooLong, while it applies a
+# release (ADR-0079). Tested by monitoring/tests/deploy.yaml. See
 # docs/domains/monitoring.md.
 #
 # 70 minutes is longer than a deploy takes: a run starts at most 5 minutes
@@ -28,6 +29,19 @@ groups:
         for: 5m
         annotations:
           summary: "The deploy agent on {{ $labels.instance }} has not finished a successful run for over 70 minutes, or its metric is missing"
+
+      # A deploy has been in progress for over 50 minutes, from the progress
+      # the agent publishes at every step (ADR-0079): before systemd stops it
+      # at 1 hour (TimeoutStartSec=1h). The start is published only while a
+      # deploy runs, so no deploy never fires it, and the end of the run
+      # resolves it. The 0.3 releases took about 38 minutes.
+      - alert: DeployTakingTooLong
+        expr: >-
+          (time() - deploy_in_progress_start_timestamp_seconds{job="alloy"} > 50 * 60)
+          * on(job, instance) group_left(version)
+          deploy_in_progress_version_info{job="alloy"}
+        annotations:
+          summary: "The deploy of {{ $labels.version }} on {{ $labels.instance }} has been running for over 50 minutes; systemd stops it at 1 hour"
 
       # Drift: a release is held above DEPLOY_MAX_MAJOR (ADR-0040) for longer
       # than a deploy takes. max_over_time bridges a missed scrape, which
