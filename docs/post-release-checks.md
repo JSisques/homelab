@@ -95,3 +95,11 @@ Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-
 - [ ] Stopping the blackbox exporter turns every box red within 30 seconds, and green again within 30 seconds after it starts.
 
 Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-the-availability-dashboard-acceptance-criteria).
+
+### Availability table ([#199](https://github.com/JSisques/homelab/issues/199))
+
+- [ ] The Availability panel of the availability dashboard is a table that lists every service with its availability and downtime, legible at the default panel size.
+- [ ] A check down for 15 seconds over the last 24 hours shows green, with a downtime of about `00:00:15`.
+- [ ] Stopping the blackbox exporter for about 2 minutes shows that downtime, about `00:02:00`, in every row.
+
+Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-the-availability-dashboard-acceptance-criteria).

@@ -312,13 +312,13 @@ Then open `http://192.168.0.202:3000/d/deploy-agent` and check that it shows tha
 
 ### Availability dashboard
 
-The state and history of every [availability check](#checks), at `http://192.168.0.202:3000/d/availability`. It replaces a status page ([ADR-0047](../decisions/0047-monitoring-stack.md)). It reads the `blackbox` job of [Prometheus](#scrape-targets), the same series as the [availability alert](#availability-alert), one row or bar per check, named by its `service` label ([Checks](#checks)). The name comes from the scrape configuration, not from the dashboard, so a new check appears in it after the deploy that adds it, with no change to the dashboard. Every panel lists the checks in the order of their names, `AdGuard primary` first and `Proxmox` last, with a `Join by field` and an `Organize fields by name` transformation sorting by the `service` label.
+The state and history of every [availability check](#checks), at `http://192.168.0.202:3000/d/availability`. It replaces a status page ([ADR-0047](../decisions/0047-monitoring-stack.md)). It reads the `blackbox` job of [Prometheus](#scrape-targets), the same series as the [availability alert](#availability-alert), one box or row per check, named by its `service` label ([Checks](#checks)). The name comes from the scrape configuration, not from the dashboard, so a new check appears in it after the deploy that adds it, with no change to the dashboard. Every panel lists the checks in the order of their names, `AdGuard primary` first and `Proxmox` last, with a `Join by field` and an `Organize fields by name` transformation sorting by the `service` label, or, in the Availability table, a `Merge` and a `Sort by` transformation.
 
 | Panel | What it shows |
 |-------|---------------|
 | Checks | The result of the last check of each service: one box per service that shows only its name, green while `Up`, red while `Down`, as `ProbeFailed` will fire after 3 minutes `Down` |
 | Check history | The result of each check over the time range: green while `Up`, red while `Down` |
-| Availability | The share of the checks of each service that succeeded over the time range: green at 100%, orange below |
+| Availability | A table, one row per service: the share of its checks that succeeded over the time range, with two decimals, and how long it was down, as `hh:mm:ss`. Availability is green at 99.9% or more, orange from 99% to under 99.9% and red under 99%, so a 15-second blip over 24 hours (99.98%) stays green |
 | Response time | How long each check took, from the request to the answer. A check gives up after the 5 seconds of its module |
 
 Like `ProbeFailed`, every panel but Response time counts a check as `Down` while the blackbox exporter does not answer (`up{job="blackbox"} == 0`), so the checks cannot stop silently.
@@ -346,6 +346,15 @@ ssh root@192.168.0.200 'pct exec 202 -- docker start services-blackbox-1'
 ```
 
 Open `http://192.168.0.202:3000/d/availability` before starting the exporter again: within 30 seconds every box of Checks turns red. After the start, they turn green within 30 seconds, and Check history shows the red stretch. Checks, Check history, Availability and Response time show the names of the [Checks](#checks) table, from `AdGuard primary` to `Proxmox`, in the same order.
+
+The Availability table counts the downtime from the samples, every 15 seconds, so after a stop of about 2 minutes every row shows a Downtime of about `00:02:00` over the last 24 hours, and an Availability of about 99.86%, orange. The same downtime from its query, in seconds:
+
+```bash
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+  -d '{"from":"now-24h","to":"now","queries":[{"refId":"B","datasource":{"uid":"prometheus"},"expr":"15 * sum_over_time((1 - max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"}))[1d:15s])","instant":true}]}' \
+  | jq -r '.results.B.frames[] | "\(.schema.fields[1].labels.service) \(.data.values[1][0])"' | sort
+# AdGuard primary 120, ..., Proxmox 120   (about 120 each, plus any other downtime of the day)
+```
 
 ### Admin user
 
