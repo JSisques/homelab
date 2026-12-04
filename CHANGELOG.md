@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.4.0](https://github.com/JSisques/homelab/compare/v0.3.3...v0.4.0) (2026-12-04)
+
+
+### Features
+
+* **control:** publish the deploy agent's progress while a release is applied ([#240](https://github.com/JSisques/homelab/issues/240)) ([3dfa086](https://github.com/JSisques/homelab/commit/3dfa08658f9d8a3f790d6f72c470ca1be604a81f))
+* **control:** publish which LXC each playbook of a deploy has finished ([#243](https://github.com/JSisques/homelab/issues/243)) ([366b6ea](https://github.com/JSisques/homelab/commit/366b6ead4575686c0121aa5aaff63bff4e0a481b))
+* **monitoring:** alert when a deploy runs longer than 50 minutes ([#246](https://github.com/JSisques/homelab/issues/246)) ([23695df](https://github.com/JSisques/homelab/commit/23695df67c809b0a1e3dabdbb7cd6cad8a211b11))
+* **monitoring:** give each service its own color and a log scale in the Response time panel ([#239](https://github.com/JSisques/homelab/issues/239)) ([7e93fa6](https://github.com/JSisques/homelab/commit/7e93fa657d4b49710809355ec42f17d6c4f95e14))
+* **monitoring:** name the availability checks after their services ([#233](https://github.com/JSisques/homelab/issues/233)) ([7d9107b](https://github.com/JSisques/homelab/commit/7d9107b71b6044a1d28d9e2f706a04f79c66c0d9))
+* **monitoring:** show availability and downtime per service in a table ([#238](https://github.com/JSisques/homelab/issues/238)) ([67f5b19](https://github.com/JSisques/homelab/commit/67f5b191d0075f14415b43b69c65d67136f42434))
+* **monitoring:** show only the service name in the Checks panel ([#236](https://github.com/JSisques/homelab/issues/236)) ([dc1fa18](https://github.com/JSisques/homelab/commit/dc1fa18ad9dab7d5cea8f07a7277fc4112f56727))
+* **monitoring:** show the deploy agent's log and errors live in the Deploy agent dashboard ([#245](https://github.com/JSisques/homelab/issues/245)) ([b4af81d](https://github.com/JSisques/homelab/commit/b4af81da03da57dba1c56b79b6b2442f4b2eacce))
+* **monitoring:** show the deploy in progress, its steps and its estimated end in the Deploy agent dashboard ([#241](https://github.com/JSisques/homelab/issues/241)) ([74d3952](https://github.com/JSisques/homelab/commit/74d3952f9f278775870c05e7a86a406492923d3c))
+
+
+### Performance Improvements
+
+* **ai:** build the smith work container's tools in parallel stages ([#252](https://github.com/JSisques/homelab/issues/252)) ([d2208b6](https://github.com/JSisques/homelab/commit/d2208b6266791fb1f8b419d9811372ea3e66394e))
+* **ai:** install only the Linux x64 glibc build of OpenCode in the smith work container ([#248](https://github.com/JSisques/homelab/issues/248)) ([764db70](https://github.com/JSisques/homelab/commit/764db70610f9201fd8946873eb302afe47dead31))
+* **ai:** keep only the grammars CodeGraph loads in the smith work container ([#250](https://github.com/JSisques/homelab/issues/250)) ([4c74f79](https://github.com/JSisques/homelab/commit/4c74f794deb4912c5f354d3cfe1a6d3ecc9c11a3))
+* **ai:** provide pnpm through corepack in the smith work container ([#251](https://github.com/JSisques/homelab/issues/251)) ([b25f59a](https://github.com/JSisques/homelab/commit/b25f59ab72e067bef28f2df3e7e8a51d9258c999))
+* **ci:** skip the slow checks a pull request does not need, and speed up smith's ([#247](https://github.com/JSisques/homelab/issues/247)) ([8f0dfeb](https://github.com/JSisques/homelab/commit/8f0dfeb06a68cf3e130a049cc540b88e80f6ce25))
+
 ## [0.3.3](https://github.com/JSisques/homelab/compare/v0.3.2...v0.3.3) (2026-12-03)
 
 
