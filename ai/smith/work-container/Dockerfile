@@ -36,7 +36,9 @@ FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858
 ARG PNPM_VERSION=12.25.1
 # OpenCode 2, the first with the claude-agent provider, which runs the Claude
 # Code binary (ADR-0069). The opencode-ai package stops at OpenCode 1.
-# renovate: datasource=npm depName=@opencode/cli
+# Only its Linux x64 glibc build (ADR-0077): the @opencode/cli launcher would
+# also install the baseline and musl builds, 270 MB each, that never run here.
+# renovate: datasource=npm depName=@opencode/cli-linux-x64
 ARG OPENCODE_VERSION=2.4.3
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.333
@@ -52,11 +54,13 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git ripgrep \
   && rm -rf /var/lib/apt/lists/*
 
+# The build package declares no command, so opencode links to its binary.
 RUN npm install --global --no-fund --no-audit \
     "pnpm@${PNPM_VERSION}" \
-    "@opencode/cli@${OPENCODE_VERSION}" \
+    "@opencode/cli-linux-x64@${OPENCODE_VERSION}" \
     "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     "@colbymchenry/codegraph@${CODEGRAPH_VERSION}" \
+  && ln -s "$(npm root --global)/@opencode/cli-linux-x64/bin/opencode" /usr/local/bin/opencode \
   && npm cache clean --force
 
 COPY --from=engram /usr/local/bin/engram /usr/local/bin/engram
