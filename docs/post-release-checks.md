@@ -88,3 +88,10 @@ Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-
 - [ ] Checks, Check history, Availability and Response time of the availability dashboard show those names, in the same order.
 
 Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-the-service-names-acceptance-criteria).
+
+### Checks panel shows only the service name ([#198](https://github.com/JSisques/homelab/issues/198))
+
+- [ ] Every box of the Checks panel of the availability dashboard shows the name of its service, legible, in green, with no `Up` or `Down` text.
+- [ ] Stopping the blackbox exporter turns every box red within 30 seconds, and green again within 30 seconds after it starts.
+
+Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-the-availability-dashboard-acceptance-criteria).
