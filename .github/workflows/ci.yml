@@ -1356,6 +1356,24 @@ jobs:
             echo "::error file=$CONTEXT/Dockerfile::the image holds the OpenCode builds '$builds', not only 'cli-linux-x64'"
             exit 1
           fi
+      # The image drops the grammars CodeGraph never loads (ADR-0077), so its
+      # own Node loads every grammar it has, as an index of a clone would.
+      - name: Check CodeGraph loads every grammar
+        run: |
+          missing=$(docker run --rm --entrypoint sh "$IMAGE" -c '
+            bundle="$(npm root --global)/@colbymchenry/codegraph/node_modules/@colbymchenry/codegraph-linux-x64"
+            "$bundle/node" -e "
+              const g = require(process.argv[1] + \"/lib/dist/extraction/grammars.js\");
+              (async () => {
+                await g.initGrammars();
+                await g.loadAllGrammars();
+                console.log(Object.keys(g.getUnavailableGrammarErrors()).join(\" \"));
+              })();
+            " "$bundle"')
+          if [ -n "$missing" ]; then
+            echo "::error file=$CONTEXT/Dockerfile::CodeGraph cannot load the grammars of '$missing'"
+            exit 1
+          fi
       # gentle-ai as ADR-0069 sets it up: every agent on the Claude model
       # opencode.json gives it, native review on, telemetry off, and only the
       # local MCP servers of Engram and CodeGraph. A remote one, such as

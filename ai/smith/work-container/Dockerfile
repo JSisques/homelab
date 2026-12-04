@@ -55,12 +55,21 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 # The build package declares no command, so opencode links to its binary.
+# CodeGraph reads its grammars from its own copy in dist/extraction/wasm, and
+# only objc and solidity from tree-sitter-wasms (ADR-0077): the other 34 there,
+# and web-tree-sitter's debug build and C sources, are never loaded. Deleted in
+# the same layer, so they are not in the image at all. A path that moved in a
+# new version fails the build, instead of keeping them.
 RUN npm install --global --no-fund --no-audit \
     "pnpm@${PNPM_VERSION}" \
     "@opencode/cli-linux-x64@${OPENCODE_VERSION}" \
     "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     "@colbymchenry/codegraph@${CODEGRAPH_VERSION}" \
   && ln -s "$(npm root --global)/@opencode/cli-linux-x64/bin/opencode" /usr/local/bin/opencode \
+  && codegraph_lib="$(npm root --global)/@colbymchenry/codegraph/node_modules/@colbymchenry/codegraph-linux-x64/lib/node_modules" \
+  && find "$codegraph_lib/tree-sitter-wasms/out" -name '*.wasm' \
+    ! -name tree-sitter-objc.wasm ! -name tree-sitter-solidity.wasm -delete \
+  && rm -r "$codegraph_lib/web-tree-sitter/debug" "$codegraph_lib/web-tree-sitter/lib" \
   && npm cache clean --force
 
 COPY --from=engram /usr/local/bin/engram /usr/local/bin/engram
