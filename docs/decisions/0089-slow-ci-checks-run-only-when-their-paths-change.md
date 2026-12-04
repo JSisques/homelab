@@ -9,7 +9,8 @@
 | Topic | Decision |
 |-------|----------|
 | Which checks | Only **`smith work container`**, **`Squid config`** and **`Engram config`**, the three that take minutes. Every other check still runs on every pull request |
-| How | A **`Changed paths`** job (`changes` in [`ci.yml`](../../.github/workflows/ci.yml)) diffs the pull request's merge commit against its first parent, the base, with `--no-renames` so a file moved out of a folder counts for that folder, and outputs one flag per check. Each of the three checks has `needs: changes` and a job-level `if:` |
+| How | A **`Changed paths`** job (`changes` in [`ci.yml`](../../.github/workflows/ci.yml)) runs [`changed-areas.sh`](../../.github/scripts/changed-areas.sh), which diffs the pull request's merge commit against its first parent, the base, and outputs one flag per check. The diff has `--no-renames`, so a file moved out of a folder counts for that folder, and `-z`, so no name is quoted. Each of the three checks has `needs: changes` and a job-level `if:` |
+| Its test | The same job first runs [`changed-areas-test.sh`](../../.github/scripts/changed-areas-test.sh): pull requests built in scratch repositories, one per path of the map, moves, names with spaces, quotes and non-ASCII characters, a push, a commit that is not a merge and a failed diff. A failure fails `Changed paths`, so every slow check runs |
 | What each check reads | `smith work container`: `ai/smith/work-container/`. `Engram config`: `ai/engram/`, `ai/backup-bucket/`, `platform/roles/engram_backup/`, `ai/smith/work-container/`. `Squid config`: `platform/`, `network/`, `ai/lxc.yaml`, `ai/smith/work-container/Dockerfile` |
 | When everything runs | A push to `main`, a change under `.github/`, a checkout that is not a merge commit, and a `Changed paths` job that does not succeed |
 | No workflow path filters | Still forbidden: a workflow skipped by `on.pull_request.paths` leaves its required checks pending |
@@ -27,5 +28,5 @@ On [#245](https://github.com/JSisques/homelab/pull/245), which changed only the 
 
 ## Consequences
 
-- A change to what one of the three checks reads, outside its paths, must add the path here and in the `Changed paths` job in the same pull request.
+- A change to what one of the three checks reads, outside its paths, must add the path here, in `changed-areas.sh` and as a case in `changed-areas-test.sh`, in the same pull request.
 - The run on `main` after each merge runs all three, and catches what a missed path let through, after the merge.
