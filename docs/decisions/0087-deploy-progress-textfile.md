@@ -1,6 +1,6 @@
 # ADR-0087: The agent writes its progress to deploy-progress.prom at every step of a deploy
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0088](0088-deploy-progress-per-lxc.md)
 - **Date:** 2026-12-04
 - **Amends:** [ADR-0044](0044-deploy-metrics-file.md), whose single file is written only when a run ends. Implements the first row of [ADR-0079](0079-deploy-progress-while-a-release-is-applied.md) ([#225](https://github.com/JSisques/homelab/issues/225))
 
@@ -40,4 +40,4 @@
 - The first release with this code is started by an agent without it, which writes no `checkout` or `agent` step: its run starts at `snapshot`, and its durations miss those two steps.
 - A run killed with `SIGKILL` under systemd leaves `deploy_in_progress 1` until the next run, at most 5 minutes later, writes it as `0`. Run by hand, its lock stays, and so does the progress, until the lock is removed.
 - A later release whose code lacks the progress, such as one that reverts it, leaves `deploy_in_progress 1` from its `agent` step on, since its agent never writes the file again: the file must then be removed by hand.
-- A step that runs for a long time, such as `base.yaml`, shows no progress inside it; which LXC it has reached is [#226](https://github.com/JSisques/homelab/issues/226).
+- A step that runs for a long time, such as `base.yaml`, shows no progress inside it; which LXC it has reached is [#226](https://github.com/JSisques/homelab/issues/226), decided in [ADR-0088](0088-deploy-progress-per-lxc.md).

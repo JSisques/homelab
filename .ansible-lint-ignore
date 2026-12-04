@@ -1,0 +1,3 @@
+# The LXC plays run with strategy: free and use no run_once (ADR-0088).
+platform/base.yaml run-once[play]
+platform/services.yaml run-once[play]

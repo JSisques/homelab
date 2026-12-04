@@ -188,7 +188,11 @@ def _lxc_inventories(repo_dir: Path) -> list[str]:
 
 
 def _configure(
-    repo_dir: Path, env: dict[str, str], lxc_inventories: list[str], step: Callable[[str], None]
+    repo_dir: Path,
+    env: dict[str, str],
+    lxc_inventories: list[str],
+    step: Callable[[str], None],
+    playbook_env: dict[str, str],
 ) -> None:
     step("collections")
     _run(
@@ -197,6 +201,8 @@ def _configure(
         env,
         "ansible-galaxy",
     )
+    # The callback that publishes the state of each LXC runs only with these (ADR-0088).
+    playbook_env = {**env, **playbook_env}
     # network.yaml is left out: it cuts the network of the agent itself (ADR-0042).
     for playbook, inventories in (
         (HOST_PLAYBOOK, [HOST_INVENTORY]),
@@ -211,7 +217,9 @@ def _configure(
         name = Path(playbook).name
         # Informational only: a check run can report false differences (ADR-0024).
         step(f"{name} check")
-        checked = _execute([*command, "--check", "--diff"], repo_dir, env, "ansible-playbook")
+        checked = _execute(
+            [*command, "--check", "--diff"], repo_dir, playbook_env, "ansible-playbook"
+        )
         if checked.returncode != 0:
             print(
                 f"deploy-agent: ansible-playbook --check --diff {playbook} exited with status "
@@ -219,7 +227,7 @@ def _configure(
                 file=sys.stderr,
             )
         step(name)
-        _run(command, repo_dir, env, f"ansible-playbook {playbook}")
+        _run(command, repo_dir, playbook_env, f"ansible-playbook {playbook}")
 
 
 def check_out(repo_dir: Path, version: Version) -> None:
@@ -271,11 +279,13 @@ def apply_release(
     state_dir: Path,
     settings: dict[str, str],
     step: Callable[[str], None] = _no_progress,
+    playbook_env: dict[str, str] | None = None,
 ) -> list[health.Container]:
     """Apply the checked-out release: its OpenTofu plan, then its playbooks, then wait
     until the containers it changed are healthy, and return them.
 
-    Calls `step` with the name of each step as it starts (ADR-0087). Raises
+    Calls `step` with the name of each step as it starts (ADR-0087), and adds
+    `playbook_env`, which enables the callback of ADR-0088, to the playbooks. Raises
     health.Unhealthy when the containers are not healthy (ADR-0021).
     """
     env = {**os.environ, **settings}
@@ -284,7 +294,7 @@ def apply_release(
         step("snapshot")
         before = health.read_containers(repo_dir, env, inventories) or {}
         _apply_infrastructure(repo_dir, state_dir, env, step)
-        _configure(repo_dir, env, inventories, step)
+        _configure(repo_dir, env, inventories, step, playbook_env or {})
         step("health check")
         return health.wait_healthy(repo_dir, env, inventories, before)
     except health.HealthError as error:

@@ -91,7 +91,8 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0084](0084-shared-traefik-and-homepage-from-one-list-of-routes.md) | The shared Traefik and homepage run in one LXC, configured from one list of routes | Accepted |
 | [0085](0085-dns-while-the-host-is-down.md) | The LAN accepts no DNS during planned host reboots, and falls back to the router by hand when the host fails | Accepted |
 | [0086](0086-owner-merges-pilot-pull-requests-without-bypass.md) | The owner merges pull requests of the pilot repositories without bypassing rules, and a merge by anyone else is alerted | Accepted |
-| [0087](0087-deploy-progress-textfile.md) | The agent writes its progress to `deploy-progress.prom` at every step of a deploy | Accepted |
+| [0087](0087-deploy-progress-textfile.md) | The agent writes its progress to `deploy-progress.prom` at every step of a deploy | Amended by ADR-0088 |
+| [0088](0088-deploy-progress-per-lxc.md) | An Ansible callback publishes which LXC each playbook of a deploy has finished | Accepted |
 
 ## Statuses
 
