@@ -1339,7 +1339,8 @@ jobs:
           node=$(awk -F'[:-]' '/^FROM node:/ { print $2; exit }' "$CONTEXT/Dockerfile")
           engram=$(sed -n 's|^FROM ghcr.io/gentleman-programming/engram:v\([0-9.]*\)@.*|\1|p' "$CONTEXT/Dockerfile")
           expect node "$(run node --version)" "v$node"
-          expect pnpm "$(run pnpm --version)" "$(pin PNPM_VERSION)"
+          # From corepack's cache, with no download (ADR-0077).
+          expect pnpm "$(docker run --rm --network none "$IMAGE" pnpm --version)" "$(pin PNPM_VERSION)"
           expect opencode "$(run opencode --version)" "opencode v$(pin OPENCODE_VERSION)"
           expect claude "$(run claude --version)" "$(pin CLAUDE_CODE_VERSION) (Claude Code)"
           expect codegraph "$(run codegraph --version)" "$(pin CODEGRAPH_VERSION)"
@@ -1356,6 +1357,23 @@ jobs:
             echo "::error file=$CONTEXT/Dockerfile::the image holds the OpenCode builds '$builds', not only 'cli-linux-x64'"
             exit 1
           fi
+      # pnpm is corepack's (ADR-0077): a clone that asks for another version
+      # downloads it through HTTPS_PROXY, the egress proxy on the server, and
+      # here a closed port that refuses it; with no network the error names
+      # the version. 9.15.9 is never the pinned version.
+      - name: Check pnpm comes from corepack
+        run: |
+          status=0
+          fail() { echo "::error file=$CONTEXT/Dockerfile::$1"; status=1; }
+          clone() { docker run --rm "$@" --entrypoint sh "$IMAGE" -c \
+            'cd "$(mktemp -d)" && echo "{\"packageManager\": \"pnpm@9.15.9\"}" > package.json && pnpm --version 2>&1'; }
+          shim=$(docker run --rm --entrypoint sh "$IMAGE" -c 'readlink -f "$(command -v pnpm)"')
+          case "$shim" in */corepack/*) ;; *) fail "pnpm is '$shim', not corepack's shim" ;; esac
+          out=$(clone -e HTTPS_PROXY=http://127.0.0.1:9 || true)
+          grep -q 'ECONNREFUSED 127.0.0.1:9' <<<"$out" || fail "pnpm 9.15.9 was not downloaded through HTTPS_PROXY: $out"
+          out=$(clone --network none || true)
+          grep -q 'pnpm-9.15.9.tgz' <<<"$out" || fail "with no network, pnpm 9.15.9 fails without naming it: $out"
+          exit "$status"
       # The image drops the grammars CodeGraph never loads (ADR-0077), so its
       # own Node loads every grammar it has, as an index of a clone would.
       - name: Check CodeGraph loads every grammar

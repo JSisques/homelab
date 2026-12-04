@@ -15,6 +15,8 @@ The image of [`ai/smith/work-container/`](../../ai/smith/work-container/) holds 
 | The `smith` LXC keeps only the image tag its daemon runs; older tags are removed, never during a run | [#221](https://github.com/JSisques/homelab/issues/221) |
 | The `smith work container` CI check fails, naming the size and the limit, when the image is larger than its limit | [#222](https://github.com/JSisques/homelab/issues/222) |
 
+Amended by [#220](https://github.com/JSisques/homelab/issues/220): only the pinned pnpm runs with no download. A clone whose `packageManager` asks for another version downloads it at run time through the egress proxy, as `registry.npmjs.org` is already allowed, and with no network fails naming it. corepack saves no space: pnpm 12 runs a native binary of 59 MB, which the image keeps in corepack's cache.
+
 Every version stays pinned and read by Renovate. How each rule is done is decided in the PR of its issue, and written in the docs of the image; a choice that changes this ADR amends it.
 
 ## Context
