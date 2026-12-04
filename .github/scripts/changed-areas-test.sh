@@ -42,18 +42,24 @@ pull_request() {
 change() { mkdir -p "$(dirname "$1")" && echo change >> "$1"; }
 move() { mkdir -p "$(dirname "$1")" && git mv ai/smith/work-container/helper.sh "$1"; }
 
-# <case> <event> <smith engram squid, or "fails">
+# <case> <event> <smith engram squid, or "fails">. The keys are the outputs
+# the workflow reads, so they are compared too, in order.
 expect() {
-  local out got
+  local out got want smith engram squid
   if out=$(cd "$repo" && EVENT=$2 bash "$script" 2>/dev/null); then
-    got=$(printf '%s\n' "$out" | sed -n 's/^[a-z]*=//p' | xargs)
+    got=$(printf '%s\n' "$out" | xargs)
   else
     got=fails
   fi
-  if [ "$got" = "$3" ]; then
+  want=$3
+  if [ "$want" != fails ]; then
+    read -r smith engram squid <<< "$want"
+    want="smith=$smith engram=$engram squid=$squid"
+  fi
+  if [ "$got" = "$want" ]; then
     echo "ok: $1: $got"
   else
-    echo "FAIL: $1: $got, not $3"
+    echo "FAIL: $1: $got, not $want"
     failures=$((failures + 1))
   fi
 }
