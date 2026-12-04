@@ -41,12 +41,15 @@ jobs:
           # A pull request is checked out as its merge commit, whose first
           # parent is the base: their diff is what the pull request changes,
           # with no rename detection, so a file moved out of a folder counts
-          # for the folder too. Anything else, a push to main or a commit that
-          # is not a merge, runs every job, as does a change to the workflows.
+          # for the folder too, and with names unquoted, so the patterns match
+          # any name. Anything else, a push to main or a commit that is not a
+          # merge, runs every job, as does a change to the workflows. No pipe:
+          # the shell has no pipefail, and a failed diff must fail this job.
           changed=$RUNNER_TEMP/changed
           all=false
           if [ "$EVENT" = pull_request ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
-            git diff --name-only --no-renames HEAD^1 HEAD | tee "$changed"
+            git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD > "$changed"
+            cat "$changed"
           else
             echo "$EVENT, not a pull request's merge commit: every job runs"
             all=true
@@ -1341,7 +1344,7 @@ jobs:
           tags: ${{ env.IMAGE }}
           load: true
           cache-from: type=gha,scope=smith-work-container
-          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=smith-work-container' || '' }}
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=smith-work-container,ignore-error=true' || '' }}
       # Each tool answers with the version the Dockerfile pins, so what
       # Renovate updates is what runs (ADR-0067).
       - name: Check the pinned versions
