@@ -9,7 +9,7 @@
 | Topic | Decision |
 |-------|----------|
 | Which checks | Only **`smith work container`**, **`Squid config`** and **`Engram config`**, the three that take minutes. Every other check still runs on every pull request |
-| How | A **`Changed paths`** job (`changes` in [`ci.yml`](../../.github/workflows/ci.yml)) diffs the pull request's merge commit against its first parent, the base, and outputs one flag per check. Each of the three checks has `needs: changes` and a job-level `if:` |
+| How | A **`Changed paths`** job (`changes` in [`ci.yml`](../../.github/workflows/ci.yml)) diffs the pull request's merge commit against its first parent, the base, with `--no-renames` so a file moved out of a folder counts for that folder, and outputs one flag per check. Each of the three checks has `needs: changes` and a job-level `if:` |
 | What each check reads | `smith work container`: `ai/smith/work-container/`. `Engram config`: `ai/engram/`, `ai/backup-bucket/`, `platform/roles/engram_backup/`, `ai/smith/work-container/`. `Squid config`: `platform/`, `network/`, `ai/lxc.yaml`, `ai/smith/work-container/Dockerfile` |
 | When everything runs | A push to `main`, a change under `.github/`, a checkout that is not a merge commit, and a `Changed paths` job that does not succeed |
 | No workflow path filters | Still forbidden: a workflow skipped by `on.pull_request.paths` leaves its required checks pending |

@@ -1,5 +1,7 @@
 # Repository checks (ADR-0023). Every job runs on every pull request, with no
-# path filters: a required check that does not run blocks the merge.
+# workflow path filters: a required check that does not run blocks the merge.
+# The slow jobs skip themselves through `if:` when a pull request does not
+# touch what they check, which reports success (ADR-0089).
 name: CI
 
 on:
@@ -37,13 +39,14 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           # A pull request is checked out as its merge commit, whose first
-          # parent is the base: their diff is what the pull request changes.
-          # Anything else, a push to main or a commit that is not a merge,
-          # runs every job, as does a change to the workflows.
+          # parent is the base: their diff is what the pull request changes,
+          # with no rename detection, so a file moved out of a folder counts
+          # for the folder too. Anything else, a push to main or a commit that
+          # is not a merge, runs every job, as does a change to the workflows.
           changed=$RUNNER_TEMP/changed
           all=false
           if [ "$EVENT" = pull_request ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
-            git diff --name-only HEAD^1 HEAD | tee "$changed"
+            git diff --name-only --no-renames HEAD^1 HEAD | tee "$changed"
           else
             echo "$EVENT, not a pull request's merge commit: every job runs"
             all=true
