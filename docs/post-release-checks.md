@@ -102,6 +102,23 @@ Details: [domains/control.md](domains/control.md#deploy-progress).
 
 Details: [domains/monitoring.md](domains/monitoring.md#deploy-agent-dashboard).
 
+### LXC each playbook has finished ([#226](https://github.com/JSisques/homelab/issues/226))
+
+The release that ships it is applied by its own agent, which has the callback, so its own deploy already publishes the LXC. Its `base.yaml` and `services.yaml` run with `strategy: free` for the first time.
+
+- [ ] During `base.yaml` of that deploy, the endpoint names each LXC and its state, and the done ones grow as each LXC finishes:
+
+  ```bash
+  curl -s http://192.168.0.201:12345/api/v0/component/prometheus.exporter.unix.system/metrics | grep -E '^deploy_in_progress_host'
+  # deploy_in_progress_host_info{host="grafana",state="done"} 1, ..., deploy_in_progress_hosts{state="done"} 4, ...
+  ```
+
+- [ ] The `LXC` and `LXC of the playbook` panels of `http://192.168.0.202:3000/d/deploy-agent` show the same, and the LXC bands of `base.yaml` end at different times.
+- [ ] The agent's log of that deploy still has Ansible's output, with a `PLAY RECAP` per playbook, and no `[WARNING]` of the `deploy_progress` callback: `journalctl -u deploy-agent --since today | grep -E 'PLAY RECAP|deploy_progress'`.
+- [ ] Once it is deployed, no `deploy_in_progress_host` metric is left.
+
+Details: [domains/control.md](domains/control.md#deploy-progress).
+
 ## Monitoring
 
 ### Probes of Engram, AdGuard Home, the egress proxy and smith ([#155](https://github.com/JSisques/homelab/issues/155))

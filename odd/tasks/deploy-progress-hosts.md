@@ -16,11 +16,14 @@ Objective: implement #226 (for the running playbook, which LXC are done, in prog
 
 ## Tasks
 
-- T1. S1-S7, S9: callback, `strategy: free` and a done marker in `base.yaml` and `services.yaml`, host metrics in `progress.py`, agent env, unit tests, a real-Ansible test and its CI job, ADR-0088, control.md. Route: inline (no writer trigger). Risk: item 5 (deploy agent and the playbooks it runs). Status: in progress.
-- T2. S8: dashboard panel, monitoring.md, post-release checks, screenshot. Route: inline. Status: pending.
+- T1. S1-S7, S9: callback, `strategy: free` and a done marker in `base.yaml` and `services.yaml`, host metrics in `progress.py`, agent env, unit tests, a real-Ansible test and its CI job, ADR-0088, control.md. Route: inline (no writer trigger). Risk: item 5 (deploy agent and the playbooks it runs). Status: done, commits 546e9e6 and the `end_host` fix after it. RED: 22 new tests failed, 220 passed (python:3.13-slim); GREEN: 244 passed, ruff clean; real Ansible (debian:trixie, ansible-core 2.19.11): 7 passed; ansible-lint 26.11.1, actionlint, lychee clean.
+- T2. S8: `LXC` stat and `LXC of the playbook` timeline in the `Deploy in progress` row, monitoring.md, post-release checks, screenshots. Route: inline. Risk: none (dashboard and docs). Status: done. Checks: Grafana 13.3.2 + Prometheus v3.16.0 with synthetic backfilled data, two scenarios (deploying, failed), no provisioning.dashboard error, every target on the `prometheus` uid.
 
 ## Log
 
 - L1 (2026-12-04, user): "Tenemso que hacer esta issue https://github.com/JSisques/homelab/issues/226 si vas a modificar el panel de grafana en la pr quiero una captura de pantalla de como queda"
 - L2: with Ansible's default `linear` strategy every LXC finishes at the end of the play, so done never changes during it. User chose "strategy: free + callback (Recommended)" over keeping linear or one run per LXC.
 - L3: ansible-core 2.19.11 `free` strategy sends no per-host end event: a marker task at the end of the LXC play tells the callback a host is done; `v2_playbook_on_stats` settles every host at the end.
+- L4: an error in a callback method is a `[WARNING]` and the playbook goes on; a callback that cannot be loaded stops it with exit 250, so the import of `deploy_agent` is guarded. ansible-lint flags `run-once[play]` for `strategy: free`; an inline `noqa` does not apply to play-level rules, so `.ansible-lint-ignore` skips it for the two plays.
+- L5: independent verifier (item 5) on 546e9e6: no blockers, S1-S7 and S9 met. Advisory 2 fixed: `meta: end_host` (LXC without services in services.yaml) sends no callback event, so the LXC stayed `running` until the end; a tagged task with the same condition now runs before it, covered by a real-Ansible test and a structural test. Advisory 1 (an `end_host` before any task leaves the LXC `pending`) and 3 (one stderr line per write when the directory is missing, as ADR-0087) left. Its probes (ignored failure, unreachable, check mode, unwritable progress) added to test_callback.py.
+- L6: dashboard: `joinByField` `outerTabular` over host series of different lengths (pve of host.yaml) drew every band striped; the per-LXC timeline uses no join.

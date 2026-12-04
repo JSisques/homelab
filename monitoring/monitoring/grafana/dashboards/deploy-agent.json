@@ -414,11 +414,139 @@
       }
     },
     {
+      "id": 22,
+      "type": "stat",
+      "title": "LXC",
+      "description": "How many LXC of the running playbook are done, running, still pending or failed, and their total. Shown during the check and the real run of host.yaml, base.yaml and services.yaml; a dash otherwise (docs/domains/control.md#deploy-progress).",
+      "gridPos": { "x": 0, "y": 19, "w": 6, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_in_progress_hosts{job=\"alloy\", instance=\"control\", state=\"done\"}",
+          "legendFormat": "Done",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_in_progress_hosts{job=\"alloy\", instance=\"control\", state=\"running\"}",
+          "legendFormat": "Running",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_in_progress_hosts{job=\"alloy\", instance=\"control\", state=\"pending\"}",
+          "legendFormat": "Pending",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_in_progress_hosts{job=\"alloy\", instance=\"control\", state=\"failed\"}",
+          "legendFormat": "Failed",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum(deploy_in_progress_hosts{job=\"alloy\", instance=\"control\"})",
+          "legendFormat": "Total",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "—",
+          "decimals": 0,
+          "color": { "mode": "fixed", "fixedColor": "text" }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Done" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Running" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Failed" },
+            "properties": [
+              { "id": "color", "value": { "mode": "thresholds" } },
+              {
+                "id": "thresholds",
+                "value": { "mode": "absolute", "steps": [{ "color": "text", "value": null }, { "color": "red", "value": 1 }] }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "horizontal"
+      }
+    },
+    {
+      "id": 23,
+      "type": "state-timeline",
+      "title": "LXC of the playbook",
+      "description": "The state of each LXC during the playbooks of the deploys in the time range, one line per LXC: pending, running, done or failed. With strategy: free each LXC finishes on its own. host.yaml has one host, the Proxmox host pve (docs/domains/control.md#deploy-progress).",
+      "gridPos": { "x": 6, "y": 19, "w": 18, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (host) (deploy_in_progress_host_info{job=\"alloy\", instance=\"control\", state=\"pending\"}) * 0 or sum by (host) (deploy_in_progress_host_info{job=\"alloy\", instance=\"control\", state=\"running\"}) or sum by (host) (deploy_in_progress_host_info{job=\"alloy\", instance=\"control\", state=\"done\"}) * 2 or sum by (host) (deploy_in_progress_host_info{job=\"alloy\", instance=\"control\", state=\"failed\"}) * 3",
+          "legendFormat": "{{host}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": { "text": "Pending", "color": "#808080", "index": 0 },
+                "1": { "text": "Running", "color": "blue", "index": 1 },
+                "2": { "text": "Done", "color": "green", "index": 2 },
+                "3": { "text": "Failed", "color": "red", "index": 3 }
+              }
+            },
+            { "type": "special", "options": { "match": "null+nan", "result": { "color": "transparent", "index": 4 } } }
+          ],
+          "color": { "mode": "fixed", "fixedColor": "blue" },
+          "custom": { "spanNulls": false }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": { "showLegend": false },
+        "tooltip": { "mode": "single" }
+      }
+    },
+    {
       "id": 21,
       "type": "row",
       "title": "Last run",
       "collapsed": false,
-      "gridPos": { "x": 0, "y": 19, "w": 24, "h": 1 },
+      "gridPos": { "x": 0, "y": 27, "w": 24, "h": 1 },
       "panels": []
     },
     {
@@ -426,7 +554,7 @@
       "type": "stat",
       "title": "Deployed version",
       "description": "The release in deployed-version: the last one the agent applied. None until the first deploy, or while the file cannot be read.",
-      "gridPos": { "x": 0, "y": 20, "w": 6, "h": 5 },
+      "gridPos": { "x": 0, "y": 28, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -459,7 +587,7 @@
       "type": "stat",
       "title": "Pending version",
       "description": "The release in pending-version: one held because its major is above DEPLOY_MAX_MAJOR (ADR-0040). None when no release is held. The DeployVersionHeld alert fires after 70 minutes.",
-      "gridPos": { "x": 6, "y": 20, "w": 6, "h": 5 },
+      "gridPos": { "x": 6, "y": 28, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -493,7 +621,7 @@
       "type": "stat",
       "title": "Last exit code",
       "description": "The exit status of the last run: 0, a deploy or nothing to deploy; 1, a failed deploy or a run that could not finish. The DeployFailed alert fires while it is 1.",
-      "gridPos": { "x": 12, "y": 20, "w": 6, "h": 5 },
+      "gridPos": { "x": 12, "y": 28, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -531,7 +659,7 @@
       "type": "stat",
       "title": "Last success",
       "description": "Time since the last run that exited 0. A healthy agent runs every 5 minutes. Red past the 70 minutes of the DeployAgentStale alert. No data until the first run that exits 0.",
-      "gridPos": { "x": 18, "y": 20, "w": 6, "h": 5 },
+      "gridPos": { "x": 18, "y": 28, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -566,7 +694,7 @@
       "type": "state-timeline",
       "title": "Exit code history",
       "description": "The exit code of the last run, as Prometheus scraped it. A run changes it only when it ends.",
-      "gridPos": { "x": 0, "y": 25, "w": 24, "h": 5 },
+      "gridPos": { "x": 0, "y": 33, "w": 24, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
