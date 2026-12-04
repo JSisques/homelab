@@ -10,7 +10,7 @@ import os
 import signal
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import NoReturn
@@ -151,12 +151,17 @@ def _run(command: list[str], repo_dir: Path, env: dict[str, str], name: str) -> 
         raise DeployError(f"{name} failed with exit status {result.returncode}")
 
 
-def _apply_infrastructure(repo_dir: Path, state_dir: Path, env: dict[str, str]) -> None:
+def _apply_infrastructure(
+    repo_dir: Path, state_dir: Path, env: dict[str, str], step: Callable[[str], None]
+) -> None:
     state_dir.mkdir(parents=True, exist_ok=True)
     plan = (state_dir / PLAN_FILE).resolve()
     try:
+        step("tofu init")
         _run([*TOFU, "init", "-input=false", "-lockfile=readonly"], repo_dir, env, "tofu init")
+        step("tofu plan")
         _run([*TOFU, "plan", "-input=false", f"-out={plan}"], repo_dir, env, "tofu plan")
+        step("plan guard")
         shown = _execute(
             [*TOFU, "show", "-json", str(plan)],
             repo_dir,
@@ -172,6 +177,7 @@ def _apply_infrastructure(repo_dir: Path, state_dir: Path, env: dict[str, str]) 
         if destroyed or shrunk:
             raise PlanRefused(destroyed, shrunk)
         # Only the saved plan: nothing that appeared after it was checked is applied.
+        step("tofu apply")
         _run([*TOFU, "apply", "-input=false", str(plan)], repo_dir, env, "tofu apply")
     finally:
         plan.unlink(missing_ok=True)
@@ -181,7 +187,10 @@ def _lxc_inventories(repo_dir: Path) -> list[str]:
     return sorted(path.relative_to(repo_dir).as_posix() for path in repo_dir.glob(LXC_INVENTORIES))
 
 
-def _configure(repo_dir: Path, env: dict[str, str], lxc_inventories: list[str]) -> None:
+def _configure(
+    repo_dir: Path, env: dict[str, str], lxc_inventories: list[str], step: Callable[[str], None]
+) -> None:
+    step("collections")
     _run(
         [*ANSIBLE_GALAXY, "collection", "install", "-r", COLLECTIONS],
         repo_dir,
@@ -199,7 +208,9 @@ def _configure(repo_dir: Path, env: dict[str, str], lxc_inventories: list[str]) 
             *(arg for path in inventories for arg in ("-i", path)),
             playbook,
         ]
+        name = Path(playbook).name
         # Informational only: a check run can report false differences (ADR-0024).
+        step(f"{name} check")
         checked = _execute([*command, "--check", "--diff"], repo_dir, env, "ansible-playbook")
         if checked.returncode != 0:
             print(
@@ -207,6 +218,7 @@ def _configure(repo_dir: Path, env: dict[str, str], lxc_inventories: list[str]) 
                 f"{checked.returncode}; it does not block, running it for real",
                 file=sys.stderr,
             )
+        step(name)
         _run(command, repo_dir, env, f"ansible-playbook {playbook}")
 
 
@@ -250,20 +262,30 @@ def adopt_lock(path: Path, version: Version) -> Iterator[None]:
         path.unlink(missing_ok=True)
 
 
+def _no_progress(name: str) -> None:
+    pass
+
+
 def apply_release(
-    repo_dir: Path, state_dir: Path, settings: dict[str, str]
+    repo_dir: Path,
+    state_dir: Path,
+    settings: dict[str, str],
+    step: Callable[[str], None] = _no_progress,
 ) -> list[health.Container]:
     """Apply the checked-out release: its OpenTofu plan, then its playbooks, then wait
     until the containers it changed are healthy, and return them.
 
-    Raises health.Unhealthy when they are not (ADR-0021).
+    Calls `step` with the name of each step as it starts (ADR-0087). Raises
+    health.Unhealthy when the containers are not healthy (ADR-0021).
     """
     env = {**os.environ, **settings}
     inventories = _lxc_inventories(repo_dir)
     try:
+        step("snapshot")
         before = health.read_containers(repo_dir, env, inventories) or {}
-        _apply_infrastructure(repo_dir, state_dir, env)
-        _configure(repo_dir, env, inventories)
+        _apply_infrastructure(repo_dir, state_dir, env, step)
+        _configure(repo_dir, env, inventories, step)
+        step("health check")
         return health.wait_healthy(repo_dir, env, inventories, before)
     except health.HealthError as error:
         raise DeployError(str(error)) from error

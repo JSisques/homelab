@@ -175,7 +175,11 @@ def test_metrics_are_in_the_prometheus_text_format(github, run, textfile_dir, cl
         "# TYPE deploy_last_success_timestamp_seconds gauge\n"
         "deploy_last_success_timestamp_seconds 1700000000\n"
     )
-    assert sorted(path.name for path in textfile_dir.iterdir()) == ["deploy.prom"]
+    # The progress of a deploy is in its own file (ADR-0087).
+    assert sorted(path.name for path in textfile_dir.iterdir()) == [
+        "deploy-progress.prom",
+        "deploy.prom",
+    ]
 
 
 def test_unwritable_textfile_directory_fails_the_run(github, run, textfile_dir, clock):
@@ -187,4 +191,7 @@ def test_unwritable_textfile_directory_fails_the_run(github, run, textfile_dir, 
 
     assert status == 1
     assert out == "deploy-agent: v0.2.0 is already deployed, nothing to do\n"
-    assert err.startswith(f"deploy-agent: cannot write the metrics to {textfile_dir}: ")
+    progress_error, metrics_error = err.splitlines()
+    # The progress does not fail the run (ADR-0087); the metrics do.
+    assert progress_error.startswith(f"deploy-agent: cannot write the progress to {textfile_dir}: ")
+    assert metrics_error.startswith(f"deploy-agent: cannot write the metrics to {textfile_dir}: ")

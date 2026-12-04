@@ -1,10 +1,11 @@
 """Entry point of the deploy agent: `python -m deploy_agent` or `deploy-agent`."""
 
 import argparse
+import functools
 import sys
 from pathlib import Path
 
-from deploy_agent import deploy
+from deploy_agent import deploy, progress
 from deploy_agent.config import ConfigError, load_config
 from deploy_agent.deploy import (
     DeployError,
@@ -73,7 +74,10 @@ def main(argv: list[str] | None = None) -> int:
         "--textfile-dir",
         type=Path,
         default=Path("/var/lib/alloy/textfile"),
-        help="where the agent writes deploy.prom for Alloy (default: /var/lib/alloy/textfile)",
+        help=(
+            "where the agent writes deploy.prom and deploy-progress.prom for Alloy "
+            "(default: /var/lib/alloy/textfile)"
+        ),
     )
     parser.add_argument(
         "--deploy",
@@ -85,7 +89,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    status = run(args)
+    try:
+        status = run(args)
+    finally:
+        # Also when systemd stops the run. A lock left in place is another deploy's,
+        # whose progress stays (ADR-0087).
+        if not args.lock_file.exists():
+            progress.end(args.state_dir, args.textfile_dir)
     # Every run ends with its metrics, a failed one too (ADR-0005).
     try:
         publish(args.state_dir, args.textfile_dir, status)
@@ -151,9 +161,11 @@ def run(args: argparse.Namespace) -> int:
     exit_on_sigterm()
     try:
         with deploy_lock(args.lock_file, latest):
+            progress.first_step(args.state_dir, args.textfile_dir, latest, "checkout")
             check_out(args.repo_dir, latest)
             # The release is applied by its own code, so a step it adds runs now (ADR-0055).
             report(f"starting the agent of {latest}")
+            progress.step(args.state_dir, args.textfile_dir, latest, "agent")
             deploy.relaunch([*_options(args), "--deploy", str(latest)])
     except DeployError as error:
         return fail(f"release {latest} is not deployed: {error}")
@@ -191,9 +203,15 @@ def apply(args: argparse.Namespace) -> int:
         # still ends the deploy and removes the lock.
         with adopt_lock(args.lock_file, latest):
             env = load_config(args.env_file).env
-            changed = apply_release(args.repo_dir, args.state_dir, env)
+            changed = apply_release(
+                args.repo_dir,
+                args.state_dir,
+                env,
+                functools.partial(progress.step, args.state_dir, args.textfile_dir, latest),
+            )
             # Recorded only once healthy: a version that fails is not the deployed one.
             record_deployed(args.state_dir, latest)
+            progress.deployed(args.state_dir, latest)
     except (PlanRefused, Unhealthy) as error:
         outcome = "is not applied" if isinstance(error, PlanRefused) else "failed its health check"
         try:

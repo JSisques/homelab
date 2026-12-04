@@ -5,11 +5,15 @@ It logs every call to calls.jsonl in FAKE_TOOLS_DIR and behaves as behaviour.jso
 replaces the whole output of `tofu show -json`. `health` is the list of rounds that
 platform/health.yaml answers in turn, the last one repeated: each maps an LXC to its
 `docker inspect` output, or to None when it was not read; a round that is None writes nothing.
+`sigterm` names a step that sends SIGTERM to the agent, as systemd does when it stops it.
+Each call also logs the step the agent's progress file, FAKE_PROGRESS_FILE, shows meanwhile.
 """
 
 import json
 import os
+import signal
 import sys
+import time
 from pathlib import Path
 
 
@@ -23,6 +27,18 @@ def step_of(tool: str, args: list[str]) -> str:
     if tool == "ansible-playbook" and "platform/services.yaml" in args:
         return "ansible-playbook services"
     return tool
+
+
+def progress_step(path: Path) -> str | None:
+    """The step the progress file shows, or None when it shows none."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if line.startswith('deploy_in_progress_step_info{step="'):
+            return line.split('"')[1]
+    return None
 
 
 def write_health(directory: Path, behaviour: dict, args: list[str]) -> None:
@@ -50,6 +66,7 @@ def main() -> int:
         "cwd": str(Path.cwd()),
         "locked": Path(os.environ["FAKE_LOCK_FILE"]).exists(),
         "tf_encryption": os.environ.get("TF_ENCRYPTION", ""),
+        "progress": progress_step(Path(os.environ["FAKE_PROGRESS_FILE"])),
     }
     with (directory / "calls.jsonl").open("a", encoding="utf-8") as log:
         log.write(json.dumps(call) + "\n")
@@ -62,6 +79,10 @@ def main() -> int:
         print(behaviour.get("show", default))
     if step == "ansible-playbook health":
         write_health(directory, behaviour, args)
+    if step == behaviour.get("sigterm"):
+        os.kill(os.getppid(), signal.SIGTERM)
+        # The agent stops while it waits for this step, which it then kills.
+        time.sleep(10)
     return behaviour["exit"].get(step, 0)
 
 
