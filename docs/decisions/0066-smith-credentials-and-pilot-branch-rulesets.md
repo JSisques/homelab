@@ -1,6 +1,6 @@
 # ADR-0066: smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories
 
-- **Status:** Accepted. Amended by [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md): `SMITH_OPENCODE_API_KEY` is dropped, so smith has five keys
+- **Status:** Accepted. Amended by [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md): `SMITH_OPENCODE_API_KEY` is dropped, so smith has five keys. Amended by [ADR-0086](0086-owner-merges-pilot-pull-requests-without-bypass.md): the ruleset no longer restricts updates nor requires an approval
 - **Date:** 2026-12-01
 - **Builds:** [ADR-0035](0035-hermes-credentials.md) and [ADR-0058](0058-smith-agent-daemon-and-work-container.md), on the names of smith's keys, how a private key fits the `.env`, and how the pilot repositories stop smith's apps from changing `main`
 
