@@ -6,6 +6,11 @@
 # every task inside the container with `pct exec`. No LXC needs SSH or a key.
 - name: Configure the base of every LXC
   hosts: all
+  # Each LXC goes through its tasks at its own pace and finishes on its own,
+  # so the deploy agent can publish which are done (ADR-0088). No task uses
+  # run_once, which this strategy would run on every LXC: .ansible-lint-ignore
+  # skips the run-once[play] warning for this play.
+  strategy: free
   # Facts need Python, which the role installs first.
   gather_facts: false
   vars:
@@ -30,3 +35,10 @@
       loop: "{{ lxc_roles | default([]) }}"
       loop_control:
         loop_var: base_lxc_role
+  post_tasks:
+    # The deploy agent publishes the LXC as done when it reaches this task
+    # (ADR-0088): keep it the last one of the play.
+    - name: Report the LXC as done
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} is done"
+      tags: [deploy_progress_done]

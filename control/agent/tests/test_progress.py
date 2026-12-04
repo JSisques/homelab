@@ -270,7 +270,8 @@ def test_unwritable_progress_does_not_stop_the_deploy(github, run, tmp_path, tex
     )
 
 
-SAMPLE = re.compile(r'^([a-z_]+)(\{[a-z_]+="[^"\\]*"\})? -?[0-9]+$')
+LABEL = r'[a-z_]+="(?:[^"\\\n]|\\[\\"n])*"'
+SAMPLE = re.compile(rf"^([a-z_]+)(\{{{LABEL}(?:,{LABEL})*\}})? -?[0-9]+$")
 
 
 def problems(text: str) -> list[str]:

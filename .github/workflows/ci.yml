@@ -1541,6 +1541,27 @@ jobs:
       - name: Test
         run: for p in $PROJECTS; do (cd "$p" && pytest) || exit 1; done
 
+  deploy-progress-callback:
+    name: Deploy progress callback
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # The deploy agent's Ansible callback (ADR-0088) with a real
+      # ansible-playbook: the ansible-core of Debian 13, the one the deploy
+      # agent runs (ADR-0045), and its pytest. The Python check skips these
+      # tests: the runner's own Ansible is not the one the agent runs.
+      - name: Test
+        run: |
+          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -e DEPLOY_PROGRESS_CALLBACK_TESTS=1 -v "$PWD:/repo:ro" -w /repo/control/agent \
+            debian:trixie bash -s <<'EOF'
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq ansible-core python3-pytest >/dev/null
+          # The tests skip without it; here that would pass without checking anything.
+          command -v ansible-playbook
+          python3 -m pytest -p no:cacheprovider -rs tests/test_callback.py
+          EOF
+
   smith-daemon:
     name: smith daemon
     runs-on: ubuntu-latest

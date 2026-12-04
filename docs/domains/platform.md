@@ -542,7 +542,7 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 
 | File | Contents |
 |------|----------|
-| [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml`, then the roles each LXC lists as `lxc_roles` |
+| [`platform/base.yaml`](../../platform/base.yaml) | The playbook: applies the role to every host of the inventories it is given, every `<domain>/lxc.yaml`, then the roles each LXC lists as `lxc_roles`. Each LXC runs at its own pace (`strategy: free`), and its last task tells the deploy agent it is done ([Deploy progress](control.md#deploy-progress)) |
 | [`platform/roles/squid/tasks/main.yaml`](../../platform/roles/squid/tasks/main.yaml) | The `squid` role, listed only by `egress-proxy`: Squid from the Debian packages ([Egress proxy](network.md#egress-proxy)) |
 | [`platform/roles/approval_bot/tasks/main.yaml`](../../platform/roles/approval_bot/tasks/main.yaml) | The `approval_bot` role, listed only by `egress-proxy`, after `squid`: the approval bot as a systemd service ([Approval bot](network.md#approval-bot)) |
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
@@ -706,7 +706,7 @@ pct exec 2NN -- docker rm state-check
 
 ## Domain services
 
-Every domain deploys its Docker Compose services the same way, with one playbook, [`platform/services.yaml`](../../platform/services.yaml) ([ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md), [ADR-0050](../decisions/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). The deploy agent runs it after `platform/base.yaml`, with every `<domain>/lxc.yaml` as inventory ([release apply](control.md#release-apply)). It reaches each LXC as the base role does, through the host with `pct exec`. Adding a service is adding files; no Ansible is written.
+Every domain deploys its Docker Compose services the same way, with one playbook, [`platform/services.yaml`](../../platform/services.yaml) ([ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md), [ADR-0050](../decisions/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). The deploy agent runs it after `platform/base.yaml`, with every `<domain>/lxc.yaml` as inventory ([release apply](control.md#release-apply)). It reaches each LXC as the base role does, through the host with `pct exec`, and, as `platform/base.yaml`, runs each LXC at its own pace and ends with the task that tells the deploy agent it is done ([Deploy progress](control.md#deploy-progress)). Adding a service is adding files; no Ansible is written.
 
 ```text
 monitoring/

@@ -6,7 +6,8 @@ replaces the whole output of `tofu show -json`. `health` is the list of rounds t
 platform/health.yaml answers in turn, the last one repeated: each maps an LXC to its
 `docker inspect` output, or to None when it was not read; a round that is None writes nothing.
 `sigterm` names a step that sends SIGTERM to the agent, as systemd does when it stops it.
-Each call also logs the step the agent's progress file, FAKE_PROGRESS_FILE, shows meanwhile.
+Each call also logs the step the agent's progress file, FAKE_PROGRESS_FILE, shows meanwhile,
+and the Ansible callbacks its environment enables.
 """
 
 import json
@@ -66,6 +67,7 @@ def main() -> int:
         "cwd": str(Path.cwd()),
         "locked": Path(os.environ["FAKE_LOCK_FILE"]).exists(),
         "tf_encryption": os.environ.get("TF_ENCRYPTION", ""),
+        "callbacks": os.environ.get("ANSIBLE_CALLBACKS_ENABLED", ""),
         "progress": progress_step(Path(os.environ["FAKE_PROGRESS_FILE"])),
     }
     with (directory / "calls.jsonl").open("a", encoding="utf-8") as log:

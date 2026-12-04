@@ -208,6 +208,7 @@ def apply(args: argparse.Namespace) -> int:
                 args.state_dir,
                 env,
                 functools.partial(progress.step, args.state_dir, args.textfile_dir, latest),
+                progress.ansible_env(args.state_dir, args.textfile_dir, latest),
             )
             # Recorded only once healthy: a version that fails is not the deployed one.
             record_deployed(args.state_dir, latest)

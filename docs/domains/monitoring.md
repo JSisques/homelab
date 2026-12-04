@@ -293,6 +293,8 @@ The `Deploy in progress` row comes first ([ADR-0079](../decisions/0079-deploy-pr
 | This step last time | How long the current step took in the last successful deploy. `Unknown` before one |
 | Last deploy took | How long the last successful deploy took, shown also when no deploy runs. `Unknown` before one |
 | Steps | One line per step, in the order they run, with a band while it ran, for every deploy in the time range. A step shorter than the 15-second scrape interval, such as `agent` or `plan guard`, may not show |
+| LXC | During the check and the real run of `host.yaml`, `base.yaml` and `services.yaml`, how many LXC of the playbook are done, in green, running, in blue, still pending, and failed, in red when there is one, and their total ([ADR-0088](../decisions/0088-deploy-progress-per-lxc.md)). A dash during the other steps and when no deploy runs |
+| LXC of the playbook | One line per LXC, by name, with its state during each playbook of the deploys in the time range: `Pending` in grey, `Running` in blue, `Done` in green, `Failed` in red. Each LXC finishes on its own, so their bands end at different times. `host.yaml` has one host, the Proxmox host `pve` |
 
 The `Last run` row below it:
 
