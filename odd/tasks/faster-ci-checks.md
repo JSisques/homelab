@@ -1,0 +1,23 @@
+# Faster CI checks
+
+Objective: cut the time pull requests wait on `CI`, led by `smith work container` (~10 min on #245). Branch `perf/faster-ci-checks` from `origin/main` b4af81d; delivery `single-pr`, T1-T2 in one commit (same job, same file), T3 in its own; runner: the job's steps run locally against Docker Desktop (docker:29-cli harness) plus actionlint 1.7.12.
+
+## Specs
+
+- S1 (user, L1-L2, proposal 1). One `opencode run` that fails fast: the gentle-ai step and the usage-line step share one run, and Claude Code does not retry the unreachable API.
+- S2 (user, L2, proposal 2). Docker layer cache for the smith work container image: `docker/build-push-action` with `cache-from/cache-to: type=gha`.
+- S3 (user, L2-L3, proposal 3, scope A). Skip the heavy work when a pull request does not touch it, without breaking ADR-0023: a `changes` job and a job-level `if:` that fails safe, only on `smith work container`, `Squid config` and `Engram config`; everything runs on push to `main` and when the workflow changes; a new ADR replaces rule 2 of ADR-0023.
+- S4 (assumption). Every check keeps checking what it checked; only when it runs changes.
+
+## Tasks
+
+- T1. S1, S4: merged run in "Check the model and the usage line of a run", `CLAUDE_CODE_MAX_RETRIES=0`. Route: inline. Risk: item 5 (CI). Status: done. Evidence: `opencode run` with no network took 3m42s, 40s with `CLAUDE_CODE_MAX_RETRIES=0`; the new step passes locally in 43s (opus line and `smith-usage:` line), the gentle-ai step in 11s (was 3m43s on #245).
+- T2. S2, S4: build-push-action v7.4.0, cache written only on push to `main`, read by the smith and Engram jobs. Route: inline. Risk: item 5 (CI). Status: written, actionlint clean; the gain is only measurable on GitHub (needs a run on `main` to fill the cache).
+- T3. S3, S4: `changes` job, path map, `if:` on three jobs, ADR-0089, repository.md. Route: inline, path map from one read-only explorer (mapping trigger: ~850 lines of jobs plus Ansible roles). Risk: items 5 and 6 (a missed path skips a check). Status: pending.
+
+## Log
+
+- L1 (2026-12-04, user): "Podemos hacer algo para que este tipo de checks no tarden tanto? https://github.com/JSisques/homelab/actions/runs/47339683278/job/145063995552?pr=245 que propones?"
+- L2 (2026-12-04, user): "Me gustan las 3 definamos la ultima"
+- L3 (2026-12-04, user): "DE momento solo el A" (gate only `smith work container`, `Squid config`, `Engram config`).
+- L4: cause of the wait: the entrypoint waits ~30 s for Claude Code's probe, then Claude Code retries the unreachable API for ~3 min; the run happened twice per job.
