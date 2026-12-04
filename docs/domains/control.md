@@ -39,9 +39,9 @@ A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../deci
 | Entry point | `python -m deploy_agent`, or `deploy-agent` once installed |
 | Configuration | The `.env` given by `--env-file`, `./.env` by default |
 | Repository | The clone given by `--repo-dir`, the current directory by default. Its `origin` is the GitHub repository. The agent checks out each release tag in it, so it is the agent's own clone, never one someone works in |
-| State | The directory given by `--state-dir`, `/var/lib/deploy-agent` by default. It holds `deployed-version`, `failed-versions` once a version failed, `pending-version` while a release is held, `latest-version` once a run read a release, `last-success` once a run exited `0`, and `release.tfplan` during a deploy |
+| State | The directory given by `--state-dir`, `/var/lib/deploy-agent` by default. It holds `deployed-version`, `failed-versions` once a version failed, `pending-version` while a release is held, `latest-version` once a run read a release, `last-success` once a run exited `0`, `last-deploy-steps` once a deploy succeeded, and `release.tfplan` and `deploy-steps` during a deploy |
 | Deploy lock | The file given by `--lock-file`, `/run/deploy-agent/deploy.lock` by default. It exists only while a deploy runs ([ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
-| Metrics | The file `deploy.prom` in the directory given by `--textfile-dir`, `/var/lib/alloy/textfile` by default, rewritten at the end of every run ([Metrics](#metrics)). Only `root` can write there |
+| Metrics | The files `deploy.prom`, rewritten at the end of every run, and `deploy-progress.prom`, rewritten at every step of a deploy, in the directory given by `--textfile-dir`, `/var/lib/alloy/textfile` by default ([Metrics](#metrics)). Only `root` can write there |
 | Tools | `git`, `tofu`, `ansible-galaxy` and `ansible-playbook` on the `PATH` |
 | Tests | pytest, run with ruff by the `Python` CI check ([repository.md](../repository.md#ci-checks)) |
 
@@ -216,6 +216,38 @@ Check the metrics on the endpoint, from any machine on the LAN or the VPN:
 ```bash
 curl -s http://192.168.0.201:12345/api/v0/component/prometheus.exporter.unix.system/metrics | grep '^deploy_'
 ```
+
+#### Deploy progress
+
+While a release is applied, the agent also rewrites `deploy-progress.prom` at the start of every step, the same way, and sets it to idle when the run ends, fails, or is stopped by systemd ([ADR-0079](../decisions/0079-deploy-progress-while-a-release-is-applied.md), [ADR-0087](../decisions/0087-deploy-progress-textfile.md)). The agent of the release carries on the run its predecessor started, through `deploy-steps` in the state directory.
+
+| Step | What runs ([Release apply](#release-apply)) |
+|------|---------------------------------------------|
+| `checkout` | `git checkout` of the release tag |
+| `agent` | The start of the agent of the release, and its reading of the `.env` |
+| `snapshot` | `platform/health.yaml` before anything changes |
+| `tofu init`, `tofu plan`, `tofu apply` | The OpenTofu command of that name |
+| `plan guard` | `tofu show -json` of the plan, and its checks |
+| `collections` | `ansible-galaxy collection install` |
+| `host.yaml check`, `base.yaml check`, `services.yaml check` | The playbook's `--check --diff` run |
+| `host.yaml`, `base.yaml`, `services.yaml` | The playbook's real run |
+| `health check` | `platform/health.yaml` until the changed containers are healthy |
+
+| Metric | Value |
+|--------|-------|
+| `deploy_in_progress` | `1` while a deploy runs, `0` otherwise |
+| `deploy_in_progress_version_info{version="v0.4.0"}` | `1`, labelled with the release being applied. Absent when no deploy runs |
+| `deploy_in_progress_start_timestamp_seconds` | When the deploy started, at its `checkout` step, in Unix seconds. Absent when no deploy runs |
+| `deploy_in_progress_step_info{step="base.yaml"}` | `1`, labelled with the current step. Absent when no deploy runs |
+| `deploy_in_progress_step_start_timestamp_seconds` | When the current step started, in Unix seconds. Absent when no deploy runs |
+| `deploy_last_deploy_step_duration_seconds{step="base.yaml"}` | How long each step of the last deploy that succeeded took, in seconds, kept in `last-deploy-steps` in the state directory. A failed or stopped deploy keeps the previous values. Absent before the first one |
+| `deploy_last_deploy_duration_seconds` | How long that deploy took, the sum of its steps. Absent before the first one |
+
+A run that ends while another deploy holds the [deploy lock](#deploy-lock) leaves the file as that deploy wrote it. A run killed with `SIGKILL` leaves `deploy_in_progress 1` until the next run, or, when it was run by hand and left its lock, until the lock is removed. A state file with a step name the agent does not write, or the same step twice, counts as absent. The first release with this code is started by an agent without it, so its run starts at `snapshot`.
+
+| Situation | Output | Exit status |
+|-----------|--------|-------------|
+| `deploy-progress.prom` or a state file of the progress cannot be written | stderr: `cannot write the progress to /var/lib/alloy/textfile: <reason>`, once per write. The deploy goes on | Unchanged |
 
 ### Install the agent
 

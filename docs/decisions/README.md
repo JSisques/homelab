@@ -47,7 +47,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0041](0041-failed-versions-record.md) | The agent records failed versions in a file, and skips them without failing | Accepted |
 | [0042](0042-deploy-lock-and-apply-steps.md) | The agent applies a release behind a lock file, with fixed steps and playbooks | Accepted |
 | [0043](0043-health-check-of-changed-containers.md) | The agent finds the changed containers by comparing snapshots read through the host | Accepted |
-| [0044](0044-deploy-metrics-file.md) | The agent publishes its state in one textfile at the end of every run | Amended by ADR-0079 |
+| [0044](0044-deploy-metrics-file.md) | The agent publishes its state in one textfile at the end of every run | Amended by ADR-0079, ADR-0087 |
 | [0045](0045-agent-installed-by-ansible-runs-from-its-clone.md) | Ansible installs the agent, which runs from its own clone on a 5-minute timer | Accepted |
 | [0046](0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md) | The reboot window runs on the host, pauses the agent, and publishes its metric through the control LXC | Accepted (metric superseded by ADR-0048) |
 | [0047](0047-monitoring-stack.md) | The monitoring stack runs in one LXC, with Grafana Alloy as the only collector | Accepted |
@@ -91,6 +91,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0084](0084-shared-traefik-and-homepage-from-one-list-of-routes.md) | The shared Traefik and homepage run in one LXC, configured from one list of routes | Accepted |
 | [0085](0085-dns-while-the-host-is-down.md) | The LAN accepts no DNS during planned host reboots, and falls back to the router by hand when the host fails | Accepted |
 | [0086](0086-owner-merges-pilot-pull-requests-without-bypass.md) | The owner merges pull requests of the pilot repositories without bypassing rules, and a merge by anyone else is alerted | Accepted |
+| [0087](0087-deploy-progress-textfile.md) | The agent writes its progress to `deploy-progress.prom` at every step of a deploy | Accepted |
 
 ## Statuses
 

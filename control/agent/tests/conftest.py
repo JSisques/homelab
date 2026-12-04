@@ -67,8 +67,10 @@ class FakeTools:
         directory.mkdir()
         self.behave()
 
-    def behave(self, changes=None, exit=None, show=None, health=None):
+    def behave(self, changes=None, exit=None, show=None, health=None, sigterm=None):
         behaviour = {"changes": changes or [], "exit": exit or {}}
+        if sigterm is not None:
+            behaviour["sigterm"] = sigterm
         if show is not None:
             behaviour["show"] = show
         if health is not None:
@@ -97,6 +99,8 @@ def tools(tmp_path, monkeypatch):
     monkeypatch.setattr(health, "POLL_INTERVAL_SECONDS", 0)
     monkeypatch.setenv("FAKE_TOOLS_DIR", str(fake.directory))
     monkeypatch.setenv("FAKE_LOCK_FILE", str(fake.lock_file))
+    # The textfile directory of the textfile_dir fixture.
+    monkeypatch.setenv("FAKE_PROGRESS_FILE", str(tmp_path / "textfile" / "deploy-progress.prom"))
 
     # os.execv would replace pytest: run the agent of the release in this process
     # instead, as the new process would, and end the old one as exec does.
