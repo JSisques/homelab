@@ -103,3 +103,10 @@ Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-
 - [ ] Stopping the blackbox exporter for about 2 minutes shows that downtime, about `00:02:00`, in every row.
 
 Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-the-availability-dashboard-acceptance-criteria).
+
+### Response time panel readable ([#200](https://github.com/JSisques/homelab/issues/200))
+
+- [ ] No two lines of the Response time panel of the availability dashboard share a color, and its legend lists the services from `AdGuard primary` to `Proxmox`.
+- [ ] Its Y axis is logarithmic: with a check near 5 seconds in the time range, the usual response time of every service is still distinguishable.
+
+Details: [domains/monitoring.md](domains/monitoring.md#availability-dashboard).
