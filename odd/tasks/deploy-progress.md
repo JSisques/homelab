@@ -17,7 +17,8 @@ Objective: implement #225 (the agent publishes its progress) and then #227 (the 
 ## Tasks
 
 - T1. S1-S8: progress textfile in the agent, tests, ADR-0087, control.md. Route: inline (no writer trigger). Risk: item 5 (deploy agent). Status: done. RED: `ImportError: cannot import name 'progress'` (test_progress.py); GREEN: 202 passed, ruff clean (python:3.13-slim); lychee offline 0 errors.
-- T2. S9: dashboard row, CI dashboard checks, docs, screenshot in the PR. Route: inline. Status: pending T1 merge.
+- T1 delivery: PR #240 (native review approved, lenses resilience + reliability, acknowledged).
+- T2. S9: dashboard row, CI dashboard checks, docs, screenshot in the PR. Route: inline. Branch `feat/deploy-progress-dashboard`, stacked on #240. Risk: none (dashboard and docs). Status: done. Checks: Grafana 13.3.2 + Prometheus v3.16.0 locally with synthetic backfilled data, three scenarios (deploying, idle, unknown), no provisioning error; JSON parses; lychee 0 errors. Per-LXC step left for #226.
 
 ## Log
 
@@ -25,3 +26,4 @@ Objective: implement #225 (the agent publishes its progress) and then #227 (the 
 - L2: #227 depends on #225 (open, metrics not implemented) and #226 (open). Proposed doing #225 first; user: "Si".
 - L3: baseline 187 passed (python:3.13-slim, origin/main 7e93fa6).
 - L4: independent verifier (item 5): S1-S8 met; 17 existing situations identical to the baseline. Blocker B1: a hand-edited `last-deploy-steps` with a quote, backslash or duplicate step made `deploy-progress.prom` invalid. Fixed: `_parse` accepts only `[a-z.]+( [a-z.]+)*` names, each once. Advisories: A2 (SIGKILL by hand) and A1 (a release that reverts the progress) documented; A3 (clock set back) clamps durations at 0; A4 (lock check race) left, the oneshot unit prevents concurrent runs. Recheck: the verifier's B1 cases as tests, RED 4 failed, GREEN 220 passed.
+- L5: Steps panel: `joinByField` in `outer` mode keeps the previous value across gaps, so every band ran to the end of the deploy; `outerTabular` keeps real nulls. Steps shorter than the 15 s scrape interval (`agent`, `plan guard`) may not show.

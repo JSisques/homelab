@@ -280,7 +280,21 @@ Then open `http://192.168.0.202:3000/d/lxc-overview`, pick `monitoring` in `LXC`
 
 ### Deploy agent dashboard
 
-The state the deploy agent publishes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../decisions/0044-deploy-metrics-file.md)), at `http://192.168.0.202:3000/d/deploy-agent`. It reads the `deploy_*` metrics of the `control` instance of the `alloy` job of [Prometheus](#scrape-targets), the same ones the [deploy alerts](#deploy-alerts) use, and colours each panel as its alert fires.
+The deploy in progress, which the deploy agent publishes at every step ([Deploy progress](control.md#deploy-progress), [ADR-0087](../decisions/0087-deploy-progress-textfile.md)), and the state it publishes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../decisions/0044-deploy-metrics-file.md)), at `http://192.168.0.202:3000/d/deploy-agent`. It reads the `deploy_*` metrics of the `control` instance of the `alloy` job of [Prometheus](#scrape-targets), the same ones the [deploy alerts](#deploy-alerts) use, and colours each panel as its alert fires.
+
+The `Deploy in progress` row comes first ([ADR-0079](../decisions/0079-deploy-progress-while-a-release-is-applied.md)). Its estimates use the last deploy that succeeded: a release that changes more LXC than that one takes longer.
+
+| Panel | What it shows |
+|-------|---------------|
+| State | `Deploying v0.4.0` in blue, from the checkout to the end of the deploy, or `Idle` in green |
+| Started at, Elapsed | When the deploy started, and the time since. Elapsed turns orange past 50 minutes and red past the hour after which systemd stops the run. A dash when no deploy runs |
+| Estimated end, Progress | The start plus the duration of the last successful deploy, and the elapsed time over that duration, at most 100%. `Unknown` before a deploy that succeeded |
+| Current step, Step running for | The step the agent runs, such as `base.yaml`, and the time since it started |
+| This step last time | How long the current step took in the last successful deploy. `Unknown` before one |
+| Last deploy took | How long the last successful deploy took, shown also when no deploy runs. `Unknown` before one |
+| Steps | One line per step, in the order they run, with a band while it ran, for every deploy in the time range. A step shorter than the 15-second scrape interval, such as `agent` or `plan guard`, may not show |
+
+The `Last run` row below it:
 
 | Panel | What it shows |
 |-------|---------------|
@@ -290,7 +304,7 @@ The state the deploy agent publishes at the end of every run ([Metrics](control.
 | Last success | The time since the last run that exited `0`: green, orange past 15 minutes, three missed runs, and red past the 70 minutes of `DeployAgentStale`. `No data` until the first run that exits `0` |
 | Exit code history | The exit code of the last run over the time range, green for `0` and red for `1` |
 
-The metrics change only when a run ends, so a deploy in progress shows the previous run until it finishes.
+These metrics change only when a run ends, so during a deploy they show the previous run, and `Last success` turns orange; the `Deploy in progress` row shows the deploy itself.
 
 ### Check the deploy agent dashboard acceptance criteria
 

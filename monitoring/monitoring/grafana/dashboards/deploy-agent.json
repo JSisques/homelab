@@ -1,7 +1,7 @@
 {
   "uid": "deploy-agent",
   "title": "Deploy agent",
-  "description": "The state the deploy agent of the control LXC publishes at the end of every run (ADR-0044). See docs/domains/monitoring.md#deploy-agent-dashboard.",
+  "description": "The deploy in progress, which the deploy agent of the control LXC publishes at every step (ADR-0087), and the state it publishes at the end of every run (ADR-0044). See docs/domains/monitoring.md#deploy-agent-dashboard.",
   "tags": ["homelab", "deploy"],
   "timezone": "browser",
   "editable": false,
@@ -15,11 +15,418 @@
   "templating": { "list": [] },
   "panels": [
     {
+      "id": 10,
+      "type": "row",
+      "title": "Deploy in progress",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "State",
+      "description": "Deploying and the release, from the checkout to the end of the deploy; Idle otherwise (ADR-0087). Written by the agent at every step, in deploy-progress.prom.",
+      "gridPos": { "x": 0, "y": 1, "w": 6, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_in_progress_version_info{job=\"alloy\", instance=\"control\"}",
+          "legendFormat": "Deploying {{version}}",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_in_progress{job=\"alloy\", instance=\"control\"} == 0",
+          "legendFormat": "Idle",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "color": { "mode": "fixed", "fixedColor": "text" }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byFrameRefID", "options": "A" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }]
+          },
+          {
+            "matcher": { "id": "byFrameRefID", "options": "B" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "name",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Started at",
+      "description": "When the deploy in progress started, at its checkout. A dash when no deploy runs.",
+      "gridPos": { "x": 6, "y": 1, "w": 5, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_in_progress_start_timestamp_seconds{job=\"alloy\", instance=\"control\"} * 1000",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "—",
+          "unit": "dateTimeAsLocalNoDateIfToday",
+          "color": { "mode": "fixed", "fixedColor": "text" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Elapsed",
+      "description": "Time since the deploy in progress started. Orange past 50 minutes, red past the 1 hour after which systemd stops the run (TimeoutStartSec=1h).",
+      "gridPos": { "x": 11, "y": 1, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "time() - deploy_in_progress_start_timestamp_seconds{job=\"alloy\", instance=\"control\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "—",
+          "unit": "s",
+          "decimals": 0,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "text", "value": null }, { "color": "orange", "value": 3000 }, { "color": "red", "value": 3600 }] },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Estimated end",
+      "description": "The start of the deploy in progress plus the duration of the last successful deploy, the sum of its steps. Unknown before a deploy that succeeded; a dash when no deploy runs.",
+      "gridPos": { "x": 15, "y": 1, "w": 5, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "(deploy_in_progress_start_timestamp_seconds{job=\"alloy\", instance=\"control\"} + on() deploy_last_deploy_duration_seconds{job=\"alloy\", instance=\"control\"}) * 1000 or on() (deploy_in_progress{job=\"alloy\", instance=\"control\"} == 1) * -1",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "—",
+          "unit": "dateTimeAsLocalNoDateIfToday",
+          "mappings": [
+            { "type": "value", "options": { "-1": { "text": "Unknown", "index": 0 } } }
+          ],
+          "color": { "mode": "fixed", "fixedColor": "text" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 15,
+      "type": "gauge",
+      "title": "Progress",
+      "description": "Elapsed time over the duration of the last successful deploy, at most 100%. Unknown before a deploy that succeeded; a dash when no deploy runs.",
+      "gridPos": { "x": 20, "y": 1, "w": 4, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "clamp_max((time() - deploy_in_progress_start_timestamp_seconds{job=\"alloy\", instance=\"control\"}) / on() deploy_last_deploy_duration_seconds{job=\"alloy\", instance=\"control\"}, 1) or on() (deploy_in_progress{job=\"alloy\", instance=\"control\"} == 1) * -1",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "—",
+          "unit": "percentunit",
+          "decimals": 0,
+          "min": 0,
+          "max": 1,
+          "mappings": [
+            { "type": "value", "options": { "-1": { "text": "Unknown", "index": 0 } } }
+          ],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": false,
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Current step",
+      "description": "The step the agent runs: checkout, agent, snapshot, tofu init, tofu plan, plan guard, tofu apply, collections, then the check and the real run of host.yaml, base.yaml and services.yaml, and health check (docs/domains/control.md#deploy-progress).",
+      "gridPos": { "x": 0, "y": 5, "w": 6, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_in_progress_step_info{job=\"alloy\", instance=\"control\"} or on() label_replace(vector(0), \"step\", \"—\", \"\", \"\")",
+          "legendFormat": "{{step}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "—",
+          "color": { "mode": "fixed", "fixedColor": "blue" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "name",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Step running for",
+      "description": "Time since the current step started.",
+      "gridPos": { "x": 6, "y": 5, "w": 5, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "time() - deploy_in_progress_step_start_timestamp_seconds{job=\"alloy\", instance=\"control\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "—",
+          "unit": "s",
+          "decimals": 0,
+          "color": { "mode": "fixed", "fixedColor": "text" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "This step last time",
+      "description": "How long the current step took in the last successful deploy. Unknown before one, or for a step it did not have; a dash when no deploy runs.",
+      "gridPos": { "x": 11, "y": 5, "w": 4, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_last_deploy_step_duration_seconds{job=\"alloy\", instance=\"control\"} * on(step) group_left() deploy_in_progress_step_info{job=\"alloy\", instance=\"control\"} or on() (deploy_in_progress{job=\"alloy\", instance=\"control\"} == 1) * -1",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "—",
+          "unit": "s",
+          "decimals": 0,
+          "mappings": [
+            { "type": "value", "options": { "-1": { "text": "Unknown", "index": 0 } } }
+          ],
+          "color": { "mode": "fixed", "fixedColor": "text" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 19,
+      "type": "stat",
+      "title": "Last deploy took",
+      "description": "How long the last successful deploy took, from its checkout to its health check. Unknown before one.",
+      "gridPos": { "x": 15, "y": 5, "w": 5, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_last_deploy_duration_seconds{job=\"alloy\", instance=\"control\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Unknown",
+          "unit": "s",
+          "decimals": 0,
+          "color": { "mode": "fixed", "fixedColor": "text" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 20,
+      "type": "state-timeline",
+      "title": "Steps",
+      "description": "Each step of the deploys in the time range, done ones included, one line per step in the order they run. A step shorter than the 15-second scrape interval, such as agent or plan guard, may not show.",
+      "gridPos": { "x": 0, "y": 9, "w": 24, "h": 10 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "deploy_in_progress_step_info{job=\"alloy\", instance=\"control\"}",
+          "legendFormat": "{{step}}",
+          "range": true
+        }
+      ],
+      "transformations": [
+        { "id": "joinByField", "options": { "byField": "Time", "mode": "outerTabular" } },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "checkout": 1,
+              "agent": 2,
+              "snapshot": 3,
+              "tofu init": 4,
+              "tofu plan": 5,
+              "plan guard": 6,
+              "tofu apply": 7,
+              "collections": 8,
+              "host.yaml check": 9,
+              "host.yaml": 10,
+              "base.yaml check": 11,
+              "base.yaml": 12,
+              "services.yaml check": 13,
+              "services.yaml": 14,
+              "health check": 15
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "1": { "text": "Running", "color": "blue", "index": 0 } } },
+            { "type": "special", "options": { "match": "null+nan", "result": { "color": "transparent", "index": 1 } } }
+          ],
+          "color": { "mode": "fixed", "fixedColor": "blue" },
+          "custom": { "spanNulls": false }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": { "showLegend": false },
+        "tooltip": { "mode": "single" }
+      }
+    },
+    {
+      "id": 21,
+      "type": "row",
+      "title": "Last run",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 19, "w": 24, "h": 1 },
+      "panels": []
+    },
+    {
       "id": 1,
       "type": "stat",
       "title": "Deployed version",
       "description": "The release in deployed-version: the last one the agent applied. None until the first deploy, or while the file cannot be read.",
-      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 5 },
+      "gridPos": { "x": 0, "y": 20, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -52,7 +459,7 @@
       "type": "stat",
       "title": "Pending version",
       "description": "The release in pending-version: one held because its major is above DEPLOY_MAX_MAJOR (ADR-0040). None when no release is held. The DeployVersionHeld alert fires after 70 minutes.",
-      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 5 },
+      "gridPos": { "x": 6, "y": 20, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -86,7 +493,7 @@
       "type": "stat",
       "title": "Last exit code",
       "description": "The exit status of the last run: 0, a deploy or nothing to deploy; 1, a failed deploy or a run that could not finish. The DeployFailed alert fires while it is 1.",
-      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 5 },
+      "gridPos": { "x": 12, "y": 20, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -124,7 +531,7 @@
       "type": "stat",
       "title": "Last success",
       "description": "Time since the last run that exited 0. A healthy agent runs every 5 minutes. Red past the 70 minutes of the DeployAgentStale alert. No data until the first run that exits 0.",
-      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 5 },
+      "gridPos": { "x": 18, "y": 20, "w": 6, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -159,7 +566,7 @@
       "type": "state-timeline",
       "title": "Exit code history",
       "description": "The exit code of the last run, as Prometheus scraped it. A run changes it only when it ends.",
-      "gridPos": { "x": 0, "y": 5, "w": 24, "h": 5 },
+      "gridPos": { "x": 0, "y": 25, "w": 24, "h": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
