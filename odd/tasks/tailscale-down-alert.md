@@ -34,3 +34,5 @@ Route: every task is delegated to `gentle-ai-worker` (Full Delegation Mode, requ
 - L2: issue #207 title "Alert when Tailscale is not connected"; depends on #206, merged as #258.
 - L3: exploration (engram `exploration/issue-207-tailscale-alert`): model is `platform/roles/smith_daemon` heartbeat and `rules/smith.yaml`; Alloy already runs on every LXC with textfile directory `/var/lib/alloy/textfile`.
 - L4 (2026-12-10): gates passed for T1-T3 (pytest 41 passed, ansible-lint 0 failures on the role, promtool 9 files SUCCESS).
+- L5 (2026-12-10): final verify of 2175e08..77d9ebf: S1-S3, S5, S7 met, S6 met by code (live check pending release). One blocker, post-release check timings, fixed in 3c7c476 and rechecked.
+- L6 (2026-12-10): advisories not acted on: check mode fails to start the not-yet-installed timer on the first release (information only, ADR-0024; same as smith); a maintenance reboot may send one alert and its resolution (A3).
