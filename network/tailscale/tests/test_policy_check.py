@@ -87,6 +87,16 @@ def test_hujson_fails_with_a_clear_message():
     assert "HuJSON" in result.stderr
 
 
+def test_a_key_duplicated_in_another_case_fails():
+    # The probes cover a "Src" next to a "src" inside a rule; this covers the
+    # containers: an alias and its other-case twin are ambiguous, and the
+    # grant itself is owner-only, so only the case conflict can fail it.
+    result = run_check(FIXTURES / "case-duplicate-alias.json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "hosts:" in result.stderr
+    assert "differ only in case" in result.stderr
+
+
 def test_no_policy_file_is_a_usage_error():
     result = run_check()
     assert result.returncode == 2

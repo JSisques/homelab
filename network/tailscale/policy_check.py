@@ -15,7 +15,11 @@ advertises. This check fails the CI when that stops being true. It fails when:
   malformed entry. The check fails closed rather than guess;
 - autogroup:danger-all appears anywhere in the file;
 - tagOwners["tag:subnet-router"] is not exactly ["autogroup:owner"];
-- autoApprovers.routes["192.168.0.0/24"] is not exactly ["tag:subnet-router"].
+- autoApprovers.routes["192.168.0.0/24"] is not exactly ["tag:subnet-router"];
+- a key spelled in another case than the key the check reads, at the top
+  level, in a rule or in a container it reads, or a key duplicated in
+  another case: Tailscale decodes policy keys case-insensitively, so such
+  keys are ambiguous.
 
 The file is plain JSON: a HuJSON file (comments, trailing commas) is rejected
 with a clear message instead of parsed. Exit status: 0 when the policy passes,
@@ -36,6 +40,37 @@ DANGER_ALL = "autogroup:danger-all"
 
 class Unresolvable(Exception):
     """A destination the check cannot resolve to addresses of the file."""
+
+
+def _case_conflicts(mapping, read_keys, path):
+    """Violations for keys that make the mapping ambiguous to a decoder that
+    folds case.
+
+    Tailscale decodes policy keys case-insensitively, so a key spelled in
+    another case than the one the check reads could hide a rule from it, and
+    two keys of one mapping that differ only in case could not be told apart.
+    Both fail closed.
+    """
+    read_by_fold = {read.casefold(): read for read in read_keys}
+    first_by_fold = {}
+    violations = []
+    for key in mapping:
+        folded = key.casefold()
+        read = read_by_fold.get(folded)
+        if read is not None:
+            if key != read:
+                violations.append(
+                    f'{path}: key "{key}" is a case variant of "{read}",'
+                    " which the check reads; it fails closed"
+                )
+            continue
+        if folded in first_by_fold:
+            violations.append(
+                f'{path}: keys "{first_by_fold[folded]}" and "{key}" differ'
+                " only in case; it fails closed on ambiguous keys"
+            )
+        first_by_fold[folded] = key
+    return violations
 
 
 def _valid_ports(ports):
@@ -181,10 +216,11 @@ def _check_rule(section, index, rule, policy):
     label = f"{section}[{index}]"
     if not isinstance(rule, dict):
         return [f"{label}: the rule must be an object"]
+    violations = _case_conflicts(rule, ("src", "dst"), label)
     destination = rule.get("dst")
     if not isinstance(destination, list):
-        return [f'{label}: "dst" is missing or not a list']
-    violations = []
+        violations.append(f'{label}: "dst" is missing or not a list')
+        return violations
     unresolvable = []
     reaching = None
     for entry in destination:
@@ -238,11 +274,12 @@ def _check_tag_owners(policy):
             "tagOwners is missing or not an object;"
             ' tagOwners["tag:subnet-router"] must be exactly ["autogroup:owner"]'
         ]
+    violations = _case_conflicts(tag_owners, (ROUTE_TAG,), "tagOwners")
     owners = tag_owners.get(ROUTE_TAG)
     if owners != OWNER:
         got = "missing" if owners is None else json.dumps(owners)
-        return [f'tagOwners["{ROUTE_TAG}"] is {got}, not exactly ["autogroup:owner"]']
-    return []
+        violations.append(f'tagOwners["{ROUTE_TAG}"] is {got}, not exactly ["autogroup:owner"]')
+    return violations
 
 
 def _check_auto_approvers(policy):
@@ -253,16 +290,28 @@ def _check_auto_approvers(policy):
             "autoApprovers.routes is missing or not an object;"
             ' autoApprovers.routes["192.168.0.0/24"] must be exactly ["tag:subnet-router"]'
         ]
+    violations = _case_conflicts(auto_approvers, ("routes",), "autoApprovers")
+    violations.extend(_case_conflicts(routes, (ROUTE,), "autoApprovers.routes"))
     approvers = routes.get(ROUTE)
     if approvers != [ROUTE_TAG]:
         got = "missing" if approvers is None else json.dumps(approvers)
-        return [f'autoApprovers.routes["{ROUTE}"] is {got}, not exactly ["tag:subnet-router"]']
-    return []
+        violations.append(
+            f'autoApprovers.routes["{ROUTE}"] is {got}, not exactly ["tag:subnet-router"]'
+        )
+    return violations
 
 
 def check(policy):
     """The violations of the policy: an empty list when it passes."""
-    violations = []
+    violations = _case_conflicts(
+        policy,
+        ("grants", "acls", "tagOwners", "autoApprovers", "hosts", "ipsets"),
+        "the policy",
+    )
+    for section in ("hosts", "ipsets"):
+        mapping = policy.get(section)
+        if isinstance(mapping, dict):
+            violations.extend(_case_conflicts(mapping, (), section))
     for section in ("grants", "acls"):
         rules = policy.get(section, [])
         if not isinstance(rules, list):
