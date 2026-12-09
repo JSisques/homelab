@@ -12,6 +12,8 @@ AWS_ACCESS_KEY_ID=AKIAEXAMPLE
 AWS_SECRET_ACCESS_KEY=secret
 TF_ENCRYPTION='key_provider "pbkdf2" "state" { passphrase = "0123456789abcdef" }'
 PROXMOX_VE_API_TOKEN=root@pam!tofu=uuid
+TAILSCALE_OAUTH_CLIENT_ID=client-id
+TAILSCALE_OAUTH_CLIENT_SECRET=client-secret
 PROXMOX_ROOT_PASSWORD="root password"
 DEPLOY_MAX_MAJOR=0
 NAS_USERNAME=
@@ -87,7 +89,7 @@ def test_missing_env_file_is_named(tmp_path):
 def test_line_without_equals_sign_is_rejected(tmp_path):
     path = write_env(tmp_path, VALID_ENV + "NOT_A_SETTING\n")
 
-    with pytest.raises(ConfigError, match="line 10"):
+    with pytest.raises(ConfigError, match="line 12"):
         load_config(path)
 
 

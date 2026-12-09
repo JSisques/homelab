@@ -19,6 +19,8 @@ SETTINGS = {
     "AWS_SECRET_ACCESS_KEY": "secret",
     "TF_ENCRYPTION": '\'key_provider "pbkdf2" "state" { passphrase = "0123456789abcdef" }\'',
     "PROXMOX_VE_API_TOKEN": "opentofu@pve!homelab=token",
+    "TAILSCALE_OAUTH_CLIENT_ID": "client-id",
+    "TAILSCALE_OAUTH_CLIENT_SECRET": "client-secret",
     "PROXMOX_ROOT_PASSWORD": "password",
     "DEPLOY_MAX_MAJOR": "0",
 }
@@ -97,7 +99,8 @@ def test_stops_before_any_tool_when_a_setting_is_missing(repo):
     assert result.returncode == 1
     assert result.stderr == (
         "bootstrap: missing settings in .env: AWS_SECRET_ACCESS_KEY TF_ENCRYPTION "
-        "PROXMOX_VE_API_TOKEN PROXMOX_ROOT_PASSWORD DEPLOY_MAX_MAJOR\n"
+        "PROXMOX_VE_API_TOKEN TAILSCALE_OAUTH_CLIENT_ID TAILSCALE_OAUTH_CLIENT_SECRET "
+        "PROXMOX_ROOT_PASSWORD DEPLOY_MAX_MAJOR\n"
     )
     assert calls(repo) == []
 

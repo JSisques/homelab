@@ -284,7 +284,7 @@ One root module and one state for the whole homelab ([ADR-0026](../decisions/002
 | File | Contents |
 |------|----------|
 | [`versions.tf`](../../versions.tf) | OpenTofu and provider versions, the S3 backend, and state encryption |
-| [`providers.tf`](../../providers.tf) | The `bpg/proxmox` provider |
+| [`providers.tf`](../../providers.tf) | The `bpg/proxmox` and `tailscale/tailscale` providers |
 | [`.terraform.lock.hcl`](../../.terraform.lock.hcl) | Provider hashes for Linux, macOS and Windows |
 | [`platform/state-bucket/iam-policy.json`](../../platform/state-bucket/iam-policy.json) | The only permissions of the state bucket's IAM user. It cannot delete the state object: OpenTofu deletes it only when a workspace is deleted, and the homelab uses only the default workspace |
 
@@ -296,6 +296,7 @@ One root module and one state for the whole homelab ([ADR-0026](../decisions/002
 | Lock | `use_lockfile = true`: a `homelab.tfstate.tflock` object next to the state | [ADR-0018](../decisions/0018-state-bucket-on-aws-s3.md) |
 | Encryption | `pbkdf2` key provider and `aes_gcm` method, enforced for the state and saved plans | [ADR-0007](../decisions/0007-encrypted-remote-state.md) |
 | Proxmox API | `https://192.168.0.200:8006/`, self-signed certificate accepted (`insecure = true`). Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)); the host keeps its self-signed one | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
+| Tailscale API | The `tailscale/tailscale` provider, exactly `0.30.0`, pinned like `bpg/proxmox`. It authenticates with the OAuth client of `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET`, and manages the tailnet policy and the split DNS ([network.md](network.md#tailscale)) | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
 
 ### `.env` keys
 
@@ -306,6 +307,7 @@ Listed, with empty values, in [`.env.example`](../../.env.example) ([ADR-0006](.
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Access key of the `homelab-opentofu` IAM user |
 | `TF_ENCRYPTION` | `'key_provider "pbkdf2" "state" { passphrase = "<passphrase>" }'`, single quotes included. The passphrase needs at least 16 characters; generate it with `openssl rand -base64 32`, or in PowerShell with `$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)` |
 | `PROXMOX_VE_API_TOKEN` | `opentofu@pve!homelab=<secret>` |
+| `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET` | The ID and secret of the Tailscale OAuth client the owner creates once ([network.md](network.md#tailscale)) |
 
 Losing the passphrase makes the state unreadable; it is backed up with the rest of the `.env`.
 

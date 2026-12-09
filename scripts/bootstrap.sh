@@ -39,7 +39,7 @@ set +a
 # What tofu needs, and what the agent refuses to start without.
 missing=()
 for key in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY TF_ENCRYPTION PROXMOX_VE_API_TOKEN \
-  PROXMOX_ROOT_PASSWORD DEPLOY_MAX_MAJOR; do
+  TAILSCALE_OAUTH_CLIENT_ID TAILSCALE_OAUTH_CLIENT_SECRET PROXMOX_ROOT_PASSWORD DEPLOY_MAX_MAJOR; do
   [ -n "${!key:-}" ] || missing+=("$key")
 done
 [ "${#missing[@]}" -eq 0 ] || fail "missing settings in .env: ${missing[*]}"

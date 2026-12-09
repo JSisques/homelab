@@ -55,6 +55,7 @@ The agent reads the `.env` the same way `set -a; . ./.env` does for the commands
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | `tofu` reaches the state bucket ([ADR-0018](../decisions/0018-state-bucket-on-aws-s3.md)) |
 | `TF_ENCRYPTION` | `tofu` decrypts the state and the plan ([ADR-0007](../decisions/0007-encrypted-remote-state.md)) |
 | `PROXMOX_VE_API_TOKEN` | `tofu` calls the Proxmox API |
+| `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET` | `tofu` calls the Tailscale API for the tailnet policy and the split DNS ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)) |
 | `PROXMOX_ROOT_PASSWORD` | `ansible-playbook` logs in to the host, and through it to every LXC ([ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md)) |
 
 An empty value counts as missing. When the file cannot be read, a line is not `KEY=VALUE`, a required setting is missing, or `DEPLOY_MAX_MAJOR` is not a non-negative integer, the agent exits with status `1` and names the file, line or settings on stderr:
@@ -312,7 +313,7 @@ PYTHONPATH=src python -m deploy_agent --env-file ../../.env --repo-dir /tmp/home
 
 | Step | What runs |
 |------|-----------|
-| Checks | The `.env` exists at the repository root, `tofu` and `docker` are installed, and `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `TF_ENCRYPTION`, `PROXMOX_VE_API_TOKEN`, `PROXMOX_ROOT_PASSWORD` and `DEPLOY_MAX_MAJOR` are set. Otherwise it stops before any change |
+| Checks | The `.env` exists at the repository root, `tofu` and `docker` are installed, and `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `TF_ENCRYPTION`, `PROXMOX_VE_API_TOKEN`, `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET`, `PROXMOX_ROOT_PASSWORD` and `DEPLOY_MAX_MAJOR` are set. Otherwise it stops before any change |
 | Control LXC | `tofu init -input=false -lockfile=readonly`, then `tofu apply -target='module.lxc["control"]'` on the laptop, with the same code and remote state as the agent ([Create only the control LXC](#create-only-the-control-lxc)). It shows the plan and asks for `yes`; with nothing to change it prints `No changes` and asks nothing |
 | Agent | In a `debian:trixie` container with the `homelab-ssh` volume, like the other Ansible commands: `platform/base.yaml` on the control LXC only, then [`control/agent.yaml`](#install-the-agent) |
 
