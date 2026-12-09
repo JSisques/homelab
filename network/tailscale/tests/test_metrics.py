@@ -142,6 +142,15 @@ def test_a_hung_command_times_out_and_keeps_the_previous_timestamp(tmp_path):
     assert "timed out" in result.stderr
 
 
+def test_an_invalid_timeout_falls_back_to_the_default(tmp_path):
+    textfile_dir = textfile(tmp_path, PREVIOUS)
+    online = stub(tmp_path, f"printf '%s' '{RUNNING_ONLINE}'")
+    for value in ("", "abc", "0", "-1"):
+        result = run_metrics(textfile_dir, online, TAILSCALE_STATUS_TIMEOUT=value)
+        assert result.returncode == 0, result.stderr
+        assert read_metrics(textfile_dir)["tailscale_backend_running"] == "1"
+
+
 def test_never_online_reports_zero(tmp_path):
     textfile_dir = textfile(tmp_path)
     result = run_metrics(textfile_dir, stub(tmp_path, "exit 1"))

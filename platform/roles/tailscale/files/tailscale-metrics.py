@@ -22,7 +22,8 @@ invalid JSON: the collector reports 0, keeps the previous timestamp, says one
 line on stderr, still writes the file and exits 0, so the timer keeps running
 and the alert fires because running is 0. The paths and the timeout can be
 changed through the environment, for the tests: TAILSCALE_BIN, TEXTFILE_DIR
-and TAILSCALE_STATUS_TIMEOUT, in seconds.
+and TAILSCALE_STATUS_TIMEOUT, in seconds; a value that is not a positive
+number falls back to 30.
 """
 
 import json
@@ -35,7 +36,19 @@ from pathlib import Path
 TAILSCALE_BIN = os.environ.get("TAILSCALE_BIN", "tailscale")
 TEXTFILE_DIR = Path(os.environ.get("TEXTFILE_DIR", "/var/lib/alloy/textfile"))
 OUTPUT = TEXTFILE_DIR / "tailscale.prom"
-TIMEOUT_SECONDS = int(os.environ.get("TAILSCALE_STATUS_TIMEOUT", "30"))
+DEFAULT_TIMEOUT_SECONDS = 30
+
+
+def status_timeout():
+    """The timeout of `tailscale status`, the default when it is not a positive number."""
+    try:
+        value = float(os.environ.get("TAILSCALE_STATUS_TIMEOUT", DEFAULT_TIMEOUT_SECONDS))
+    except ValueError:
+        return DEFAULT_TIMEOUT_SECONDS
+    return value if value > 0 else DEFAULT_TIMEOUT_SECONDS
+
+
+TIMEOUT_SECONDS = status_timeout()
 
 RUNNING = "tailscale_backend_running"
 LAST_CONTACT = "tailscale_control_last_contact_timestamp_seconds"
@@ -68,7 +81,7 @@ def status():
             timeout=TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
-        return None, f"`{TAILSCALE_BIN} status --json` timed out after {TIMEOUT_SECONDS}s"
+        return None, f"`{TAILSCALE_BIN} status --json` timed out after {TIMEOUT_SECONDS:g}s"
     except OSError as exc:
         return None, f"cannot run `{TAILSCALE_BIN} status --json`: {exc}"
     if result.returncode != 0:
