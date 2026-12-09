@@ -169,3 +169,40 @@
     tailscale set --advertise-routes=192.168.0.0/24 --advertise-exit-node=false
   changed_when: >-
     (tailscale_prefs.stdout | from_json).AdvertiseRoutes | default([], true) != ['192.168.0.0/24']
+
+# Tailscale's connection state as textfile metrics (#207), like the smith
+# heartbeat. The collector runs as root, like the tailscaled unit, and writes
+# tailscale.prom to the textfile directory the base role's Alloy created, so
+# Alloy publishes it with the rest of the LXC's metrics.
+- name: Install the metrics collector
+  ansible.builtin.copy:
+    src: tailscale-metrics.py
+    dest: /usr/local/sbin/tailscale-metrics
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the metrics units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - tailscale-metrics.service
+    - tailscale-metrics.timer
+
+# Only the timer is started: it starts the service every minute.
+- name: Start the metrics timer, now and at every boot
+  ansible.builtin.systemd_service:
+    name: tailscale-metrics.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+
+# One run now, as root like the service, so the run fails if the collector
+# does. It only rewrites tailscale.prom with the current state.
+- name: Check the metrics are published
+  ansible.builtin.command: /usr/local/sbin/tailscale-metrics
+  changed_when: false

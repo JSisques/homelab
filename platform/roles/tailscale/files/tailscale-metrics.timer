@@ -1,0 +1,15 @@
+# Every minute, so the connection state Prometheus reads is at most a minute
+# plus the scrape interval old (#207). AccuracySec is lowered from its default
+# of one minute, as for smith-heartbeat.timer. Installed by the tailscale
+# role.
+[Unit]
+Description=Publish Tailscale's connection state, every minute
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/network.md#tailscale
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+Unit=tailscale-metrics.service
+
+[Install]
+WantedBy=timers.target

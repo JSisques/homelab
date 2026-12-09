@@ -2,9 +2,8 @@
 """Publishes Tailscale's connection state as textfile metrics.
 
 Runs `tailscale status --json` and writes both gauges to tailscale.prom, so
-Alloy can scrape them and the alert of odd/tasks/tailscale-down-alert (#207)
-can fire when the node is not Running or has not reached the control plane for
-15 minutes:
+Alloy can scrape them and the alert (#207) can fire when the node is not
+Running or has not reached the control plane for 15 minutes:
 
     tailscale_backend_running                     1 when BackendState is
                                                   "Running", else 0
@@ -14,15 +13,14 @@ can fire when the node is not Running or has not reached the control plane for
                                                   "Running" and Self.Online,
                                                   kept otherwise, 0 = never
 
-`tailscale status --json` has no last-contact time for the node itself
-(ADR-0072 assumption A1), so the timestamp is the time of the last successful
-run, not of an actual contact: it only moves forward while the node stays
-Running and Online.
+`tailscale status --json` has no last-contact time for the node itself, so
+the timestamp is the time of the last successful run, not of an actual
+contact: it only moves forward while the node stays Running and Online.
 
 When tailscaled is stopped the command fails, is missing, hangs or prints
 invalid JSON: the collector reports 0, keeps the previous timestamp, says one
 line on stderr, still writes the file and exits 0, so the timer keeps running
-and the alert can fire on a missing metric. The paths can be changed through
+and the alert fires because running is 0. The paths can be changed through
 the environment, for the tests: TAILSCALE_BIN and TEXTFILE_DIR.
 """
 
