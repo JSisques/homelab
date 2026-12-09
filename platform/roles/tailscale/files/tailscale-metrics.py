@@ -22,8 +22,8 @@ invalid JSON: the collector reports 0, keeps the previous timestamp, says one
 line on stderr, still writes the file and exits 0, so the timer keeps running
 and the alert fires because running is 0. The paths and the timeout can be
 changed through the environment, for the tests: TAILSCALE_BIN, TEXTFILE_DIR
-and TAILSCALE_STATUS_TIMEOUT, in seconds; a value that is not a positive
-number falls back to 30.
+and TAILSCALE_STATUS_TIMEOUT, in seconds; a value that is not more than 0
+and at most 3600 falls back to 30.
 """
 
 import json
@@ -40,12 +40,13 @@ DEFAULT_TIMEOUT_SECONDS = 30
 
 
 def status_timeout():
-    """The timeout of `tailscale status`, the default when it is not a positive number."""
+    """The timeout of `tailscale status`, the default unless it is 0 to 3600 seconds."""
     try:
         value = float(os.environ.get("TAILSCALE_STATUS_TIMEOUT", DEFAULT_TIMEOUT_SECONDS))
     except ValueError:
         return DEFAULT_TIMEOUT_SECONDS
-    return value if value > 0 else DEFAULT_TIMEOUT_SECONDS
+    # At most an hour: NaN, infinity and huge values fall back too.
+    return value if 0 < value <= 3600 else DEFAULT_TIMEOUT_SECONDS
 
 
 TIMEOUT_SECONDS = status_timeout()
