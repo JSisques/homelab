@@ -159,7 +159,15 @@ ssh root@192.168.0.200 "pct exec 204 -- docker inspect services-adguard-home-1 s
 
 ## Tailscale
 
-The second access path to the homelab: its subnet router runs in its own LXC ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md); the LXC itself is [#206](https://github.com/JSisques/homelab/issues/206), not built yet). This section covers the two things the tailnet takes from this repository: the policy file and the split DNS, both managed by OpenTofu from Git, never from the admin console.
+The second access path to the homelab: its subnet router runs in its own LXC, `tailscale` ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md); [#206](https://github.com/JSisques/homelab/issues/206)). The LXC is defined in [`network/lxc.yaml`](../../network/lxc.yaml); its role and its tailnet join are added in the same PR. This section covers the LXC and the two things the tailnet takes from this repository: the policy file and the split DNS, both managed by OpenTofu from Git, never from the admin console.
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Address, VMID | `192.168.0.208`, CT `208` | [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+| CPU, memory, disk | 1 core, 512 MiB, 8 GB | [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+| Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
+
+The `tailscale_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 512 MiB and 8 GB, or if any other LXC takes CT `208` or `192.168.0.208` ([ADR-0023](../decisions/0023-ci-checks.md)).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
