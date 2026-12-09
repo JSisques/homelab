@@ -1,0 +1,73 @@
+# Tailscale node agent from Tailscale's official Debian 13 repository, the
+# software of the subnet router (ADR-0082, #206). Applied by
+# platform/base.yaml to the LXC that lists it in lxc_roles; the base role's
+# package updates upgrade it from this repository once the repository exists.
+# Every task is idempotent: a second run reports no changes.
+#
+# The role installs and runs tailscaled only. The tailnet join with
+# TAILSCALE_AUTH_KEY and the advertised routes come next (#206), at the end of
+# this file.
+
+- name: Create the apt keyring directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+# Fingerprint 2596 A99E AABB 3821 893C 0A79 458C A832 957F 5868, Tailscale
+# Inc. package repository signing key. If Tailscale replaces the key, this
+# task fails until the checksum is updated.
+- name: Install the Tailscale repository key
+  ansible.builtin.get_url:
+    url: https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg
+    dest: /etc/apt/keyrings/tailscale.asc
+    checksum: sha256:3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39
+    mode: "0644"
+
+# The repository the .list of pkgs.tailscale.com serves for trixie:
+# deb https://pkgs.tailscale.com/stable/debian trixie main.
+- name: Add the Tailscale repository
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/tailscale.sources
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: https://pkgs.tailscale.com/stable/debian
+      Suites: trixie
+      Components: main
+      Signed-By: /etc/apt/keyrings/tailscale.asc
+
+# The defaults are written before the package is installed, so tailscaled
+# never starts with the package defaults, which use kernel mode and need
+# /dev/net/tun, absent from the LXC (ADR-0082). The apt module keeps an
+# existing configuration file on install, as the squid role relies on.
+# tailscaled reads PORT and FLAGS from this file (its unit's EnvironmentFile,
+# ExecStart ... --port=${PORT} $FLAGS).
+- name: Write the tailscaled defaults
+  ansible.builtin.copy:
+    dest: /etc/default/tailscaled
+    mode: "0644"
+    content: |
+      PORT="41641"
+      FLAGS="--tun=userspace-networking"
+  notify: Restart tailscaled
+
+# Not pinned: the package updates of the base role upgrade it from this
+# repository.
+- name: Install Tailscale
+  ansible.builtin.apt:
+    name: tailscale
+    update_cache: true
+
+- name: Start tailscaled, now and at every boot
+  ansible.builtin.service:
+    name: tailscaled
+    state: started
+    enabled: true
+
+- name: Apply a changed tailscaled configuration
+  ansible.builtin.meta: flush_handlers
+
+# The tailnet join with TAILSCALE_AUTH_KEY (join once, a later deploy does not
+# join again while the node is logged in) and the advertised routes
+# 192.168.0.0/24, no exit node, are added here (#206, T3).

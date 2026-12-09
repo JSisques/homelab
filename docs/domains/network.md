@@ -166,6 +166,9 @@ The second access path to the homelab: its subnet router runs in its own LXC, `t
 | Address, VMID | `192.168.0.208`, CT `208` | [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
 | CPU, memory, disk | 1 core, 512 MiB, 8 GB | [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
 | Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
+| Software | The `tailscale` package from Tailscale's official Debian 13 repository, as a systemd service, upgraded by the [base role](platform.md#platform-base-role) with every other package. Docker and Alloy are installed as on every LXC; no Compose project runs | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md), [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
+
+The [`tailscale` role](../../platform/roles/tailscale/tasks/main.yaml) installs the package from Tailscale's official repository (`https://pkgs.tailscale.com/stable/debian`, `trixie`, its key checked against a pinned SHA-256) and runs `tailscaled` as a systemd service, in userspace networking (`--tun=userspace-networking`, in `/etc/default/tailscaled`): kernel mode needs `/dev/net/tun` passed through, and Proxmox allows device passthrough only for `root@pam` ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)). The base role's package updates upgrade it from that repository like every other package.
 
 The `tailscale_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 512 MiB and 8 GB, or if any other LXC takes CT `208` or `192.168.0.208` ([ADR-0023](../decisions/0023-ci-checks.md)).
 

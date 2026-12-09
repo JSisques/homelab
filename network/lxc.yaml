@@ -89,3 +89,8 @@ all:
       cores: 1
       memory: 512
       disk: 8
+      # tailscaled, installed and run by the tailscale role in userspace
+      # networking (ADR-0082); the tailnet join and the advertised routes are
+      # added next (#206).
+      lxc_roles:
+        - tailscale

@@ -1,0 +1,8 @@
+# Handlers of the tailscale role.
+
+# Runs tailscaled again with the current PORT and FLAGS of
+# /etc/default/tailscaled.
+- name: Restart tailscaled
+  ansible.builtin.systemd_service:
+    name: tailscaled
+    state: restarted
