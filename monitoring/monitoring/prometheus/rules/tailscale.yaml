@@ -13,7 +13,9 @@ groups:
       # the same reason: through a gap, a firing alert keeps firing and a
       # healthy node stays quiet. The age of the contact is read at its last
       # sample, timestamp() minus the value, not against time(), so a gap
-      # does not age it either.
+      # does not age it either. Its subquery looks back 11 minutes, a step
+      # more than absent_over_time(), so a last sample that falls between two
+      # steps does not end the clause before the missing-metric one starts.
       # No `for`: the age is read from the metric itself. When both clauses
       # hold, the `or` keeps one series, so one alert.
       - alert: TailscaleNotConnected
@@ -23,7 +25,7 @@ groups:
             (
               timestamp(tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"})
               - tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}
-            )[10m:1m]
+            )[11m:1m]
           ) > 15 * 60
           or absent_over_time(tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}[10m])
         annotations:

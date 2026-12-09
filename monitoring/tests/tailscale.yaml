@@ -154,6 +154,33 @@ tests:
         alertname: TailscaleNotConnected
         exp_alerts: []
 
+  # A contact over 15 minutes old, scraped every 30 seconds, then a gap of
+  # about 10 minutes: the alert keeps firing until absent_over_time() takes
+  # over, although the last sample falls between two subquery steps.
+  - interval: 30s
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x41 stale"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0x41 stale"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+      - eval_time: 31m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+
   # Metrics that stop for good fire once the last-contact series has had no
   # sample for 10 minutes.
   - interval: 1m
