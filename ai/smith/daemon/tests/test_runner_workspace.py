@@ -74,7 +74,7 @@ def test_a_run_passes_only_the_two_credentials_and_never_in_argv():
 def test_the_container_is_removed_after_every_run(answer):
     commands = Commands(answer)
     docker(commands).run("smith-run-skills-7", Path("/w"), "skills", "Do it.")
-    assert commands.seen[-1][0] == ["docker", "rm", "--force", "smith-run-skills-7"]
+    assert ["docker", "rm", "--force", "smith-run-skills-7"] in [argv for argv, _ in commands.seen]
 
 
 def test_the_container_is_removed_when_the_run_raises():
@@ -99,6 +99,111 @@ def test_leftover_run_containers_are_removed_at_start():
         ["docker", "rm", "--force", "a1"],
         ["docker", "rm", "--force", "b2"],
     ]
+
+
+# The old images of the repository (#221, ADR-0077): after every run, the
+# daemon removes the images other than the tag it runs, never forced
+
+
+def test_the_other_tags_and_the_none_images_of_the_repository_are_removed_after_the_run():
+    def answer(argv):
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "tree cur1\nold dead2\n<none> beef3\n")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    docker(commands).run("smith-run-skills-7", Path("/w"), "skills", "Do it.")
+    argvs = [argv for argv, _ in commands.seen]
+    assert [
+        "docker",
+        "image",
+        "ls",
+        "--format",
+        "{{.Tag}} {{.ID}}",
+        "ghcr.io/jsisques/smith-work-container",
+    ] in argvs
+    removed = [argv for argv in argvs if argv[:3] == ["docker", "image", "rm"]]
+    assert ["docker", "image", "rm", "ghcr.io/jsisques/smith-work-container:old"] in removed
+    assert ["docker", "image", "rm", "beef3"] in removed
+    assert not any("--force" in argv for argv in removed)
+    container_removed = argvs.index(["docker", "rm", "--force", "smith-run-skills-7"])
+    assert all(argvs.index(argv) > container_removed for argv in removed)
+
+
+def test_the_current_tag_is_never_removed():
+    def answer(argv):
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "tree cur1\nold dead2\n<none> cur1\n")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    docker(commands).run("n", Path("/w"), "skills", "Do it.")
+    removed = [argv for argv, _ in commands.seen if argv[:3] == ["docker", "image", "rm"]]
+    assert removed == [["docker", "image", "rm", "ghcr.io/jsisques/smith-work-container:old"]]
+
+
+def test_a_registry_port_is_not_taken_for_the_tag():
+    def answer(argv):
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "abc cur1\nold dead2\n")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    container = Docker("localhost:5000/smith-work-container:abc", ENV, run=commands)
+    container.run("n", Path("/w"), "skills", "Do it.")
+    argvs = [argv for argv, _ in commands.seen]
+    assert [
+        "docker",
+        "image",
+        "ls",
+        "--format",
+        "{{.Tag}} {{.ID}}",
+        "localhost:5000/smith-work-container",
+    ] in argvs
+    removed = [argv for argv in argvs if argv[:3] == ["docker", "image", "rm"]]
+    assert removed == [["docker", "image", "rm", "localhost:5000/smith-work-container:old"]]
+
+
+def test_an_image_without_a_tag_is_the_latest_one():
+    def answer(argv):
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "latest cur1\nold dead2\n")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    container = Docker("ghcr.io/jsisques/smith-work-container", ENV, run=commands)
+    container.run("n", Path("/w"), "skills", "Do it.")
+    removed = [argv for argv, _ in commands.seen if argv[:3] == ["docker", "image", "rm"]]
+    assert removed == [["docker", "image", "rm", "ghcr.io/jsisques/smith-work-container:old"]]
+
+
+def test_a_failing_image_removal_does_not_change_the_outcome():
+    def answer(argv):
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "tree cur1\nold dead2\n")
+        if argv[1:3] == ["image", "rm"]:
+            return Finished(1, "failed")
+        return Finished(0, "done")
+
+    commands = Commands(answer)
+    outcome = docker(commands).run("n", Path("/w"), "skills", "Do it.")
+    assert any(argv[:3] == ["docker", "image", "rm"] for argv, _ in commands.seen)
+    assert outcome.status == 0
+    assert not outcome.quota
+
+
+def test_a_failing_image_listing_does_not_change_the_outcome():
+    def answer(argv):
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(1, "denied")
+        return Finished(0, "done")
+
+    commands = Commands(answer)
+    outcome = docker(commands).run("n", Path("/w"), "skills", "Do it.")
+    assert any(argv[1:3] == ["image", "ls"] for argv, _ in commands.seen)
+    assert not any(argv[1:3] == ["image", "rm"] for argv, _ in commands.seen)
+    assert outcome.status == 0
+    assert not outcome.quota
 
 
 def test_a_usage_limit_printed_early_in_the_output_is_not_a_quota():
@@ -130,7 +235,7 @@ def test_the_run_beats_the_heartbeat_and_nothing_else_does():
     container = Docker("ghcr.io/jsisques/smith-work-container:tree", ENV, run=commands, beat=beat)
     container.remove_leftovers()
     container.run("n", Path("/w"), "skills", "Do it.")
-    assert commands.beats == {"ps": None, "run": beat, "rm": None}
+    assert commands.beats == {"ps": None, "run": beat, "rm": None, "image": None}
 
 
 def test_a_command_beats_while_it_runs_and_keeps_its_output(monkeypatch):

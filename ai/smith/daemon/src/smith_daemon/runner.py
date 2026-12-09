@@ -4,6 +4,9 @@ Only two credentials reach it, through the environment of the docker CLI and
 `-e NAME`, never argv: the Claude Code token and the Engram token. Every run
 container carries the label smith.run=1 and is removed when the run ends,
 whatever happened, and any left from a crash is removed at start (S6, AC3).
+After every run the images of the repository the daemon runs, other than the
+tag it runs, are removed, never forced, so the image of a run in progress
+stays (ADR-0077, #221).
 """
 
 import json
@@ -167,6 +170,43 @@ class Docker:
         for container in found.output.split():
             self._run(["docker", "rm", "--force", container], self._env, 60)
 
+    def remove_old_images(self) -> None:
+        """Removes the images of the work container's repository the daemon
+        does not run (ADR-0077, #221): every run pulls its tag, and once the
+        run's container is gone the older ones have no use. Never --force:
+        docker refuses an image a container uses, so the image of a run in
+        progress stays."""
+        # The tag is the part after the last `:` only when that `:` is after
+        # the last `/`, or it is a registry port; with no tag, latest.
+        colon, slash = self._image.rfind(":"), self._image.rfind("/")
+        if colon > slash:
+            repository, tag = self._image[:colon], self._image[colon + 1 :]
+        else:
+            repository, tag = self._image, "latest"
+        try:
+            found = self._run(
+                ["docker", "image", "ls", "--format", "{{.Tag}} {{.ID}}", repository],
+                self._env,
+                60,
+            )
+            if found.status != 0:
+                log.warning("image ls of %s failed with status %s", repository, found.status)
+                return
+            listed = [
+                parts
+                for parts in (line.split(maxsplit=1) for line in found.output.splitlines())
+                if len(parts) == 2
+            ]
+            current = next((image_id for line_tag, image_id in listed if line_tag == tag), None)
+            for line_tag, image_id in listed:
+                if line_tag == tag or image_id == current:
+                    continue
+                ref = image_id if line_tag == "<none>" else f"{repository}:{line_tag}"
+                removed = self._run(["docker", "image", "rm", ref], self._env, 60)
+                log.info("old image removed %s status=%s", ref, removed.status)
+        except Exception as error:
+            log.warning("cannot remove the old images of %s: %s", repository, error)
+
     def run(self, name: str, work: Path, project: str, prompt: str) -> Outcome:
         argv = [
             "docker",
@@ -205,6 +245,7 @@ class Docker:
             finished = self._run(argv, self._env, self._timeout, self._beat)
         finally:
             self._run(["docker", "rm", "--force", name], self._env, 60)
+        self.remove_old_images()
         # The output can carry text from the repository: it goes to the
         # journal, never to GitHub.
         for line in finished.output.splitlines():
