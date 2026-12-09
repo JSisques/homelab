@@ -36,3 +36,4 @@ Route: every task is delegated to `gentle-ai-worker` (Full Delegation Mode, requ
 - L4 (2026-12-10): gates passed for T1-T3 (pytest 41 passed, ansible-lint 0 failures on the role, promtool 9 files SUCCESS).
 - L5 (2026-12-10): final verify of 2175e08..77d9ebf: S1-S3, S5, S7 met, S6 met by code (live check pending release). One blocker, post-release check timings, fixed in 3c7c476 and rechecked.
 - L6 (2026-12-10): advisories not acted on: check mode fails to start the not-yet-installed timer on the first release (information only, ADR-0024; same as smith); a maintenance reboot may send one alert and its resolution (A3).
+- L7 (2026-12-10): native review (resilience, reliability) of 2175e08..9108a35 approved and acknowledged. Advisory follow-ups, not fixed: R3-001 the keep-previous-timestamp tests are not deterministic (seed a fixed old value); R3-002 missing binary, timeout and invalid JSON are untested; R4-001 absent() with no `for` can page on a brief scrape gap.
