@@ -213,6 +213,18 @@ run "tailscale_lxc" {
     condition     = alltrue([for name, host in output.hosts : name == "tailscale" || (host.vmid != 208 && host.ip != "192.168.0.208")])
     error_message = "CT 208 and 192.168.0.208 belong to the tailscale LXC alone (issue #206)."
   }
+
+  # The key the role joins the tailnet with once, and only the tailscale LXC
+  # receives it (ADR-0034, ADR-0082).
+  assert {
+    condition     = output.secrets["tailscale"] == ["TAILSCALE_AUTH_KEY"]
+    error_message = "The tailscale LXC must declare TAILSCALE_AUTH_KEY, the pre-authorized single-use key it joins the tailnet with (ADR-0082)."
+  }
+
+  assert {
+    condition     = alltrue([for name, keys in output.secrets : name == "tailscale" || !contains(keys, "TAILSCALE_AUTH_KEY")])
+    error_message = "Only the tailscale LXC may declare TAILSCALE_AUTH_KEY (ADR-0034)."
+  }
 }
 
 # The engram LXC, at the address AdGuard Home resolves engram.homelab.jsisques.net

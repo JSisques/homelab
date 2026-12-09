@@ -48,6 +48,14 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-ap
 
 Details: [domains/network.md](domains/network.md#check-the-tailnet-acceptance-criteria).
 
+### Tailscale subnet router ([#206](https://github.com/JSisques/homelab/issues/206))
+
+- [ ] From a phone outside the LAN with only Tailscale on: SSH to `192.168.0.200` works, `http://192.168.0.203/` opens, and `engram.homelab.jsisques.net` resolves to `192.168.0.205`.
+- [ ] The route `192.168.0.0/24` is approved without touching the admin console.
+- [ ] A redeploy with no change leaves the node logged in, with the same Tailscale IP.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-subnet-router-acceptance-criteria).
+
 ## AI
 
 ### Engram LXC ([#147](https://github.com/JSisques/homelab/issues/147))

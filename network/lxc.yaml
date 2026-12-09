@@ -89,8 +89,13 @@ all:
       cores: 1
       memory: 512
       disk: 8
-      # tailscaled, installed and run by the tailscale role in userspace
-      # networking (ADR-0082); the tailnet join and the advertised routes are
-      # added next (#206).
+      # tailscaled, installed, run and joined to the tailnet by the tailscale
+      # role, in userspace networking (ADR-0082); the role advertises the LAN
+      # and no exit node.
       lxc_roles:
         - tailscale
+      # The pre-authorized, single-use key with tag:subnet-router the role
+      # joins the tailnet with once (docs/domains/network.md#tailscale). Only
+      # this LXC holds it (ADR-0034).
+      secrets:
+        - TAILSCALE_AUTH_KEY
