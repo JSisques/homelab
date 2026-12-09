@@ -5,14 +5,16 @@ groups:
   - name: tailscale
     rules:
       # A node that is not Running fires at once; the 15 minutes apply only to
-      # the control plane. Also fires when the last-contact metric is missing:
-      # before the first timer run, or while the tailscale LXC is not scraped.
+      # the control plane. Also fires when the last-contact metric has had no
+      # sample for 10 minutes, or never had one: while the tailscale LXC is not
+      # scraped. A failed scrape marks the series stale at once, so a plain
+      # absent() would page on one missed scrape, such as an Alloy restart.
       # No `for`: the age is read from the metric itself. When both clauses
       # hold, the `or` keeps one series, so one alert.
       - alert: TailscaleNotConnected
         expr: >-
           tailscale_backend_running{job="alloy", instance="tailscale"} == 0
           or time() - tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"} > 15 * 60
-          or absent(tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"})
+          or absent_over_time(tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}[10m])
         annotations:
           summary: "the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing"

@@ -100,6 +100,47 @@ tests:
             exp_annotations:
               summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
 
+  # A failed scrape marks both series stale for a few minutes, as an Alloy
+  # restart does: no alert, as the last-contact series had samples in the
+  # last 10 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x5 stale _x2 1x20"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0+60x5 stale _x2 540+60x20"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+
+  # Metrics that stop for good fire once the last-contact series has had no
+  # sample for 10 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x5 stale"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0+60x5 stale"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+
   # The node running and in contact again resolves the alert.
   - interval: 1m
     input_series:
