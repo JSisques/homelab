@@ -146,7 +146,7 @@ Everything is reached through VPN. Nothing is published to the internet today ([
 flowchart LR
   OWNER["Owner"] -- "admin VPN" --> WG["wireguard<br/>network domain"]
   WG --> ALL["Every domain"]
-  OWNER -- "fallback" --> TS["tailscale<br/>network domain<br/>placement proposed"]
+  OWNER -- "fallback" --> TS["tailscale<br/>network domain<br/>subnet router, CT 208"]
   TS --> ALL
   FRIENDS["Friends"] -- "friends VPN<br/>proposed" --> WGF["wireguard-friends<br/>games domain"]
   WGF -- "server-side firewall" --> GAMES["games LXCs only"]

@@ -1,7 +1,8 @@
 # The LXC containers of the network domain built so far: the two AdGuard Home
 # replicas, each in its own LXC so one can fail without the other
-# (ADR-0002), and the egress proxy. Addresses, VMIDs and sizes are fixed by
-# ADR-0060 and ADR-0061. See docs/domains/network.md.
+# (ADR-0002), the egress proxy, and the Tailscale subnet router. Addresses,
+# VMIDs and sizes are fixed by ADR-0060, ADR-0061 and ADR-0082. See
+# docs/domains/network.md.
 all:
   hosts:
     # The primary: its configuration comes from Git on every start.
@@ -81,3 +82,20 @@ all:
       squid_registry_allowlist:
         - ghcr.io
         - pkg-containers.githubusercontent.com
+    # Tailscale, the subnet router that advertises the LAN (ADR-0082, #206).
+    tailscale:
+      vmid: 208
+      ip: 192.168.0.208
+      cores: 1
+      memory: 512
+      disk: 8
+      # tailscaled, installed, run and joined to the tailnet by the tailscale
+      # role, in userspace networking (ADR-0082); the role advertises the LAN
+      # and no exit node.
+      lxc_roles:
+        - tailscale
+      # The pre-authorized, single-use key with tag:subnet-router the role
+      # joins the tailnet with once (docs/domains/network.md#tailscale). Only
+      # this LXC holds it (ADR-0034).
+      secrets:
+        - TAILSCALE_AUTH_KEY

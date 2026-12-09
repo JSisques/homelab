@@ -181,6 +181,52 @@ run "egress_proxy_lxc" {
   }
 }
 
+# The Tailscale subnet router, at the address and size issue #206 gives it
+# (ADR-0082). CT 208 and 192.168.0.208 stay reserved for it.
+run "tailscale_lxc" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "tailscale")
+    error_message = "network/lxc.yaml must define the tailscale LXC."
+  }
+
+  assert {
+    condition     = output.hosts["tailscale"].vmid == 208 && output.hosts["tailscale"].ip == "192.168.0.208"
+    error_message = "The tailscale LXC must be VMID 208 at 192.168.0.208 (ADR-0082)."
+  }
+
+  assert {
+    condition     = output.hosts["tailscale"].cores == 1 && output.hosts["tailscale"].memory == 512 && output.hosts["tailscale"].disk == 8
+    error_message = "The tailscale LXC must have 1 core, 512 MiB of memory and 8 GB of disk (ADR-0082)."
+  }
+
+  assert {
+    condition     = alltrue([for name, host in output.hosts : name == "tailscale" || (host.vmid != 208 && host.ip != "192.168.0.208")])
+    error_message = "CT 208 and 192.168.0.208 belong to the tailscale LXC alone (issue #206)."
+  }
+
+  # The key the role joins the tailnet with once, and only the tailscale LXC
+  # receives it (ADR-0034, ADR-0082).
+  assert {
+    condition     = output.secrets["tailscale"] == ["TAILSCALE_AUTH_KEY"]
+    error_message = "The tailscale LXC must declare TAILSCALE_AUTH_KEY, the pre-authorized single-use key it joins the tailnet with (ADR-0082)."
+  }
+
+  assert {
+    condition     = alltrue([for name, keys in output.secrets : name == "tailscale" || !contains(keys, "TAILSCALE_AUTH_KEY")])
+    error_message = "Only the tailscale LXC may declare TAILSCALE_AUTH_KEY (ADR-0034)."
+  }
+}
+
 # The engram LXC, at the address AdGuard Home resolves engram.homelab.jsisques.net
 # to (ADR-0060), and the size ADR-0063 gives it.
 run "engram_lxc" {

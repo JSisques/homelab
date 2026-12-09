@@ -159,7 +159,38 @@ ssh root@192.168.0.200 "pct exec 204 -- docker inspect services-adguard-home-1 s
 
 ## Tailscale
 
-The second access path to the homelab: its subnet router runs in its own LXC ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md); the LXC itself is [#206](https://github.com/JSisques/homelab/issues/206), not built yet). This section covers the two things the tailnet takes from this repository: the policy file and the split DNS, both managed by OpenTofu from Git, never from the admin console.
+The second access path to the homelab: its subnet router runs in its own LXC, `tailscale` ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md); [#206](https://github.com/JSisques/homelab/issues/206)). The LXC is defined in [`network/lxc.yaml`](../../network/lxc.yaml). This section covers the LXC, the [tailnet join](#join-the-tailnet-once) and the advertised routes, and the two things the tailnet takes from this repository: the policy file and the split DNS, both managed by OpenTofu from Git, never from the admin console.
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Address, VMID | `192.168.0.208`, CT `208` | [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+| CPU, memory, disk | 1 core, 512 MiB, 8 GB | [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+| Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
+| Software | The `tailscale` package from Tailscale's official Debian 13 repository, as a systemd service, upgraded by the [base role](platform.md#platform-base-role) with every other package. Docker and Alloy are installed as on every LXC; no Compose project runs | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md), [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
+| Secrets | `TAILSCALE_AUTH_KEY`, which the role reads from the deploy environment ([Join the tailnet once](#join-the-tailnet-once)) | [ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+
+The [`tailscale` role](../../platform/roles/tailscale/tasks/main.yaml) installs the package from Tailscale's official repository (`https://pkgs.tailscale.com/stable/debian`, `trixie`, its key checked against a pinned SHA-256) and runs `tailscaled` as a systemd service, in userspace networking (`--tun=userspace-networking`, in `/etc/default/tailscaled`): kernel mode needs `/dev/net/tun` passed through, and Proxmox allows device passthrough only for `root@pam` ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)). The base role's package updates upgrade it from that repository like every other package.
+
+The `tailscale_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 512 MiB and 8 GB, if any other LXC takes CT `208` or `192.168.0.208`, or if the `secrets` of the inventories do not give `TAILSCALE_AUTH_KEY` to `tailscale` alone ([ADR-0023](../decisions/0023-ci-checks.md), [ADR-0034](../decisions/0034-per-lxc-secrets.md)).
+
+### Join the tailnet once
+
+The role joins the node to the tailnet once, with `TAILSCALE_AUTH_KEY` ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)), and a later deploy does not join again while the node is logged in: it reads the state with `tailscale status --json`, and `Running`, `Stopped` and `Starting` mean logged in. A node that has just started can read `NoState` for a moment although it is logged in, and `HaveNodeKey` tells the two apart, so a deploy never hands the spent key to `tailscale up` again — an expired or spent key given to an authenticated node fails it ([tailscale/tailscale#16987](https://github.com/tailscale/tailscale/issues/16987)). A node that never joined, or that logged out, reads `NeedsLogin` or `NoState` without a node key, and joins.
+
+The role reads the key from the deploy environment, as [the base playbook reads `PROXMOX_ROOT_PASSWORD`](platform.md#platform-base-role): `platform/base.yaml` runs the role before `platform/services.yaml` writes `/opt/services/.secrets`, so on the first deploy the key is not in that file yet. It goes to a file of its own, mode `0600` on the tmpfs of `/run`, and `tailscale up` reads it with `--auth-key=file:`, so it never appears in the process arguments; the file is removed in the same play, also when the join fails. Only the `tailscale` LXC declares the key ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). When the node must join and the key is empty, the role fails with a clear message instead of joining.
+
+Every deploy, logged in or not, the role makes the node advertise exactly `192.168.0.0/24` and no exit node, with `tailscale set`, without a re-login; a second run reports no changes. The route is approved by the `autoApprovers` of the policy file of #205, without approval in the admin console ([the policy check](#check-the-tailnet-acceptance-criteria)). A redeploy with no change leaves the node logged in, with the same Tailscale IP ([the checks](#check-the-subnet-router-acceptance-criteria)).
+
+### Create the auth key
+
+Once, before the first deploy ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)):
+
+1. In the Tailscale admin console, open Settings, Keys, and select **Generate auth key**: leave it **not reusable** (a one-off key), leave **Ephemeral** off, turn **Pre-approved** on, and set **Tags** to `tag:subnet-router` ([auth keys](https://tailscale.com/kb/1085/auth-keys)).
+2. Save the key as `TAILSCALE_AUTH_KEY` in the `.env` of the control LXC.
+
+The key is only needed for the first join: it is spent once the node has joined, and Tailscale revokes it afterwards. A later deploy skips the join while the node is logged in. Do not empty the spent key from the `.env`: an LXC that declares a secret must not leave it empty, or `platform/services.yaml` fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)). If the node logs out or is removed from the tailnet, generate a new key and replace it in the `.env` before the next deploy. As a declared secret, the spent key is also in `/opt/services/.secrets` of the `tailscale` LXC, mode `0600`, like every secret an LXC declares.
+
+### Policy file and split DNS
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
@@ -188,6 +219,31 @@ After the deploy of the release that adds it, in the admin console. They are als
 - In Access controls, the policy file is the one in Git: one grant, the owner to `192.168.0.0/24` on every port; `tag:subnet-router` owned only by the owner; the route `192.168.0.0/24` approved by that tag.
 - In DNS, `homelab.jsisques.net` is resolved by `192.168.0.203` and `192.168.0.204`.
 - A change made in the console is reverted by the next deploy: allow a second user in the console, deploy any release, and the console shows the policy of Git again — the plan of that deploy showed the change as a difference.
+
+### Check the subnet router acceptance criteria
+
+After the release that adds them. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+- After the release, from a phone outside the LAN with only Tailscale on: SSH to `192.168.0.200`, `http://192.168.0.203/` opens, and `engram.homelab.jsisques.net` resolves to `192.168.0.205`. The same three, as commands from any machine outside the LAN with Tailscale on:
+
+  ```bash
+  ssh root@192.168.0.200                      # the Proxmox host, through the tailnet
+  curl -sI http://192.168.0.203/ | head -n 1  # HTTP/1.1 200: the AdGuard primary
+  dig +short engram.homelab.jsisques.net      # 192.168.0.205, via the split DNS
+  ```
+
+- The route `192.168.0.0/24` is approved without touching the admin console: in the admin console, Machines, the tailscale node shows `192.168.0.0/24` among its routes, approved — the `autoApprovers` of the policy file did it, nobody approved it in the console.
+
+- A redeploy with no change leaves the node logged in, with the same Tailscale IP:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 208 -- tailscale ip -4'   # before the deploy
+  # deploy any release, then:
+  ssh root@192.168.0.200 'pct exec 208 -- tailscale ip -4'   # the same address
+  ssh root@192.168.0.200 'pct exec 208 -- tailscale status'  # Running
+  ```
+
+  The deploy log of that release shows the join tasks skipped: the node was already logged in.
 
 ## Egress proxy
 

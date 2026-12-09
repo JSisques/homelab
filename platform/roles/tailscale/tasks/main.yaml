@@ -1,0 +1,171 @@
+# Tailscale node agent from Tailscale's official Debian 13 repository, the
+# software of the subnet router (ADR-0082, #206). Applied by
+# platform/base.yaml to the LXC that lists it in lxc_roles; the base role's
+# package updates upgrade it from this repository once the repository exists.
+# Every task is idempotent: a second run reports no changes.
+#
+# The role installs and runs tailscaled, joins the tailnet once with
+# TAILSCALE_AUTH_KEY, and advertises 192.168.0.0/24 with no exit node; a
+# later deploy does not join again while the node is logged in (#206).
+
+- name: Create the apt keyring directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+# Fingerprint 2596 A99E AABB 3821 893C 0A79 458C A832 957F 5868, Tailscale
+# Inc. package repository signing key. If Tailscale replaces the key, this
+# task fails until the checksum is updated.
+- name: Install the Tailscale repository key
+  ansible.builtin.get_url:
+    url: https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg
+    dest: /etc/apt/keyrings/tailscale.gpg
+    checksum: sha256:3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39
+    mode: "0644"
+
+# The repository the .list of pkgs.tailscale.com serves for trixie:
+# deb https://pkgs.tailscale.com/stable/debian trixie main.
+- name: Add the Tailscale repository
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/tailscale.sources
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: https://pkgs.tailscale.com/stable/debian
+      Suites: trixie
+      Components: main
+      Signed-By: /etc/apt/keyrings/tailscale.gpg
+
+# The defaults are written before the package is installed, so tailscaled
+# never starts with the package defaults, which use kernel mode and need
+# /dev/net/tun, absent from the LXC (ADR-0082). The apt module keeps an
+# existing configuration file on install, as the squid role relies on.
+# tailscaled reads PORT and FLAGS from this file (its unit's EnvironmentFile,
+# ExecStart ... --port=${PORT} $FLAGS).
+- name: Write the tailscaled defaults
+  ansible.builtin.copy:
+    dest: /etc/default/tailscaled
+    mode: "0644"
+    content: |
+      PORT="41641"
+      FLAGS="--tun=userspace-networking"
+  notify: Restart tailscaled
+
+# Not pinned: the package updates of the base role upgrade it from this
+# repository.
+- name: Install Tailscale
+  ansible.builtin.apt:
+    name: tailscale
+    update_cache: true
+
+- name: Start tailscaled, now and at every boot
+  ansible.builtin.service:
+    name: tailscaled
+    state: started
+    enabled: true
+
+- name: Apply a changed tailscaled configuration
+  ansible.builtin.meta: flush_handlers
+
+# The join, once (ADR-0082): the key is read here from the deploy
+# environment, as platform/base.yaml reads PROXMOX_ROOT_PASSWORD, because
+# base.yaml runs this role before platform/services.yaml writes
+# /opt/services/.secrets, so on the first deploy the key is not in that file
+# yet. The tailscale LXC is the only one that declares the key (ADR-0034).
+
+# tailscale status --json prints the state JSON whenever it reaches
+# tailscaled, in every state (NoState, InUseOtherUser, NeedsLogin,
+# NeedsMachineAuth, Stopped, Starting, Running, ipn/backend.go of the
+# installed version), and exits non-zero with no output only when tailscaled
+# does not answer; the join below then fails on the connection, as a daemon
+# that is down must fail the deploy.
+- name: Read the tailscale backend state
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status
+  # Read in check mode too, so the check run of a deploy does not show a
+  # join for a node that is logged in.
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+# Logged in means Running, Stopped — a `tailscale down` node is still logged
+# in, and its key is spent — and Starting, which the state machine reaches
+# only once auth is in good shape. A node that never joined reads NoState or
+# NeedsLogin with no node key; a logged-in node whose tailscaled has just
+# started can read NoState for a moment, and HaveNodeKey tells the two
+# apart, so a deploy never hands the spent key to `tailscale up` again: an
+# expired or spent key given to an authenticated node fails it
+# (tailscale/tailscale#16987, #19501). NeedsLogin and NeedsMachineAuth are
+# not logged in: the node rejoins with the key in the .env, which the owner
+# refreshes after a logout or a removal from the tailnet.
+- name: Remember the tailscale backend state
+  ansible.builtin.set_fact:
+    tailscale_state: "{{ (tailscale_status.stdout | from_json) if (tailscale_status.stdout | trim | length > 0) else {} }}"
+
+- name: Decide whether the tailscale node must join the tailnet
+  ansible.builtin.set_fact:
+    tailscale_must_join: >-
+      {{ tailscale_state.BackendState | default('') not in ['Running', 'Stopped', 'Starting']
+         and not (tailscale_state.BackendState | default('') == 'NoState'
+                  and tailscale_state.HaveNodeKey | default(false)) }}
+
+- name: Fail when the node must join but the auth key is empty
+  ansible.builtin.fail:
+    msg: >-
+      The tailscale node is not logged in, or tailscaled did not answer, and
+      TAILSCALE_AUTH_KEY is empty in the deploy environment. Generate a pre-authorized, single-use key with
+      tag:subnet-router in the Tailscale admin console (Settings, Keys,
+      Generate auth key), and set it as TAILSCALE_AUTH_KEY in the .env of the
+      control LXC before the deploy
+      (docs/domains/network.md#tailscale). The key is spent once it has
+      joined: a rejoin after a logout or a removal needs a new one.
+  when: tailscale_must_join and (lookup('ansible.builtin.env', 'TAILSCALE_AUTH_KEY') | trim | length == 0)
+
+# The key goes to a file of its own, mode 0600 on the tmpfs of /run, and
+# `tailscale up` reads it with --auth-key=file:, so it never appears in the
+# process arguments; both tasks are no_log while the file exists, and the
+# file is removed even when the join fails.
+- name: Join the tailnet once, with the auth key
+  when: tailscale_must_join
+  block:
+    - name: Write the auth key to a file of its own
+      ansible.builtin.copy:
+        dest: /run/tailscale-auth-key
+        content: "{{ lookup('ansible.builtin.env', 'TAILSCALE_AUTH_KEY') }}\n"
+        mode: "0600"
+      no_log: true
+
+    # No --advertise-tags: the key carries tag:subnet-router, and a node that
+    # joins with a tagged key takes the tag from it
+    # (tailscale.com/kb/1085/auth-keys). The route approval comes from the
+    # autoApprovers of #205 (network/tailscale/policy.json), not from here.
+    - name: Join the tailnet with the auth key
+      ansible.builtin.command: >-
+        tailscale up
+        --auth-key=file:/run/tailscale-auth-key
+        --advertise-routes=192.168.0.0/24
+      changed_when: true
+      no_log: true
+
+  always:
+    - name: Remove the auth key file
+      ansible.builtin.file:
+        path: /run/tailscale-auth-key
+        state: absent
+
+# The routes, every deploy (ADR-0082): the node advertises exactly
+# 192.168.0.0/24 and no exit node, without a re-login — `tailscale set`
+# edits the preferences only. tailscale debug prefs prints them as JSON,
+# with AdvertiseRoutes, so a second run reports no changes.
+- name: Read the tailscale preferences
+  ansible.builtin.command: tailscale debug prefs
+  register: tailscale_prefs
+  check_mode: false
+  changed_when: false
+
+- name: Advertise the LAN and no exit node
+  ansible.builtin.command: >-
+    tailscale set --advertise-routes=192.168.0.0/24 --advertise-exit-node=false
+  changed_when: >-
+    (tailscale_prefs.stdout | from_json).AdvertiseRoutes | default([], true) != ['192.168.0.0/24']
