@@ -1,0 +1,10 @@
+# Publishes Tailscale's connection state in tailscale.prom, in the textfile
+# directory of the LXC's Alloy (#207). Started by tailscale-metrics.timer;
+# installed by the tailscale role.
+[Unit]
+Description=Publish Tailscale's connection state
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/network.md#tailscale
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tailscale-metrics

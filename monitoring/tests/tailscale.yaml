@@ -1,0 +1,241 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/tailscale.yaml, run by
+# the Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+#
+# time() starts at 0 in every test, so a contact timestamp of 0 means "never
+# in contact". 15 minutes are 900 seconds.
+rule_files:
+  - ../monitoring/prometheus/rules/tailscale.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A running node in contact with the control plane never fires.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x40"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0+60x40"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 39m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+
+  # A node that is not Running fires at once, whatever the last contact.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "0x20"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0+60x40"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+
+  # A contact exactly 15 minutes old does not fire, and one older does, with
+  # the node still Running.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x40"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "900x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+
+  # A contact timestamp of 0 means never in contact: with the evaluation time
+  # past 15 minutes it fires, although the node is Running.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x40"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+
+  # The metrics are missing, as before the first timer run or while the
+  # tailscale LXC is not scraped.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="alloy", instance="tailscale"}'
+        values: "1x5"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+
+  # A failed scrape marks both series stale for a few minutes, as an Alloy
+  # restart does: no alert, as the last-contact series had samples in the
+  # last 10 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x5 stale _x2 1x20"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0+60x5 stale _x2 540+60x20"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+
+  # The same gap while the node is not Running: the alert keeps firing
+  # through it, and is not resolved until the node is Running again.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "0x5 stale _x2 0x20"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0+60x5 stale _x2 300x20"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+
+  # A gap after a contact 10 minutes old does not age it: the age is read at
+  # the last scrape, 600 seconds, not against the time of the evaluation.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x10 stale _x6 1x20"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0x10 stale _x6 1080+60x20"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+
+  # A contact over 15 minutes old, scraped every 30 seconds, then a gap of
+  # about 10 minutes: the alert keeps firing until absent_over_time() takes
+  # over, although the last sample falls between two subquery steps.
+  - interval: 30s
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x41 stale"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0x41 stale"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+      - eval_time: 31m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+
+  # Metrics that stop for good fire once the last-contact series has had no
+  # sample for 10 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x5 stale"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0+60x5 stale"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+
+  # The node running and in contact again resolves the alert.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "0x10 1x20"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0+60x40"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
+      - eval_time: 16m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+
+  # When both conditions hold there is ONE alert: the clauses of the `or`
+  # produce the same label set, so the union does not duplicate it.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "0x40"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "900x40"
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: TailscaleNotConnected
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: tailscale
+            exp_annotations:
+              summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing

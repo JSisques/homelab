@@ -56,6 +56,30 @@ Details: [domains/network.md](domains/network.md#check-the-tailnet-acceptance-cr
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-subnet-router-acceptance-criteria).
 
+### Tailscale alert ([#207](https://github.com/JSisques/homelab/issues/207))
+
+Stopping `tailscaled` cuts the Tailscale path while the check runs, so run it from a machine on the LAN, not through Tailscale.
+
+- [ ] Once the release that adds it is deployed, both metrics are in Prometheus for the `tailscale` instance:
+
+  ```bash
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=tailscale_backend_running{job="alloy", instance="tailscale"}' | jq -r '.data.result[].value[1]'
+  # 1
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}' | jq -r '.data.result[].value[1]'
+  # an epoch of the last minute
+  ```
+
+- [ ] Stopping `tailscaled` in the LXC fires `TailscaleNotConnected` on Telegram within 3 minutes, and starting it resolves it:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 208 -- systemctl stop tailscaled'
+  # Telegram: TailscaleNotConnected, within 3 minutes
+  ssh root@192.168.0.200 'pct exec 208 -- systemctl start tailscaled'
+  # Telegram: the resolution, within 5 minutes
+  ```
+
+Details: [domains/monitoring.md](domains/monitoring.md#tailscale-alert).
+
 ## AI
 
 ### Engram LXC ([#147](https://github.com/JSisques/homelab/issues/147))

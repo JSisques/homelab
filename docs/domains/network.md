@@ -159,7 +159,7 @@ ssh root@192.168.0.200 "pct exec 204 -- docker inspect services-adguard-home-1 s
 
 ## Tailscale
 
-The second access path to the homelab: its subnet router runs in its own LXC, `tailscale` ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md); [#206](https://github.com/JSisques/homelab/issues/206)). The LXC is defined in [`network/lxc.yaml`](../../network/lxc.yaml). This section covers the LXC, the [tailnet join](#join-the-tailnet-once) and the advertised routes, and the two things the tailnet takes from this repository: the policy file and the split DNS, both managed by OpenTofu from Git, never from the admin console.
+The second access path to the homelab: its subnet router runs in its own LXC, `tailscale` ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md); [#206](https://github.com/JSisques/homelab/issues/206)). The LXC is defined in [`network/lxc.yaml`](../../network/lxc.yaml). This section covers the LXC, the [tailnet join](#join-the-tailnet-once), the advertised routes and the [connection metrics](#connection-metrics), and the two things the tailnet takes from this repository: the policy file and the split DNS, both managed by OpenTofu from Git, never from the admin console.
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
@@ -180,6 +180,17 @@ The role joins the node to the tailnet once, with `TAILSCALE_AUTH_KEY` ([ADR-008
 The role reads the key from the deploy environment, as [the base playbook reads `PROXMOX_ROOT_PASSWORD`](platform.md#platform-base-role): `platform/base.yaml` runs the role before `platform/services.yaml` writes `/opt/services/.secrets`, so on the first deploy the key is not in that file yet. It goes to a file of its own, mode `0600` on the tmpfs of `/run`, and `tailscale up` reads it with `--auth-key=file:`, so it never appears in the process arguments; the file is removed in the same play, also when the join fails. Only the `tailscale` LXC declares the key ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). When the node must join and the key is empty, the role fails with a clear message instead of joining.
 
 Every deploy, logged in or not, the role makes the node advertise exactly `192.168.0.0/24` and no exit node, with `tailscale set`, without a re-login; a second run reports no changes. The route is approved by the `autoApprovers` of the policy file of #205, without approval in the admin console ([the policy check](#check-the-tailnet-acceptance-criteria)). A redeploy with no change leaves the node logged in, with the same Tailscale IP ([the checks](#check-the-subnet-router-acceptance-criteria)).
+
+### Connection metrics
+
+The role installs a collector, `/usr/local/sbin/tailscale-metrics`, and a systemd timer, `tailscale-metrics.timer`, that runs it every minute as `root`; the role runs the collector once and fails if it does. The collector writes two metrics to `tailscale.prom` in the [textfile directory](platform.md#grafana-alloy) of the LXC's Alloy, which serves them with the rest of the LXC's metrics:
+
+| Metric | Value |
+|--------|-------|
+| `tailscale_backend_running` | `1` when `tailscale status --json` reports `BackendState` `Running`, else `0` |
+| `tailscale_control_last_contact_timestamp_seconds` | the epoch of the last run that saw the node `Running` with `Self.Online` true, kept otherwise, `0` = never |
+
+`tailscale status --json` has no last-contact time for the node itself, so that timestamp is the time of the last run that saw the node connected to the control plane, not of an actual contact. The alert `TailscaleNotConnected` of [monitoring.md](monitoring.md) fires when the node is not `Running`, or has not reached the control plane for 15 minutes.
 
 ### Create the auth key
 
