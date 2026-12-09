@@ -624,6 +624,18 @@ The daemon polls every 5 minutes while idle, so 15 minutes are two missed polls,
 
 Its unit tests, [`monitoring/tests/smith.yaml`](../../monitoring/tests/smith.yaml), cover a heartbeat that stops, firing after 15 minutes and not at them, an idle daemon and a run of almost 2 hours that never fire, a poll that resolves it, and a missing metric.
 
+## Tailscale alert
+
+Prometheus alerts when the Tailscale node is not connected, from the connection metrics the `tailscale` LXC publishes ([Connection metrics](network.md#connection-metrics), [#207](https://github.com/JSisques/homelab/issues/207)). The rule is in [`rules/tailscale.yaml`](../../monitoring/monitoring/prometheus/rules/tailscale.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `tailscale`.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `TailscaleNotConnected` | `tailscale_backend_running{job="alloy", instance="tailscale"} == 0`, or `time() - tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"} > 15 * 60`, or `absent()` of the last-contact series | None | The node is not `Running`, or has not reached the control plane for over 15 minutes. Also when the metric is missing, before the first timer run or while the `tailscale` LXC is not scraped. The node `Running` and in contact again resolves it |
+
+The collector runs every minute, so a healthy node is `Running` with a contact at most a minute old; 15 minutes cover a control plane unreachable for a while, while a node that stops fires at once, with no `for`. When both conditions hold, the `or` keeps one series, so the node gets one alert.
+
+Its unit tests, [`monitoring/tests/tailscale.yaml`](../../monitoring/tests/tailscale.yaml), cover a running node in contact that never fires, a node not `Running` that fires at once, a contact exactly 15 minutes old that does not fire and an older one that does, a contact timestamp of 0 meaning never in contact, a missing metric, the resolution when the node is in contact again, and one alert when both conditions hold.
+
 ## Disk alert
 
 Prometheus alerts when a filesystem of the host or of any LXC is almost full, such as the 32 GB of the [monitoring LXC](#monitoring-lxc) ([ADR-0047](../decisions/0047-monitoring-stack.md)), from the filesystem metrics Grafana Alloy collects ([Grafana Alloy](platform.md#grafana-alloy)). The rule is in [`rules/disk.yaml`](../../monitoring/monitoring/prometheus/rules/disk.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC's name or `host`, `mountpoint`, `device` and `fstype`, so each filesystem is its own message, and the message names the LXC and the mount point.

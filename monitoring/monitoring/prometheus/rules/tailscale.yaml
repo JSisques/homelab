@@ -1,0 +1,18 @@
+# tailscale alerts (#207), from the connection metrics the tailscale-metrics
+# timer writes in the tailscale LXC. Tested by monitoring/tests/tailscale.yaml.
+# See docs/domains/monitoring.md.
+groups:
+  - name: tailscale
+    rules:
+      # A node that is not Running fires at once; the 15 minutes apply only to
+      # the control plane. Also fires when the last-contact metric is missing:
+      # before the first timer run, or while the tailscale LXC is not scraped.
+      # No `for`: the age is read from the metric itself. When both clauses
+      # hold, the `or` keeps one series, so one alert.
+      - alert: TailscaleNotConnected
+        expr: >-
+          tailscale_backend_running{job="alloy", instance="tailscale"} == 0
+          or time() - tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"} > 15 * 60
+          or absent(tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"})
+        annotations:
+          summary: "the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing"
