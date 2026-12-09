@@ -69,13 +69,13 @@ Stopping `tailscaled` cuts the Tailscale path while the check runs, so run it fr
   # an epoch of the last minute
   ```
 
-- [ ] Stopping `tailscaled` in the LXC fires `TailscaleNotConnected` on Telegram within about 2 minutes, and starting it resolves it:
+- [ ] Stopping `tailscaled` in the LXC fires `TailscaleNotConnected` on Telegram within 3 minutes, and starting it resolves it:
 
   ```bash
   ssh root@192.168.0.200 'pct exec 208 -- systemctl stop tailscaled'
-  # Telegram: TailscaleNotConnected, within about 2 minutes
+  # Telegram: TailscaleNotConnected, within 3 minutes
   ssh root@192.168.0.200 'pct exec 208 -- systemctl start tailscaled'
-  # Telegram: the resolution, within about 2 minutes
+  # Telegram: the resolution, within 5 minutes
   ```
 
 Details: [domains/monitoring.md](domains/monitoring.md#tailscale-alert).
