@@ -1,0 +1,19 @@
+# The tailnet policy check of ADR-0082 (#205): a stdlib-only script that keeps
+# the policy in Git owner-only for 192.168.0.0/24. It adds no dependency.
+[project]
+name = "tailscale-policy-check"
+version = "0.0.0"
+description = "Checks that the tailnet policy lets only the owner reach 192.168.0.0/24."
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "PTH"]

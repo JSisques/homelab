@@ -172,6 +172,8 @@ The second access path to the homelab: its subnet router runs in its own LXC ([A
 
 The `tailscale_acl` resource owns the whole policy file, and the split DNS resource owns the nameservers of the domain. Every deploy reads them from the tailnet, so a change made in the admin console shows as a difference in the next `tofu plan`, and the apply reverts it to the files in Git. To keep a change, commit it to [`network/tailscale/policy.json`](../../network/tailscale/policy.json) or to [`tailscale.tf`](../../tailscale.tf).
 
+The `Python` CI check runs [`policy_check.py`](../../network/tailscale/policy_check.py) on the policy file, with a test per rule: it fails when a `grants` or `acls` rule that can reach `192.168.0.0/24` has a source other than exactly `["autogroup:owner"]`, when it cannot resolve a destination or a `hosts`/`ipsets` alias — it fails closed — when `autogroup:danger-all` appears anywhere, or when `tagOwners["tag:subnet-router"]` or `autoApprovers.routes["192.168.0.0/24"]` are not exactly the owner-only values ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md), [ADR-0023](../decisions/0023-ci-checks.md)). It reads plain JSON only: a HuJSON file (comments, trailing commas) fails with a clear message. Run it locally with `python3 network/tailscale/policy_check.py network/tailscale/policy.json`, or through Docker as [repository.md](../repository.md) lists.
+
 ### Create the OAuth client
 
 Once, before the deploy of the release that adds it ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)):
