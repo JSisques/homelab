@@ -11,13 +11,20 @@ groups:
       # absent() would page on one missed scrape, such as an Alloy restart.
       # The first two clauses read the last value of the last 10 minutes for
       # the same reason: through a gap, a firing alert keeps firing and a
-      # healthy node stays quiet.
+      # healthy node stays quiet. The age of the contact is read at its last
+      # sample, timestamp() minus the value, not against time(), so a gap
+      # does not age it either.
       # No `for`: the age is read from the metric itself. When both clauses
       # hold, the `or` keeps one series, so one alert.
       - alert: TailscaleNotConnected
         expr: >-
           last_over_time(tailscale_backend_running{job="alloy", instance="tailscale"}[10m]) == 0
-          or time() - last_over_time(tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}[10m]) > 15 * 60
+          or last_over_time(
+            (
+              timestamp(tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"})
+              - tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}
+            )[10m:1m]
+          ) > 15 * 60
           or absent_over_time(tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}[10m])
         annotations:
           summary: "the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing"

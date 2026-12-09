@@ -138,6 +138,22 @@ tests:
             exp_annotations:
               summary: the tailscale node is not Running, or has not reached the control plane for over 15 minutes, or its metrics are missing
 
+  # A gap after a contact 10 minutes old does not age it: the age is read at
+  # the last scrape, 600 seconds, not against the time of the evaluation.
+  - interval: 1m
+    input_series:
+      - series: 'tailscale_backend_running{job="alloy", instance="tailscale"}'
+        values: "1x10 stale _x6 1x20"
+      - series: 'tailscale_control_last_contact_timestamp_seconds{job="alloy", instance="tailscale"}'
+        values: "0x10 stale _x6 1080+60x20"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: TailscaleNotConnected
+        exp_alerts: []
+
   # Metrics that stop for good fire once the last-contact series has had no
   # sample for 10 minutes.
   - interval: 1m
