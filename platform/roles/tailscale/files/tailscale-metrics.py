@@ -20,8 +20,9 @@ contact: it only moves forward while the node stays Running and Online.
 When tailscaled is stopped the command fails, is missing, hangs or prints
 invalid JSON: the collector reports 0, keeps the previous timestamp, says one
 line on stderr, still writes the file and exits 0, so the timer keeps running
-and the alert fires because running is 0. The paths can be changed through
-the environment, for the tests: TAILSCALE_BIN and TEXTFILE_DIR.
+and the alert fires because running is 0. The paths and the timeout can be
+changed through the environment, for the tests: TAILSCALE_BIN, TEXTFILE_DIR
+and TAILSCALE_STATUS_TIMEOUT, in seconds.
 """
 
 import json
@@ -34,7 +35,7 @@ from pathlib import Path
 TAILSCALE_BIN = os.environ.get("TAILSCALE_BIN", "tailscale")
 TEXTFILE_DIR = Path(os.environ.get("TEXTFILE_DIR", "/var/lib/alloy/textfile"))
 OUTPUT = TEXTFILE_DIR / "tailscale.prom"
-TIMEOUT_SECONDS = 30
+TIMEOUT_SECONDS = int(os.environ.get("TAILSCALE_STATUS_TIMEOUT", "30"))
 
 RUNNING = "tailscale_backend_running"
 LAST_CONTACT = "tailscale_control_last_contact_timestamp_seconds"
