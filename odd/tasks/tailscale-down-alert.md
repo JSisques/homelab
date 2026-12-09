@@ -1,0 +1,36 @@
+# Alert when Tailscale is not connected (#207)
+
+Branch `feat/tailscale-down-alert` from `origin/main` (2175e08). Tests run in Docker (no local Python): pytest in `network/tailscale`, `promtool test rules`, ansible-lint. Delivery: `ask-on-risk`.
+
+## Specs
+
+- S1: "A textfile metric written by a systemd timer in the `tailscale` LXC, like the smith heartbeat (#155): whether `tailscale status --json` reports `BackendState` `Running`, and the time the node was last in contact with the control plane"
+- S2: "Alloy publishes it with the rest of the LXC's metrics"
+- S3: "An alert, routed like every other one, when the node is not `Running` or has not reached the control plane for 15 minutes"
+- S4: "`docs/domains/network.md` and the alert list of the monitoring docs; the check also in `docs/post-release-checks.md`"
+- S5: "`promtool` tests for the new alert"
+- S6: "After the release, the metric is in Prometheus, and stopping `tailscaled` fires the alert"
+- S7: "Documentation updated in the same PR, as the documentation policy requires" and "Any new check is added in the same PR as the first code it checks (ADR-0023)"
+
+Design and assumptions:
+
+- A1: `tailscale status --json` has no "last contact" time for the node itself. `Self.Online` is "whether node is connected to the control plane" (`ipn/ipnstate/ipnstate.go`; set from `health.GetInPollNetMap()` in `ipn/ipnlocal/local.go`). The collector records the time of the last run that saw `BackendState` `Running` and `Self.Online` true, and keeps the previous value otherwise (0 = never).
+- A2: Metrics: `tailscale_backend_running` (1 or 0) and `tailscale_control_last_contact_timestamp_seconds`, in `tailscale.prom`.
+- A3: The 15 minutes apply to the control-plane clause; a node that is not `Running` fires at once (no `for:`).
+
+## Tasks
+
+| T | S | files | risk | status | commit |
+|---|---|---|---|---|---|
+| T1 | S1, S7 | `platform/roles/tailscale/files/tailscale-metrics.py`, `network/tailscale/tests/test_metrics.py` | none | done | 24ff523 |
+| T2 | S1, S2, S4 | `platform/roles/tailscale/files/tailscale-metrics.{service,timer}`, `platform/roles/tailscale/tasks/main.yaml`, `docs/domains/network.md` | none | done | d040602 |
+| T3 | S3-S7 | `monitoring/monitoring/prometheus/rules/tailscale.yaml`, `monitoring/tests/tailscale.yaml`, `docs/domains/monitoring.md`, `docs/post-release-checks.md` | none | done | 7c4569b |
+
+Route: every task is delegated to `gentle-ai-worker` (Full Delegation Mode, requested by the user).
+
+## Log
+
+- L1 (2026-12-09), original input: "https://github.com/JSisques/homelab/issues/207", with Full Delegation Mode instructions (the orchestrator never writes source; explore and workers run one at a time; one final verify; no push, PR or merge).
+- L2: issue #207 title "Alert when Tailscale is not connected"; depends on #206, merged as #258.
+- L3: exploration (engram `exploration/issue-207-tailscale-alert`): model is `platform/roles/smith_daemon` heartbeat and `rules/smith.yaml`; Alloy already runs on every LXC with textfile directory `/var/lib/alloy/textfile`.
+- L4 (2026-12-10): gates passed for T1-T3 (pytest 41 passed, ansible-lint 0 failures on the role, promtool 9 files SUCCESS).
