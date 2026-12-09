@@ -9,3 +9,10 @@ provider "proxmox" {
   # the LAN.
   insecure = true
 }
+
+# The Tailscale OAuth client comes from TAILSCALE_OAUTH_CLIENT_ID and
+# TAILSCALE_OAUTH_CLIENT_SECRET in the .env, read by tofu like
+# PROXMOX_VE_API_TOKEN above. The owner creates the client once, with the
+# policy_file and dns scopes (docs/domains/network.md#tailscale). The tailnet
+# is the one the client belongs to.
+provider "tailscale" {}

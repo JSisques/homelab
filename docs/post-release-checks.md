@@ -41,6 +41,13 @@ Details: [domains/network.md](domains/network.md#check-the-egress-acceptance-cri
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-approval-bot).
 
+### Tailscale policy and split DNS ([#205](https://github.com/JSisques/homelab/issues/205))
+
+- [ ] In the admin console, the policy file is the one in `network/tailscale/policy.json`: only the owner reaches `192.168.0.0/24` on every port, `tag:subnet-router` is owned only by the owner, and the route `192.168.0.0/24` is approved by that tag. In DNS, `homelab.jsisques.net` is resolved by `192.168.0.203` and `192.168.0.204`.
+- [ ] A change made in the console is reverted by the next deploy: allow a second user in the console, deploy any release, and the console shows the policy of Git again.
+
+Details: [domains/network.md](domains/network.md#check-the-tailnet-acceptance-criteria).
+
 ## AI
 
 ### Engram LXC ([#147](https://github.com/JSisques/homelab/issues/147))

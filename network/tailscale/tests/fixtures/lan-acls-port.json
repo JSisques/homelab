@@ -1,0 +1,7 @@
+{
+  "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+  "autoApprovers": {"routes": {"192.168.0.0/24": ["tag:subnet-router"]}},
+  "acls": [
+    {"action": "accept", "src": ["autogroup:member"], "dst": ["192.168.0.0/24:80,443"]}
+  ]
+}

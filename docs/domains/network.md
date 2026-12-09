@@ -1,6 +1,6 @@
 # Network
 
-DNS for the LAN, the reverse proxy, the VPNs and the egress proxy. Release 3 builds only the pieces `ai` needs ([ADR-0059](../decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). This document covers what is built so far: the two AdGuard Home replicas, which resolve the names under `homelab.jsisques.net` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)), and the [egress proxy](#egress-proxy), smith's only way out to the internet ([ADR-0032](../decisions/0032-hermes-network-egress.md)).
+DNS for the LAN, the reverse proxy, the VPNs and the egress proxy. Release 3 builds only the pieces `ai` needs ([ADR-0059](../decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). This document covers what is built so far: the two AdGuard Home replicas, which resolve the names under `homelab.jsisques.net` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)), the [egress proxy](#egress-proxy), smith's only way out to the internet ([ADR-0032](../decisions/0032-hermes-network-egress.md)), and the tailnet policy and the split DNS of the Tailscale subnet router ([Tailscale](#tailscale), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)).
 
 ## AdGuard Home LXC containers
 
@@ -156,6 +156,38 @@ ssh root@192.168.0.200 "pct exec 204 -- docker inspect services-adguard-home-1 s
 # /services-adguard-home-1 750000000 268435456 unless-stopped
 # /services-adguard-home-sync-1 250000000 67108864 unless-stopped
 ```
+
+## Tailscale
+
+The second access path to the homelab: its subnet router runs in its own LXC ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md); the LXC itself is [#206](https://github.com/JSisques/homelab/issues/206), not built yet). This section covers the two things the tailnet takes from this repository: the policy file and the split DNS, both managed by OpenTofu from Git, never from the admin console.
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Policy file | [`network/tailscale/policy.json`](../../network/tailscale/policy.json), read by the `tailscale_acl` resource of the root module ([`tailscale.tf`](../../tailscale.tf)): only the owner (`autogroup:owner`) reaches `192.168.0.0/24`, the LAN the subnet router advertises, on every port — the same access as the admin WireGuard VPN; `tag:subnet-router` is owned only by the owner, and approves that route without approval in the console | [ADR-0010](../decisions/0010-vpn-only-access.md), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+| Split DNS | `homelab.jsisques.net` is resolved by `192.168.0.203` and `192.168.0.204`, the [AdGuard Home replicas](#adguard-home), with `tailscale_dns_split_nameservers` | [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+| Provider | `tailscale/tailscale`, exactly `0.30.0`, pinned like `bpg/proxmox`, in the one root module ([ADR-0026](../decisions/0026-single-opentofu-state.md)) | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+| Authentication | A Tailscale OAuth client with the `policy_file` and `dns` scopes. Its ID and secret are `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET` in the `.env` of the control LXC, read by `tofu` like `PROXMOX_VE_API_TOKEN`; the tailnet is the one the client belongs to | [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+
+### Git wins
+
+The `tailscale_acl` resource owns the whole policy file, and the split DNS resource owns the nameservers of the domain. Every deploy reads them from the tailnet, so a change made in the admin console shows as a difference in the next `tofu plan`, and the apply reverts it to the files in Git. To keep a change, commit it to [`network/tailscale/policy.json`](../../network/tailscale/policy.json) or to [`tailscale.tf`](../../tailscale.tf).
+
+The `Python` CI check runs [`policy_check.py`](../../network/tailscale/policy_check.py) on the policy file, with a test per rule: it fails when a `grants` or `acls` rule that can reach `192.168.0.0/24` has a source other than exactly `["autogroup:owner"]`, when it cannot resolve a destination or a `hosts`/`ipsets` alias — it fails closed — when `autogroup:danger-all` appears anywhere, or when `tagOwners["tag:subnet-router"]` or `autoApprovers.routes["192.168.0.0/24"]` are not exactly the owner-only values ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md), [ADR-0023](../decisions/0023-ci-checks.md)). A key spelled in another case — the legacy `ACLs`/`Users`/`Ports` form — fails closed too: Tailscale decodes policy keys case-insensitively, so a differently cased key, or one duplicated in another case, is ambiguous. It reads plain JSON only: a HuJSON file (comments, trailing commas) fails with a clear message. Run it locally with `python3 network/tailscale/policy_check.py network/tailscale/policy.json`, or through Docker as [repository.md](../repository.md) lists.
+
+### Create the OAuth client
+
+Once, before the deploy of the release that adds it ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)):
+
+1. In the admin console, create an OAuth client with the `policy_file` and `dns` scopes. Tailscale requires `devices:core:read` and `devices:posture_attributes` alongside `policy_file` ([trust credentials](https://tailscale.com/kb/1623/trust-credentials#scopes)).
+2. Save its ID and secret as `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET` in the `.env` of the control LXC.
+
+### Check the tailnet acceptance criteria
+
+After the deploy of the release that adds it, in the admin console. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+- In Access controls, the policy file is the one in Git: one grant, the owner to `192.168.0.0/24` on every port; `tag:subnet-router` owned only by the owner; the route `192.168.0.0/24` approved by that tag.
+- In DNS, `homelab.jsisques.net` is resolved by `192.168.0.203` and `192.168.0.204`.
+- A change made in the console is reverted by the next deploy: allow a second user in the console, deploy any release, and the console shows the policy of Git again — the plan of that deploy showed the change as a difference.
 
 ## Egress proxy
 

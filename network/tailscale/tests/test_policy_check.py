@@ -1,0 +1,103 @@
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PROJECT = Path(__file__).resolve().parents[1]
+SCRIPT = PROJECT / "policy_check.py"
+REAL_POLICY = PROJECT / "policy.json"
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def run_check(*args):
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+
+
+def test_the_real_policy_passes():
+    result = run_check(REAL_POLICY)
+    assert result.returncode == 0, result.stderr
+    assert "OK" in result.stdout
+
+
+def test_a_destination_outside_the_lan_from_anyone_passes():
+    result = run_check(FIXTURES / "non-lan-dst.json")
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("fixture", "destination"),
+    [
+        ("lan-wildcard.json", "*"),
+        ("lan-ip.json", "192.168.0.50"),
+        ("lan-cidr.json", "192.168.0.128/25"),
+        ("lan-hosts-alias.json", "lan"),
+        ("lan-ipset.json", "ipset:lan"),
+        ("lan-acls-port.json", "192.168.0.0/24:80,443"),
+    ],
+)
+def test_a_rule_reaching_the_lan_from_anyone_but_the_owner_fails(fixture, destination):
+    result = run_check(FIXTURES / fixture)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f'"{destination}"' in result.stderr
+    assert "reaches 192.168.0.0/24" in result.stderr
+    assert 'not exactly ["autogroup:owner"]' in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("fixture", "destination"),
+    [
+        # The source is the owner: an unresolvable destination fails closed
+        # whatever the source is.
+        ("unresolvable-tag.json", "tag:server"),
+        ("unresolvable-alias.json", "lan"),
+    ],
+)
+def test_a_destination_that_cannot_be_resolved_fails_closed(fixture, destination):
+    result = run_check(FIXTURES / fixture)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f'"{destination}"' in result.stderr
+    assert "cannot be resolved" in result.stderr
+
+
+def test_danger_all_anywhere_fails():
+    result = run_check(FIXTURES / "danger-all.json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "autogroup:danger-all appears at grants[0].src[0]" in result.stderr
+
+
+def test_tag_owners_other_than_the_owner_fails():
+    result = run_check(FIXTURES / "tag-owners.json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'tagOwners["tag:subnet-router"]' in result.stderr
+    assert 'not exactly ["autogroup:owner"]' in result.stderr
+
+
+def test_auto_approvers_other_than_the_tag_fails():
+    result = run_check(FIXTURES / "auto-approvers.json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'autoApprovers.routes["192.168.0.0/24"]' in result.stderr
+    assert 'not exactly ["tag:subnet-router"]' in result.stderr
+
+
+def test_hujson_fails_with_a_clear_message():
+    result = run_check(FIXTURES / "hujson.json")
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "not valid JSON" in result.stderr
+    assert "HuJSON" in result.stderr
+
+
+def test_a_key_duplicated_in_another_case_fails():
+    # The probes cover a "Src" next to a "src" inside a rule; this covers the
+    # containers: an alias and its other-case twin are ambiguous, and the
+    # grant itself is owner-only, so only the case conflict can fail it.
+    result = run_check(FIXTURES / "case-duplicate-alias.json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "hosts:" in result.stderr
+    assert "differ only in case" in result.stderr
+
+
+def test_no_policy_file_is_a_usage_error():
+    result = run_check()
+    assert result.returncode == 2
+    assert "usage" in result.stderr

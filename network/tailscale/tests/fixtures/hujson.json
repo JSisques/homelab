@@ -1,0 +1,8 @@
+{
+  // The policy in HuJSON: a comment and a trailing comma. The check reads
+  // plain JSON only, so this file fails with a clear message.
+  "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+  "grants": [
+    {"src": ["autogroup:owner"], "dst": ["192.168.0.0/24"], "ip": ["*"]},
+  ],
+}

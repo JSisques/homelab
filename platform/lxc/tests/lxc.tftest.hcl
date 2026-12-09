@@ -1,14 +1,8 @@
-# Tests of the root module and the LXC base module, run from the repository
-# root with `tofu test -test-directory=platform/lxc/tests`. The provider is
-# mocked: no test reaches Proxmox.
+# Tests of the LXC base module, run from the repository root with
+# `tofu test -test-directory=platform/lxc/tests`. The provider is mocked: no
+# test reaches Proxmox. The root module is tested in root.tftest.hcl.
 
 mock_provider "proxmox" {}
-
-# The root module: every */lxc.yaml in the repository passes the inventory
-# rules (ADR-0025).
-run "repository_inventories" {
-  command = plan
-}
 
 run "container" {
   command = plan

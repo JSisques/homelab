@@ -9,6 +9,13 @@ terraform {
       # Exact pin: a 0.x minor version of this provider can break (ADR-0028).
       version = "= 0.124.0"
     }
+
+    tailscale = {
+      source = "tailscale/tailscale"
+      # Exact pin, like bpg/proxmox above (ADR-0028): the policy file and the
+      # split DNS of the tailnet change with every bump (ADR-0082).
+      version = "= 0.30.0"
+    }
   }
 
   # Created by hand, once, as docs/domains/platform.md describes (ADR-0026).

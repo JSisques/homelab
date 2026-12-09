@@ -8,11 +8,14 @@ from pathlib import Path
 REQUIRED_SETTINGS = (
     # Highest major version the agent applies (ADR-0008); 0 at first (ADR-0013).
     "DEPLOY_MAX_MAJOR",
-    # OpenTofu: state bucket (ADR-0018), state encryption (ADR-0007), Proxmox API.
+    # OpenTofu: state bucket (ADR-0018), state encryption (ADR-0007), Proxmox
+    # API, and the Tailscale API of the tailnet policy (ADR-0082).
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
     "TF_ENCRYPTION",
     "PROXMOX_VE_API_TOKEN",
+    "TAILSCALE_OAUTH_CLIENT_ID",
+    "TAILSCALE_OAUTH_CLIENT_SECRET",
     # Ansible logs in to the host, and through it to every LXC (ADR-0038).
     "PROXMOX_ROOT_PASSWORD",
 )
