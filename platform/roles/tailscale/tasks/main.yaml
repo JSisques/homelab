@@ -20,7 +20,7 @@
 - name: Install the Tailscale repository key
   ansible.builtin.get_url:
     url: https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg
-    dest: /etc/apt/keyrings/tailscale.asc
+    dest: /etc/apt/keyrings/tailscale.gpg
     checksum: sha256:3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39
     mode: "0644"
 
@@ -35,7 +35,7 @@
       URIs: https://pkgs.tailscale.com/stable/debian
       Suites: trixie
       Components: main
-      Signed-By: /etc/apt/keyrings/tailscale.asc
+      Signed-By: /etc/apt/keyrings/tailscale.gpg
 
 # The defaults are written before the package is installed, so tailscaled
 # never starts with the package defaults, which use kernel mode and need
@@ -68,7 +68,7 @@
 - name: Apply a changed tailscaled configuration
   ansible.builtin.meta: flush_handlers
 
-# The join, once (ADR-0082, S4): the key is read here from the deploy
+# The join, once (ADR-0082): the key is read here from the deploy
 # environment, as platform/base.yaml reads PROXMOX_ROOT_PASSWORD, because
 # base.yaml runs this role before platform/services.yaml writes
 # /opt/services/.secrets, so on the first deploy the key is not in that file
@@ -83,6 +83,9 @@
 - name: Read the tailscale backend state
   ansible.builtin.command: tailscale status --json
   register: tailscale_status
+  # Read in check mode too, so the check run of a deploy does not show a
+  # join for a node that is logged in.
+  check_mode: false
   changed_when: false
   failed_when: false
 
@@ -110,8 +113,8 @@
 - name: Fail when the node must join but the auth key is empty
   ansible.builtin.fail:
     msg: >-
-      The tailscale node is not logged in and TAILSCALE_AUTH_KEY is empty in
-      the deploy environment. Generate a pre-authorized, single-use key with
+      The tailscale node is not logged in, or tailscaled did not answer, and
+      TAILSCALE_AUTH_KEY is empty in the deploy environment. Generate a pre-authorized, single-use key with
       tag:subnet-router in the Tailscale admin console (Settings, Keys,
       Generate auth key), and set it as TAILSCALE_AUTH_KEY in the .env of the
       control LXC before the deploy
@@ -151,13 +154,14 @@
         path: /run/tailscale-auth-key
         state: absent
 
-# The routes, every deploy (ADR-0082, S5): the node advertises exactly
+# The routes, every deploy (ADR-0082): the node advertises exactly
 # 192.168.0.0/24 and no exit node, without a re-login — `tailscale set`
 # edits the preferences only. tailscale debug prefs prints them as JSON,
 # with AdvertiseRoutes, so a second run reports no changes.
 - name: Read the tailscale preferences
   ansible.builtin.command: tailscale debug prefs
   register: tailscale_prefs
+  check_mode: false
   changed_when: false
 
 - name: Advertise the LAN and no exit node

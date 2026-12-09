@@ -188,7 +188,9 @@ Once, before the first deploy ([ADR-0082](../decisions/0082-tailscale-subnet-rou
 1. In the Tailscale admin console, open Settings, Keys, and select **Generate auth key**: leave it **not reusable** (a one-off key), leave **Ephemeral** off, turn **Pre-approved** on, and set **Tags** to `tag:subnet-router` ([auth keys](https://tailscale.com/kb/1085/auth-keys)).
 2. Save the key as `TAILSCALE_AUTH_KEY` in the `.env` of the control LXC.
 
-The key is only needed for the first join: it is spent once the node has joined, and Tailscale revokes it afterwards. A later deploy skips the join while the node is logged in. Do not empty the spent key from the `.env`: an LXC that declares a secret must not leave it empty, or `platform/services.yaml` fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)). If the node logs out or is removed from the tailnet, generate a new key and replace it in the `.env` before the next deploy.
+The key is only needed for the first join: it is spent once the node has joined, and Tailscale revokes it afterwards. A later deploy skips the join while the node is logged in. Do not empty the spent key from the `.env`: an LXC that declares a secret must not leave it empty, or `platform/services.yaml` fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)). If the node logs out or is removed from the tailnet, generate a new key and replace it in the `.env` before the next deploy. As a declared secret, the spent key is also in `/opt/services/.secrets` of the `tailscale` LXC, mode `0600`, like every secret an LXC declares.
+
+### Policy file and split DNS
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
