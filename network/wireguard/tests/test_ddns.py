@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -227,6 +228,52 @@ def test_unusable_public_ip_fails_before_cloudflare(cloudflare, secrets, trace):
     assert result.returncode == 1
     assert "wireguard-ddns:" in result.stderr
     assert not [r for r in cloudflare.requests if r["path"].startswith("/client/v4/")]
+
+
+def test_trace_is_read_over_ipv4_only(cloudflare, secrets):
+    # A trace endpoint listening on IPv6 only: a read over IPv6 would reach it
+    # and get an address; the IPv4-only read cannot, so the run fails before
+    # any Cloudflare call.
+    reached = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            reached.append(self.path)
+            data = f"ip={HOME_IP}\n".encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    class IPv6Server(ThreadingHTTPServer):
+        address_family = socket.AF_INET6
+
+    try:
+        server = IPv6Server(("::1", 0), Handler)
+    except OSError:
+        pytest.skip("no IPv6 loopback")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    env = dict(
+        os.environ,
+        SECRETS_FILE=str(secrets),
+        CLOUDFLARE_API_URL=f"{cloudflare.url}/client/v4",
+        DDNS_TRACE_URL=f"http://[::1]:{server.server_address[1]}/cdn-cgi/trace",
+    )
+    try:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT)], env=env, capture_output=True, text=True, timeout=30
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert result.returncode == 1
+    assert "cannot read the public IP" in result.stderr
+    assert reached == []
+    assert cloudflare.requests == []
 
 
 def test_unreachable_trace_fails_before_cloudflare(cloudflare, secrets):

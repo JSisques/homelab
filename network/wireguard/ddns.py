@@ -5,8 +5,10 @@ Usage: python3 ddns.py
 Installed by the wireguard role as /usr/local/sbin/wireguard-ddns and run by
 wireguard-ddns.timer, as root, in the wireguard LXC. Each run:
 
-1. Reads the home's public IPv4 address from Cloudflare's trace endpoint,
-   whose address is an IPv4 literal, so the answer is never an IPv6 address.
+1. Reads the home's public IPv4 address from Cloudflare's trace endpoint on
+   api.cloudflare.com, the host of the API, connecting over IPv4 only, so
+   the answer is never an IPv6 address. Not https://1.1.1.1: some routers
+   answer that address themselves, with a certificate that does not verify.
 2. Reads the A record vpn.jsisques.net from the Cloudflare API, the zone and
    the record looked up by name, so the token needs only Zone / DNS / Edit on
    the jsisques.net zone.
@@ -29,6 +31,7 @@ the tests: SECRETS_FILE, CLOUDFLARE_API_URL and DDNS_TRACE_URL.
 Exit status: 0 when the record is right or was made right, 1 on a failure.
 """
 
+import http.client
 import ipaddress
 import json
 import os
@@ -48,7 +51,7 @@ TIMEOUT = 30
 
 SECRETS_FILE = os.environ.get("SECRETS_FILE", "/opt/services/.secrets")
 API_URL = os.environ.get("CLOUDFLARE_API_URL", "https://api.cloudflare.com/client/v4")
-TRACE_URL = os.environ.get("DDNS_TRACE_URL", "https://1.1.1.1/cdn-cgi/trace")
+TRACE_URL = os.environ.get("DDNS_TRACE_URL", "https://api.cloudflare.com/cdn-cgi/trace")
 
 
 class Failure(Exception):
@@ -67,13 +70,36 @@ def read_token(path):
     return values[-1].strip()
 
 
+def read_trace():
+    """The body of the trace endpoint, read over IPv4 only.
+
+    Binding the local end to 0.0.0.0 makes every IPv6 address of the host
+    fail, so the connection, and the address the trace reports, are IPv4.
+    """
+    url = urllib.parse.urlsplit(TRACE_URL)
+    connection_class = (
+        http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+    )
+    connection = connection_class(
+        url.hostname, url.port, timeout=TIMEOUT, source_address=("0.0.0.0", 0)
+    )
+    try:
+        connection.request("GET", url.path or "/")
+        response = connection.getresponse()
+        text = response.read().decode()
+    finally:
+        connection.close()
+    if response.status != 200:
+        raise OSError(f"HTTP {response.status}")
+    return text
+
+
 def public_ip():
     """The home's public IPv4 address, from the ip= line of the trace."""
     try:
-        with urllib.request.urlopen(TRACE_URL, timeout=TIMEOUT) as response:
-            text = response.read().decode()
-    except (urllib.error.URLError, OSError) as error:
-        raise Failure(f"cannot read the public IP from {TRACE_URL}: {error}") from None
+        text = read_trace()
+    except (OSError, http.client.HTTPException) as error:
+        raise Failure(f"cannot read the public IP over IPv4 from {TRACE_URL}: {error}") from None
     values = [line[3:].strip() for line in text.splitlines() if line.startswith("ip=")]
     if not values:
         raise Failure(f"no public IP in the answer of {TRACE_URL}")
