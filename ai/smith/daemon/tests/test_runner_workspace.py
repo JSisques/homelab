@@ -206,6 +206,30 @@ def test_a_failing_image_listing_does_not_change_the_outcome():
     assert not outcome.quota
 
 
+def test_an_alias_of_the_current_image_is_kept():
+    def answer(argv):
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "tree cur1\nalias cur1\nold dead2\n")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    docker(commands).run("n", Path("/w"), "skills", "Do it.")
+    removed = [argv for argv, _ in commands.seen if argv[:3] == ["docker", "image", "rm"]]
+    assert removed == [["docker", "image", "rm", "ghcr.io/jsisques/smith-work-container:old"]]
+
+
+def test_a_stray_output_line_never_names_the_current_tag():
+    def answer(argv):
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "WARNING: something odd\ntree cur1\n")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    docker(commands).run("n", Path("/w"), "skills", "Do it.")
+    removed = [argv for argv, _ in commands.seen if argv[:3] == ["docker", "image", "rm"]]
+    assert ["docker", "image", "rm", "ghcr.io/jsisques/smith-work-container:tree"] not in removed
+
+
 def test_a_usage_limit_printed_early_in_the_output_is_not_a_quota():
     output = "rules.py: QUOTA_PATTERNS = ('usage limit', ...)\n" + "work\n" * 40 + "done\n"
     commands = Commands(lambda argv: Finished(0, output))
