@@ -388,6 +388,28 @@ def test_the_heartbeat_counts_the_dangling_listing_and_its_removals():
     assert len(beats) == 5
 
 
+def test_a_raising_heartbeat_does_not_escape_the_run_nor_force_a_removal():
+    # The cleanup beats the heartbeat inside its own guard: a beat that
+    # raises stops the cleanup and removes nothing, and the run still ends
+    # well (S12, S3).
+    def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "sha256:ddd\n")
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "tree cur1\nold dead2\n")
+        return Finished(0, "done")
+
+    def beat() -> None:
+        raise RuntimeError("heartbeat broken")
+
+    commands = Commands(answer)
+    container = Docker("ghcr.io/jsisques/smith-work-container:tree", ENV, run=commands, beat=beat)
+    outcome = container.run("n", Path("/w"), "skills", "Do it.")
+    argvs = [argv for argv, _ in commands.seen]
+    assert outcome.status == 0
+    assert not any(argv[:3] == ["docker", "image", "rm"] for argv in argvs)
+
+
 def test_a_usage_limit_printed_early_in_the_output_is_not_a_quota():
     output = "rules.py: QUOTA_PATTERNS = ('usage limit', ...)\n" + "work\n" * 40 + "done\n"
     commands = Commands(lambda argv: Finished(0, output))
