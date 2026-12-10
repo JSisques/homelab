@@ -1,7 +1,8 @@
 # The admin WireGuard VPN server (ADR-0010, ADR-0083, #209): the wireguard-tools
 # and nftables Debian packages, wg0, the forwarding sysctl and the nftables
 # firewall of the tunnel, all configured from Git, the peers from the inventory
-# of network/lxc.yaml. Applied by platform/base.yaml to the LXC that lists it
+# of network/lxc.yaml, and the timer that keeps vpn.jsisques.net at the home's
+# public IP (#210). Applied by platform/base.yaml to the LXC that lists it
 # in lxc_roles; the base role's package updates upgrade the packages from the
 # Debian repositories. Every task is idempotent: a second run reports no
 # changes.
@@ -124,8 +125,41 @@
     state: started
     enabled: true
 
-# The flush runs the handlers this role notified (the wg0 reload, and the
-# sysctl or nft file applications), while the role runs, so every change is
-# live before the play ends.
+# The updater of vpn.jsisques.net (ADR-0083, #210): network/wireguard/ddns.py,
+# run with the Python 3 of Debian 13 by a timer every 5 minutes. It reads
+# CLOUDFLARE_DDNS_API_TOKEN from /opt/services/.secrets, which
+# platform/services.yaml writes after this role: on the first deploy, the
+# runs before that fail and say why in the journal.
+- name: Install the updater of vpn.jsisques.net
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../../network/wireguard/ddns.py"
+    dest: /usr/local/sbin/wireguard-ddns
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the systemd units of the updater
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - wireguard-ddns.service
+    - wireguard-ddns.timer
+  notify: Restart the updater timer
+
+# Only the timer is started: it starts the service every 5 minutes.
+- name: Start the updater timer, now and at every boot
+  ansible.builtin.systemd_service:
+    name: wireguard-ddns.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+
+# The flush runs the handlers this role notified (the wg0 reload, the sysctl
+# or nft file applications, and the updater timer restart), while the role
+# runs, so every change is live before the play ends.
 - name: Apply a changed configuration
   ansible.builtin.meta: flush_handlers
