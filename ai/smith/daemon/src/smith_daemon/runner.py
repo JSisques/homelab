@@ -170,12 +170,18 @@ class Docker:
         for container in found.output.split():
             self._run(["docker", "rm", "--force", container], self._env, 60)
 
+    def _beat_heartbeat(self) -> None:
+        if self._beat is not None:
+            self._beat()
+
     def remove_old_images(self) -> None:
         """Removes the images of the work container's repository the daemon
         does not run (ADR-0077, #221): every run pulls its tag, and once the
         run's container is gone the older ones have no use. Never --force:
         docker refuses an image a container uses, so the image of a run in
-        progress stays."""
+        progress stays. Removes nothing unless the tag it runs is in the
+        listing, and beats the heartbeat after the listing and after each
+        removal (S10, S12)."""
         # The tag is the part after the last `:` only when that `:` is after
         # the last `/`, or it is a registry port; with no tag, latest.
         colon, slash = self._image.rfind(":"), self._image.rfind("/")
@@ -189,6 +195,7 @@ class Docker:
                 self._env,
                 60,
             )
+            self._beat_heartbeat()
             if found.status != 0:
                 log.warning("image ls of %s failed with status %s", repository, found.status)
                 return
@@ -198,11 +205,22 @@ class Docker:
                 if len(parts) == 2
             ]
             current = next((image_id for line_tag, image_id in listed if line_tag == tag), None)
+            if current is None:
+                # The tag may not be pulled yet: with no image of it in the
+                # listing, removing the others would leave the server with no
+                # image at all (S10).
+                log.warning(
+                    "the image %s is not in the listing of %s, removing no old image",
+                    self._image,
+                    repository,
+                )
+                return
             for line_tag, image_id in listed:
                 if line_tag == tag or image_id == current:
                     continue
                 ref = image_id if line_tag == "<none>" else f"{repository}:{line_tag}"
                 removed = self._run(["docker", "image", "rm", ref], self._env, 60)
+                self._beat_heartbeat()
                 log.info("old image removed %s status=%s", ref, removed.status)
         except Exception as error:
             log.warning("cannot remove the old images of %s: %s", repository, error)

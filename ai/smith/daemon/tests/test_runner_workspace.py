@@ -2,6 +2,7 @@
 in argv, the container always removed, pushes never forced (S1, S6, AC3)."""
 
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -230,6 +231,24 @@ def test_a_stray_output_line_never_names_the_current_tag():
     assert ["docker", "image", "rm", "ghcr.io/jsisques/smith-work-container:tree"] not in removed
 
 
+def test_a_listing_without_the_current_tag_removes_nothing(caplog):
+    # The pull of the tag may have failed: with the tag absent from the
+    # listing, the repository holds no image the daemon can prove it runs,
+    # so no old image is removed (S10).
+    def answer(argv):
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "old dead2\n<none> beef3\n")
+        return Finished(0, "done")
+
+    commands = Commands(answer)
+    with caplog.at_level(logging.WARNING):
+        outcome = docker(commands).run("n", Path("/w"), "skills", "Do it.")
+    argvs = [argv for argv, _ in commands.seen]
+    assert not any(argv[:3] == ["docker", "image", "rm"] for argv in argvs)
+    assert "ghcr.io/jsisques/smith-work-container:tree" in caplog.text
+    assert outcome.status == 0
+
+
 def test_a_usage_limit_printed_early_in_the_output_is_not_a_quota():
     output = "rules.py: QUOTA_PATTERNS = ('usage limit', ...)\n" + "work\n" * 40 + "done\n"
     commands = Commands(lambda argv: Finished(0, output))
@@ -252,14 +271,40 @@ def test_an_exhausted_quota_is_read_from_the_output():
 
 
 def test_the_run_beats_the_heartbeat_and_nothing_else_does():
+    beats: list[None] = []
+
     def beat() -> None:
-        pass
+        beats.append(None)
 
     commands = Commands()
     container = Docker("ghcr.io/jsisques/smith-work-container:tree", ENV, run=commands, beat=beat)
     container.remove_leftovers()
     container.run("n", Path("/w"), "skills", "Do it.")
+    # Only the run's command beats while it runs. The image cleanup beats the
+    # heartbeat itself, after the listing and after each removal (S12): the
+    # listing of the empty repository beat it once.
     assert commands.beats == {"ps": None, "run": beat, "rm": None, "image": None}
+    assert len(beats) == 1
+
+
+def test_the_heartbeat_is_beat_after_the_listing_and_after_each_removal():
+    beats: list[None] = []
+
+    def beat() -> None:
+        beats.append(None)
+
+    def answer(argv):
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "tree cur1\nold dead2\nolder dead3\n")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    container = Docker("ghcr.io/jsisques/smith-work-container:tree", ENV, run=commands, beat=beat)
+    container.run("n", Path("/w"), "skills", "Do it.")
+    # One beat after the listing and one after each of the two removals
+    # (S12): a removal can take up to its timeout, so the daemon must not
+    # look stuck while it waits.
+    assert len(beats) == 3
 
 
 def test_a_command_beats_while_it_runs_and_keeps_its_output(monkeypatch):
