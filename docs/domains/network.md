@@ -268,12 +268,13 @@ The admin VPN, the owner's way into the homelab from outside: kernel WireGuard i
 | Software | Kernel WireGuard and the `wireguard-tools` and `nftables` Debian packages, upgraded by the [base role](platform.md#platform-base-role) with every other package. The Proxmox host loads the `wireguard` module at boot, because an LXC cannot load kernel modules ([Proxmox host configuration](platform.md#proxmox-host-configuration)). `wireguard-go` is not an option: it needs `/dev/net/tun`, whose passthrough only `root@pam` may configure ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)) | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
 | Tunnel | `10.10.0.0/24`, the server at `10.10.0.1`, UDP `51820`. Clients use `192.168.0.203` and `192.168.0.204` as DNS servers, and send only `192.168.0.0/24` through the tunnel | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
 | Peers | The `peers` of the `wireguard` LXC in `network/lxc.yaml`, each with its name, public key and tunnel address. Client private keys never enter the repository | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
-| Secrets | `WIREGUARD_PRIVATE_KEY`, the server's private key, which the role reads from the deploy environment. Only this LXC declares it | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
+| Secrets | `WIREGUARD_PRIVATE_KEY`, the server's private key, which the role reads from the deploy environment, and `CLOUDFLARE_DDNS_API_TOKEN`, the token of the [dynamic DNS](#dynamic-dns). Only this LXC declares them | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
 | Exposure | The router forwards UDP `51820` to `192.168.0.209`, a manual step ([Forward the port on the router](#forward-the-port-on-the-router)) | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
+| Endpoint | `vpn.jsisques.net:51820`, an `A` record kept at the home's public IP by a timer in the LXC ([Dynamic DNS](#dynamic-dns)) | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
 
 The [`wireguard` role](../../platform/roles/wireguard/tasks/main.yaml) installs the packages and writes `/etc/wireguard/wg0.conf`, mode `0600`, from [its template](../../platform/roles/wireguard/templates/wg0.conf.j2): the server's address and key, and one `[Peer]` per entry of `peers`. It runs `wg0` with `wg-quick@wg0`, enabled at boot. A changed configuration reloads the unit, which runs `wg syncconf`: connected peers keep their tunnel, and a peer removed from `network/lxc.yaml` leaves the live interface. The role never restarts `wg0`, and a redeploy with no change reports no changes.
 
-The `wireguard_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 512 MiB and 8 GB, if any other LXC takes CT `209` or `192.168.0.209`, or if the `secrets` of the inventories do not give `WIREGUARD_PRIVATE_KEY` to `wireguard` alone ([ADR-0023](../decisions/0023-ci-checks.md)). The `Python` CI check runs [`peers_check.py`](../../network/wireguard/peers_check.py) on the peers: it fails if two peers share a public key or a tunnel address (`10.10.0.2` and `10.10.0.2/32` count as the same), and fails closed on a missing or malformed peer list.
+The `wireguard_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 512 MiB and 8 GB, if any other LXC takes CT `209` or `192.168.0.209`, or if the `secrets` of the inventories do not give `WIREGUARD_PRIVATE_KEY` and `CLOUDFLARE_DDNS_API_TOKEN` to `wireguard` alone, or give it the certificates' `CLOUDFLARE_DNS_API_TOKEN` ([ADR-0023](../decisions/0023-ci-checks.md)). The `Python` CI check runs [`peers_check.py`](../../network/wireguard/peers_check.py) on the peers: it fails if two peers share a public key or a tunnel address (`10.10.0.2` and `10.10.0.2/32` count as the same), and fails closed on a missing or malformed peer list. It also runs the tests of the [dynamic DNS](#dynamic-dns) updater, against a fake Cloudflare API.
 
 ### Firewall
 
@@ -315,7 +316,7 @@ docker run --rm -v "$PWD:/repo:ro" debian:trixie bash -c 'apt-get update -qq && 
 1. Scan the QR code with the WireGuard app, or import the configuration into the device. Do not save it anywhere else.
 2. Add the printed entry under `peers` of the `wireguard` LXC in `network/lxc.yaml` (replace `peers: []` with `peers:` for the first device), commit it, and deploy. The device connects once the deploy has run.
 
-The endpoint defaults to `vpn.jsisques.net:51820` ([ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md)). Until that record exists ([#210](https://github.com/JSisques/homelab/issues/210)), pass the home's public IP with `--endpoint <public IP>:51820`.
+The endpoint is `vpn.jsisques.net:51820` ([ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md)), which the [dynamic DNS](#dynamic-dns) keeps at the home's public IP, so a device keeps connecting when that IP changes. `--endpoint` sets another one.
 
 To remove a device, delete its entry from `network/lxc.yaml` and deploy: the reload removes it from `wg0`, and it can no longer connect.
 
@@ -326,6 +327,46 @@ Once, by hand, in the router's administration page: forward UDP `51820` from the
 ```bash
 ssh root@192.168.0.200 'pct exec 209 -- wg show wg0 latest-handshakes'   # a recent epoch per connected device
 ```
+
+### Dynamic DNS
+
+The home's public IP changes; `vpn.jsisques.net`, the endpoint of every client, follows it ([ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md); [#210](https://github.com/JSisques/homelab/issues/210)). The `wireguard` role installs [`ddns.py`](../../network/wireguard/ddns.py) as `/usr/local/sbin/wireguard-ddns`, and `wireguard-ddns.timer` runs it every 5 minutes as `wireguard-ddns.service`:
+
+| Setting | Value |
+|---------|-------|
+| Record | `vpn.jsisques.net`, type `A`, in the `jsisques.net` zone of Cloudflare. Not proxied: WireGuard is UDP, which Cloudflare's proxy does not carry. TTL 60 seconds, so a new IP reaches the clients within about 6 minutes |
+| Public IP | The `ip=` line of `https://api.cloudflare.com/cdn-cgi/trace`, read over IPv4 only, the same host as the API. Not `https://1.1.1.1`: some routers answer that address themselves. An address that is not a public IPv4 address fails the run |
+| Writes | Only when the record differs from the public IP, not proxied, TTL 60: a record changed by hand is restored by the next run, and a missing one is created. A run with nothing to change makes no write and logs nothing |
+| Token | `CLOUDFLARE_DDNS_API_TOKEN`, read from `/opt/services/.secrets`, and no other key of that file. Its own token, not the certificates' `CLOUDFLARE_DNS_API_TOKEN` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)), so a leak of one does not grant the other's use ([Create the dynamic DNS token](#create-the-dynamic-dns-token)) |
+| Log | Every write and every failure, in the journal of `wireguard-ddns.service`, in Loki as `{instance="wireguard", unit="wireguard-ddns.service"}`. The token never reaches the log |
+
+`platform/services.yaml` writes the token after the role, so on the first deploy the runs before it fail with `CLOUDFLARE_DDNS_API_TOKEN is missing or empty`; the first run after the deploy sets the record. To run it now, and to see its recent log:
+
+```bash
+ssh root@192.168.0.200 'pct exec 209 -- systemctl start wireguard-ddns.service'
+ssh root@192.168.0.200 'pct exec 209 -- journalctl -u wireguard-ddns.service -n 20 -o cat'
+```
+
+In Grafana, Explore, Loki:
+
+```logql
+{instance="wireguard", unit="wireguard-ddns.service"} |~ "created|updated|wireguard-ddns: [a-z]"
+```
+
+#### Create the dynamic DNS token
+
+Once, before the deploy that adds the timer:
+
+1. In the Cloudflare dashboard, **My Profile**, **API Tokens**, **Create Token**, the **Edit zone DNS** template.
+2. Permissions: **Zone / DNS / Edit**, nothing else. Zone resources: **Include / Specific zone / `jsisques.net`**. Name it `homelab-wireguard-ddns`, so it is not mistaken for the certificates' token.
+3. Create it, and save it in the `.env` of the control LXC as `CLOUDFLARE_DDNS_API_TOKEN=<token>`. Cloudflare shows it only once.
+4. Check it before the deploy:
+
+   ```bash
+   curl -s https://api.cloudflare.com/client/v4/user/tokens/verify -H "Authorization: Bearer <token>" | jq -r '.result.status'   # active
+   ```
+
+To replace it, roll or create a token the same way, save it in the `.env` and deploy, then delete the old one in the dashboard.
 
 ### Check the WireGuard acceptance criteria
 
@@ -354,6 +395,27 @@ After the release that adds it, with a device added. They are also listed in [po
   ```
 
   The phone's SSH session stays open through the deploy.
+
+### Check the dynamic DNS acceptance criteria
+
+After the release that adds it ([#210](https://github.com/JSisques/homelab/issues/210)). They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+- `vpn.jsisques.net` resolves to the home's public IP. From any machine of the LAN, both lines print the same address:
+
+  ```bash
+  dig +short vpn.jsisques.net
+  curl -4s https://api.cloudflare.com/cdn-cgi/trace | sed -n 's/^ip=//p'
+  ```
+
+- With the record set by hand to another address, the next run restores it, and the update is in Loki. In the Cloudflare dashboard, edit the `vpn.jsisques.net` record to `192.0.2.1`. Within 5 minutes (or at once with `systemctl start wireguard-ddns.service`, above), `dig +short vpn.jsisques.net` prints the home's IP again, and Grafana, Explore, Loki shows `updated vpn.jsisques.net from 192.0.2.1 to <home IP>` for `{instance="wireguard", unit="wireguard-ddns.service"} |= "updated"`.
+- A run with an unchanged IP makes no write to Cloudflare. With the record right, run it and read its log: the run prints no `created` or `updated` line, which it prints for every write.
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 209 -- systemctl start wireguard-ddns.service'
+  ssh root@192.168.0.200 'pct exec 209 -- journalctl -u wireguard-ddns.service -n 5 -o cat'   # "Finished ...", no created or updated line
+  ```
+
+  The account's **Audit Log** in the Cloudflare dashboard shows no DNS record change at that time.
 
 ## Egress proxy
 

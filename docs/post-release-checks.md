@@ -64,6 +64,14 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-su
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-wireguard-acceptance-criteria).
 
+### WireGuard dynamic DNS ([#210](https://github.com/JSisques/homelab/issues/210))
+
+- [ ] `vpn.jsisques.net` resolves to the home's public IP.
+- [ ] With the record set by hand to another address, the next run of the timer restores it, and the update is in Loki.
+- [ ] A run with an unchanged IP makes no write to Cloudflare.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-dynamic-dns-acceptance-criteria).
+
 ### Tailscale alert ([#207](https://github.com/JSisques/homelab/issues/207))
 
 Stopping `tailscaled` cuts the Tailscale path while the check runs, so run it from a machine on the LAN, not through Tailscale.
