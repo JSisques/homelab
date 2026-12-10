@@ -1,9 +1,9 @@
-# The WireGuard tools of ADR-0083 (#209): the peer check of the CI and the
-# client script. Stdlib-only scripts: they add no dependency.
+# The WireGuard tools of ADR-0083 (#209, #210): the peer check of the CI, the
+# client script, and the updater of vpn.jsisques.net. Stdlib-only scripts: they add no dependency.
 [project]
 name = "wireguard-peers"
 version = "0.0.0"
-description = "Checks the WireGuard peers in Git and prints the configuration of a new client."
+description = "Checks the WireGuard peers in Git, prints the configuration of a new client, and keeps vpn.jsisques.net at the public IP."
 requires-python = ">=3.13"
 dependencies = []
 

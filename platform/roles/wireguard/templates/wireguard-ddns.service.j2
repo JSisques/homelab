@@ -1,0 +1,27 @@
+# Written by the wireguard role of the homelab repository (ADR-0083, #210).
+# Changes made here are lost on the next deploy.
+#
+# Keeps the A record vpn.jsisques.net at the home's public IP, through the
+# Cloudflare API, writing only when the record differs. Started by
+# wireguard-ddns.timer, or by hand with `systemctl start`. Every update and
+# every failure goes to the journal, which Grafana Alloy ships to Loki as
+# unit="wireguard-ddns.service".
+[Unit]
+Description=Keep vpn.jsisques.net at the home's public IP
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/network.md#dynamic-dns
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/wireguard-ddns
+# A oneshot unit has no start timeout by default, and the script's 30 seconds
+# apply per socket operation: a run stalled on a slow answer is stopped, so
+# the next run of the timer can start.
+TimeoutStartSec=2min
+# Root, only to read CLOUDFLARE_DDNS_API_TOKEN from the secrets of the LXC
+# (mode 0600). It writes nothing: the whole file system is read-only to it.
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
