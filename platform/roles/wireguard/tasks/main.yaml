@@ -1,0 +1,84 @@
+# The admin WireGuard VPN server (ADR-0010, ADR-0083, #209): the
+# wireguard-tools Debian package and wg0, configured from Git, the peers from
+# the inventory of network/lxc.yaml. Applied by platform/base.yaml to the LXC
+# that lists it in lxc_roles; the base role's package updates upgrade it from
+# this repository once the repository exists. Every task is idempotent: a
+# second run reports no changes.
+#
+# No web interface: every rule lives in Git (ADR-0010, rule 3). The forwarding
+# and masquerade to the LAN, and the nftables rules that restrict what the
+# peers reach (#209), are a later task and are not here yet.
+
+# The peers are the inventory entries {name, public_key, address} of
+# network/lxc.yaml; an empty list means no device yet (ADR-0083). Their
+# uniqueness is checked by the CI of #209, not by this role.
+- name: Validate the peers of the inventory
+  ansible.builtin.assert:
+    that:
+      - item.name | default('') | trim | length > 0
+      - item.public_key | default('') | trim | length > 0
+      - item.address | default('') | trim | length > 0
+    fail_msg: >-
+      The peer '{{ item.name | default('<no name>') }}' of
+      {{ inventory_hostname }} misses its name, public key or tunnel address
+      in network/lxc.yaml (ADR-0083).
+    quiet: true
+  loop: "{{ peers }}"
+  loop_control:
+    label: "{{ item.name | default('<no name>') }}"
+
+# The key is read here from the deploy environment, as the tailscale role
+# reads TAILSCALE_AUTH_KEY: the wireguard LXC is the only one that declares it
+# (ADR-0034).
+- name: Fail when the private key is empty
+  ansible.builtin.fail:
+    msg: >-
+      WIREGUARD_PRIVATE_KEY is empty in the deploy environment. Generate the
+      server key pair with `wg genkey` and set the private key as
+      WIREGUARD_PRIVATE_KEY in the .env of the control LXC before the deploy
+      (docs/domains/network.md#wireguard). A client private key never enters
+      the repository (ADR-0083).
+  when: lookup('ansible.builtin.env', 'WIREGUARD_PRIVATE_KEY') | trim | length == 0
+
+# The configuration is written before the package is installed, so wg0 never
+# starts without it. The apt module keeps an existing configuration file on
+# install.
+- name: Create the WireGuard configuration directory
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# The private key reaches the file through this task, so it never reaches the
+# output: the task is no_log while the file exists.
+- name: Write the wg0 configuration
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: /etc/wireguard/wg0.conf
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Reload wg-quick@wg0
+
+# Not pinned: the package updates of the base role upgrade it from this
+# repository.
+- name: Install WireGuard
+  ansible.builtin.apt:
+    name: wireguard-tools
+    update_cache: true
+
+# wg-quick@wg0 is a oneshot unit: started brings wg0 up now, enabled runs it
+# at every boot.
+- name: Start wg0, now and at every boot
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg0
+    state: started
+    enabled: true
+
+# The handler reloads wg0 with the configuration written above, while the
+# role runs, so a changed configuration is live before the play ends.
+- name: Apply a changed wg0 configuration
+  ansible.builtin.meta: flush_handlers

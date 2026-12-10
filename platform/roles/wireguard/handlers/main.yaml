@@ -1,0 +1,10 @@
+# Handlers of the wireguard role.
+
+# Reloads wg0 with /etc/wireguard/wg0.conf (wg syncconf, the unit's ExecReload):
+# connected peers keep their tunnel, and a peer removed from the inventory
+# leaves the live interface (#209). Never a restart: a restart drops every
+# connected peer, so a redeploy with no change must not run it.
+- name: Reload wg-quick@wg0
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg0
+    state: reloaded
