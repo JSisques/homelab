@@ -19,7 +19,7 @@ Quoted verbatim from issue #210 "Keep vpn.jsisques.net pointing at the home's pu
 
 Assumptions (not in the issue):
 - A1: the updater is a stdlib-only Python script, `network/wireguard/ddns.py`, tested by the existing Python CI job; the role installs it as `/usr/local/sbin/wireguard-ddns`.
-- A2: the public IP is read from `https://1.1.1.1/cdn-cgi/trace` (an IPv4 literal, so the answer is the IPv4 address). The current value is read from the Cloudflare record itself, so a hand edit is restored (S8). Zone and record are looked up by name: "Zone / DNS / Edit" on the zone is enough. A missing record is created.
+- A2: the public IP is read from `https://api.cloudflare.com/cdn-cgi/trace` over IPv4 only (L3). The current value is read from the Cloudflare record itself, so a hand edit is restored (S8). Zone and record are looked up by name: "Zone / DNS / Edit" on the zone is enough. A missing record is created.
 - A3: every 5 minutes, TTL 60. An unchanged run logs nothing; systemd still logs the run.
 - A4: the script reads only `CLOUDFLARE_DDNS_API_TOKEN` from `/opt/services/.secrets`, which `platform/services.yaml` writes after the role; until then runs fail and log why.
 - A5: S5 is already true: `new_client.py` defaults to `vpn.jsisques.net:51820` (#209); only the docs line "Until that record exists" changes.
@@ -28,12 +28,14 @@ Assumptions (not in the issue):
 
 | ID | S# | Files | Risk | Route | Status | Commit |
 |----|----|-------|------|-------|--------|--------|
-| T1 | S3 (declaration, check) | `.env.example`, `network/lxc.yaml`, `platform/lxc/tests/inventory.tftest.hcl` | item 2 (credential) | inline | pending | |
-| T2 | S1, S2, S4, S9 | `network/wireguard/ddns.py`, `network/wireguard/tests/test_ddns.py`, `network/wireguard/pyproject.toml` | item 2 (credential) | inline | pending | |
-| T3 | S1, S4 | `platform/roles/wireguard/**` | none | inline | pending | |
-| T4 | S3 (docs), S5, S6, S7, S8, S10 | `docs/**` | none (passive docs) | inline | pending | |
+| T1 | S3 (declaration, check) | `.env.example`, `network/lxc.yaml`, `platform/lxc/tests/inventory.tftest.hcl` | item 2 (credential) | inline | done | 7de7198 |
+| T2 | S1, S2, S4, S9 | `network/wireguard/ddns.py`, `network/wireguard/tests/test_ddns.py`, `network/wireguard/pyproject.toml` | item 2 (credential) | inline | done | 237576b, b4c8af9 |
+| T3 | S1, S4 | `platform/roles/wireguard/**` | none | inline | done | 855360b |
+| T4 | S3 (docs), S5, S6, S7, S8, S10 | `docs/**` | none (passive docs) | inline | done | 604c8ad |
 
 ## Log
 
 - L1 (2026-12-10) Original request: "Tenemos que hacer esta issue https://github.com/JSisques/homelab/issues/210"; the requirements are the issue body quoted in Specs.
 - L2 Exploration: ADR-0083 already decides the endpoint (no new ADR). Patterns: secret file reading as `engram-backup.sh` `secret()`, timer as `engram_backup`, script copy as `approval_bot`. No CI change: the Python job already runs `network/wireguard` tests.
+- L3 Evidence. T1: tofu test RED 26/1 (wireguard_lxc), GREEN 27 passed, fmt clean. T2: pytest RED 15 failing (no script), GREEN; then `https://1.1.1.1` failed on the owner's network (router answers it with an untrusted certificate), so the trace moved to `api.cloudflare.com` read over IPv4 via `source_address=("0.0.0.0", 0)`: RED (an IPv6-only trace was reached, rc 0), GREEN 40 passed, ruff clean. Real checks in debian:trixie: the trace over IPv4 returns a v4 address; a fake token against the real API fails with "GET /zones: HTTP 400: 6003 Invalid request headers", rc 1, no token in output. T3: systemd-analyze verify rc 0 on both units, `*:0/5` normalizes to every 5 minutes; ansible-lint 26.11.1 whole repo rc 0 (2 known ignored warnings). T4: lychee offline 0 errors. gitleaks on main..HEAD: no leaks.
+- L4 Not covered (post-release, S7-S9 on the real LXC and Cloudflare zone): the token's real permissions, the first real create or update, Loki ingestion of the unit's journal.
