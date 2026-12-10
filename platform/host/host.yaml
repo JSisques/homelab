@@ -214,6 +214,31 @@
         - host-reboot-required.timer
         - maintenance-reboot.timer
 
+    # The kernel WireGuard (ADR-0083): an unprivileged LXC cannot load kernel
+    # modules, so the host loads the `wireguard` module for the `wireguard`
+    # LXC. wireguard-go is not an option: it needs /dev/net/tun, whose
+    # passthrough only root@pam may configure (ADR-0082). The modules-load.d
+    # file loads it at every boot; the modprobe task loads it now, so the LXC
+    # does not wait for a reboot.
+    - name: Load the wireguard module at every boot
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/wireguard.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          wireguard
+
+    - name: Read the loaded kernel modules
+      ansible.builtin.command: lsmod
+      register: lsmod
+      changed_when: false
+
+    - name: Load the wireguard module now
+      ansible.builtin.command: modprobe wireguard
+      when: "'wireguard' not in lsmod.stdout"
+      changed_when: true
+
     # Until ADR-0048 the metric was written to the control LXC, CT 201. The
     # new script no longer writes it there, so the old file is removed once.
     # While CT 201 is stopped this is skipped, and a later run removes it.
