@@ -1,13 +1,16 @@
-# The admin WireGuard VPN server (ADR-0010, ADR-0083, #209): the
-# wireguard-tools Debian package and wg0, configured from Git, the peers from
-# the inventory of network/lxc.yaml. Applied by platform/base.yaml to the LXC
-# that lists it in lxc_roles; the base role's package updates upgrade it from
-# this repository once the repository exists. Every task is idempotent: a
-# second run reports no changes.
+# The admin WireGuard VPN server (ADR-0010, ADR-0083, #209): the wireguard-tools
+# and nftables Debian packages, wg0, the forwarding sysctl and the nftables
+# firewall of the tunnel, all configured from Git, the peers from the inventory
+# of network/lxc.yaml. Applied by platform/base.yaml to the LXC that lists it
+# in lxc_roles; the base role's package updates upgrade the packages from the
+# Debian repositories. Every task is idempotent: a second run reports no
+# changes.
 #
-# No web interface: every rule lives in Git (ADR-0010, rule 3). The forwarding
-# and masquerade to the LAN, and the nftables rules that restrict what the
-# peers reach (#209), are a later task and are not here yet.
+# No web interface: every rule lives in Git (ADR-0010, rule 3). The peers
+# reach all of 192.168.0.0/24, the same access as the tailnet policy of #205
+# (ADR-0082, ADR-0083), and nothing else: the rules are
+# files/wireguard.nft, this role applies them, and wg0 loads them at every
+# start (PostUp in the configuration), which persists them across reboots.
 
 # The peers are the inventory entries {name, public_key, address} of
 # network/lxc.yaml; an empty list means no device yet (ADR-0083). Their
@@ -63,12 +66,55 @@
   no_log: true
   notify: Reload wg-quick@wg0
 
-# Not pinned: the package updates of the base role upgrade it from this
-# repository.
-- name: Install WireGuard
+# Not pinned: the package updates of the base role upgrade both from the
+# Debian repositories. The nftables package is what the rules below run.
+- name: Install WireGuard and nftables
   ansible.builtin.apt:
-    name: wireguard-tools
+    name:
+      - wireguard-tools
+      - nftables
     update_cache: true
+
+# The tunnel forwards to the LAN: the kernel needs ip_forward. The file
+# makes it survive the reboot, and the handler applies it now, so the value is
+# live without waiting for the next boot. The setting is per network namespace,
+# so the unprivileged LXC can set it.
+- name: Write the forwarding sysctl file
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-wireguard-forwarding.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # The admin WireGuard VPN (#209): forward the tunnel to the LAN, so
+      # the router needs no return route. Per network namespace, so the
+      # unprivileged LXC can set it. Written by the wireguard role; changes
+      # are lost on the next deploy.
+      net.ipv4.ip_forward = 1
+  notify: Apply the forwarding now
+
+# The package does not create the directory, so the role does, as it does for
+# /etc/wireguard. The rules live in their own file, never in Debian's
+# /etc/nftables.conf, which the LXC does not use.
+- name: Create the nftables rules directory
+  ansible.builtin.file:
+    path: /etc/nftables
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# The handler applies the file just written, and only then: a redeploy with no
+# change reports no change. wg0 loads the same file at every start
+# (PostUp), which is what persists the table across reboots.
+- name: Write the nftables rules
+  ansible.builtin.copy:
+    src: wireguard.nft
+    dest: /etc/nftables/wireguard.nft
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply the nftables rules
 
 # wg-quick@wg0 is a oneshot unit: started brings wg0 up now, enabled runs it
 # at every boot.
@@ -78,7 +124,8 @@
     state: started
     enabled: true
 
-# The handler reloads wg0 with the configuration written above, while the
-# role runs, so a changed configuration is live before the play ends.
-- name: Apply a changed wg0 configuration
+# The flush runs the handlers this role notified (the wg0 reload, and the
+# sysctl or nft file applications), while the role runs, so every change is
+# live before the play ends.
+- name: Apply a changed configuration
   ansible.builtin.meta: flush_handlers

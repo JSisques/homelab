@@ -5,7 +5,10 @@
 # The tunnel is 10.10.0.0/24, the server is 10.10.0.1 on UDP 51820 (ADR-0083).
 # The peers are the entries {name, public_key, address} of network/lxc.yaml; a
 # peer removed from it leaves the live interface on the reload (#209). The
-# forwarding and the nftables rules of #209 are not here yet. The clients use
+# forwarding to the LAN is the sysctl file of the role, and the firewall is
+# the nft table of files/wireguard.nft: PostUp below loads it at every start
+# of wg0, which persists it across reboots, and a reload (wg syncconf) never
+# re-runs it, so a rule change never drops a peer. The clients use
 # 192.168.0.203 and 192.168.0.204 as DNS servers, a client-side setting the
 # client script prints (#209), so nothing here sets it.
 
@@ -13,6 +16,11 @@
 Address = 10.10.0.1/24
 ListenPort = 51820
 PrivateKey = {{ lookup('ansible.builtin.env', 'WIREGUARD_PRIVATE_KEY') | trim }}
+# The firewall of the tunnel: the peers reach all of 192.168.0.0/24, the
+# same access as the tailnet policy of #205 (ADR-0082, ADR-0083), and nothing
+# else. The load is atomic and idempotent (destroy plus definition in one
+# file), and it runs only at a start of wg0, never at a reload.
+PostUp = /usr/sbin/nft -f /etc/nftables/wireguard.nft
 {% for peer in peers %}
 # {{ peer.name }}
 [Peer]

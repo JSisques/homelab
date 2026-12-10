@@ -8,3 +8,14 @@
   ansible.builtin.systemd_service:
     name: wg-quick@wg0
     state: reloaded
+
+# Applies the forwarding sysctl file now; systemd-sysctl applies it at boot.
+- name: Apply the forwarding now
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/99-wireguard-forwarding.conf
+  changed_when: true
+
+# Reloads the nftables table atomically (destroy plus definition in one file),
+# without touching wg-quick@wg0, so a rule change drops no connected peer.
+- name: Apply the nftables rules
+  ansible.builtin.command: nft -f /etc/nftables/wireguard.nft
+  changed_when: true
