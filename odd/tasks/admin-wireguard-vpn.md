@@ -32,15 +32,20 @@ Assumptions (not in the issue):
 
 | ID | S# | Files | Risk | Route | Status | Commit |
 |----|----|-------|------|-------|--------|--------|
-| T1 | S1, S5 (secret), S9 (LXC pin) | `network/lxc.yaml`, `platform/lxc/tests/inventory.tftest.hcl`, `.env.example` | none | delegated (full delegation mode) | pending | |
-| T2 | S2 | `platform/host/host.yaml` | item 6 (no automated test for the host playbook) | delegated | pending | |
-| T3 | S3, S4, S5, S12, S13 | `platform/roles/wireguard/**` | none | delegated | pending | |
-| T4 | S7 | `platform/roles/wireguard/**` | item 2 (firewall guard) | delegated | pending | |
-| T5 | S9 (peer check) | `network/wireguard/**`, `.github/workflows/ci.yml` | item 5 (CI) | delegated | pending | |
-| T6 | S6 | `network/wireguard/**` | none | delegated | pending | |
-| T7 | S8, S10, S11, S14 | `docs/**` | none (passive docs) | delegated | pending | |
+| T1 | S1, S5 (secret), S9 (LXC pin) | `network/lxc.yaml`, `platform/lxc/tests/inventory.tftest.hcl`, `.env.example` | none | delegated (full delegation mode) | done | 7f4526e |
+| T2 | S2 | `platform/host/host.yaml` | item 6 (no automated test for the host playbook) | delegated | done | ecc7fd3 |
+| T3 | S3, S4, S5, S12, S13 | `platform/roles/wireguard/**` | none | delegated | done | d7a9ed8 |
+| T4 | S7 | `platform/roles/wireguard/**` | item 2 (firewall guard) | delegated, finished inline (L4) | done | 20736f3 |
+| T5 | S9 (peer check) | `network/wireguard/**`, `.github/workflows/ci.yml` | item 5 (CI) | inline (L4) | done | 95d4964 |
+| T6 | S6 | `network/wireguard/**`, `network/lxc.yaml` (comment) | none | inline (L4) | done | a7a113e |
+| T7 | S8, S10, S11, S14 | `docs/**` | none (passive docs) | inline (L4) | done | 880f29b |
 
 ## Log
 
 - L1 (2026-12-10) Original input: "Input: https://github.com/JSisques/homelab/issues/209" in full delegation mode; the requirements are the issue body quoted in Specs.
 - L2 Exploration: the template is the Tailscale LXC (2175e08, #258). `network/lxc.yaml` is the Ansible inventory, so a `peers` key on the host reaches the role as a host var. OpenTofu ignores unknown keys. The LXC pin check is a `run` in `platform/lxc/tests/inventory.tftest.hcl` (pattern `run "tailscale_lxc"`). The host playbook is `platform/host/host.yaml`, with no tests beyond ansible-lint.
+- L3 (2026-12-10) User: "Para el subagente, seguimos luego". The T4 worker stopped mid-refactor (tasks notified two handlers not yet defined).
+- L4 (2026-12-10) User: "Sigue tu sin delegar". From T4 on, the parent worked inline; the final verification was done inline instead of by gentle-ai-verify.
+- L5 Evidence. T1: tftest RED (wireguard_lxc failed without the host), GREEN 27 passed. T2: ansible-lint only (no runnable test for the host playbook). T3: Debian 13 systemd container: wg0 up with 2 dummy peers, second run changed=0, a removed peer leaves wg0 on reload with ExecMainStartTimestamp unchanged. T4: same container: table loaded, ip_forward=1, second run changed=0, rules-only change keeps wg0's start time; a netns peer reached a LAN-like address through the tunnel while the internet, peer-to-peer and 10.10.0.1 were dropped (counters); boot persistence via PostUp. T5: RED 7 failing, GREEN 11 passed; the CI step with mikefarah/yq returns 0 on the real file and 1 on two duplicate peers. T6: RED 13 failing, GREEN 24 passed (whole project); with real wg and qrencode the printed public key matches the private key and the QR renders.
+- L6 Final verification (inline): tofu fmt clean, tofu test 27 passed, actionlint 0, ansible-lint (whole repo) rc=0 with the known ignored warning, lychee offline 0 errors, network/wireguard pytest 24 passed and ruff clean. Self-review found no blocker: the LXC declares no Proxmox firewall, so UDP 51820 reaches it; NAT modules are already used by Docker in every LXC.
+- L7 Not covered (post-release, S11-S13 on the real host): the real tunnel from a phone, peer removal and a no-change redeploy on CT 209; kernel WireGuard and nftables NAT inside the unprivileged LXC on the Proxmox kernel.
