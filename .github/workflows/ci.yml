@@ -1619,8 +1619,9 @@ jobs:
     env:
       # The deploy agent (ADR-0020), the approval bot of the egress proxy
       # (ADR-0062), smith's daemon (ADR-0068) and the tailnet policy check
-      # (ADR-0082). All pin the same tools: pip fails if they drift apart.
-      PROJECTS: control/agent network/approval-bot ai/smith/daemon network/tailscale
+      # (ADR-0082), and the WireGuard peer check and client script (ADR-0083).
+      # All pin the same tools: pip fails if they drift apart.
+      PROJECTS: control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard
     steps:
       - uses: actions/checkout@v7.0.1
       # Debian 13, the template of every LXC, ships Python 3.13 (ADR-0028).
@@ -1631,6 +1632,7 @@ jobs:
         run: >-
           pip install -r control/agent/requirements-dev.txt -r network/approval-bot/requirements-dev.txt
           -r ai/smith/daemon/requirements-dev.txt -r network/tailscale/requirements-dev.txt
+          -r network/wireguard/requirements-dev.txt
       # Lint, formatting and tests of every project, each run in its own
       # folder so it reads its own pyproject.toml.
       - name: Lint
@@ -1644,6 +1646,13 @@ jobs:
       # runs it on the policy file the deploy reads.
       - name: Check the tailnet policy
         run: python3 network/tailscale/policy_check.py network/tailscale/policy.json
+      # The WireGuard peers of ADR-0083: no two peers in network/lxc.yaml share
+      # a key or a tunnel address. The tests above cover the check; this runs
+      # it on the peers the deploy reads. yq is preinstalled on the runner.
+      - name: Check the WireGuard peers
+        run: |
+          yq -o=json '.all.hosts.wireguard.peers' network/lxc.yaml > "$RUNNER_TEMP/peers.json"
+          python3 network/wireguard/peers_check.py "$RUNNER_TEMP/peers.json"
 
   deploy-progress-callback:
     name: Deploy progress callback
