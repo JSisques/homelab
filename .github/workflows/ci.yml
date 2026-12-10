@@ -1875,6 +1875,11 @@ jobs:
           printf '%s' "$*" | tr '\n' ' ' >> "$log.argv"
           echo >> "$log.argv"
           env | sort > "$log.env.$1"
+          if [ "$1" = image ] && [ "$2" = ls ]; then
+            # The listing the daemon reads: the tag it runs, an alias with
+            # the same ID, an old tag, and an untagged image (ADR-0077, #221).
+            printf '%s\n' 'ci sha256:aaa' 'alias sha256:aaa' '0ld7a9 sha256:bbb' '<none> sha256:ccc'
+          fi
           if [ "$1" = run ]; then
             work=$(printf '%s\n' "$@" | sed -n 's|^\(.*\):/workspace$|\1|p')
             echo hello > "$work/hello.txt"
@@ -1982,6 +1987,20 @@ jobs:
           if [ "$(fake argv | grep -A1 '^run ' | tail -n 1 | cut -d' ' -f1-4)" != "rm --force smith-run-skills-1" ] \
             || ! fake argv | head -n 1 | grep -q '^ps --all --quiet --filter label=smith.run=1$'; then
             echo "::error file=$runner::the run container is not removed after the run, or leftovers at start"
+            status=1
+          fi
+          # The old images of the repository are removed only after the run's
+          # container is gone, and only the old ones: the tag the daemon runs
+          # and any alias of it with the same ID stays, and nothing is forced
+          # (ADR-0077, #221).
+          if [ "$(fake argv | grep -A1 '^rm --force smith-run-skills-1$' | tail -n 1)" != \
+            'image ls --format {{.Tag}} {{.ID}} ghcr.io/jsisques/smith-work-container' ]; then
+            echo "::error file=$runner::the old work container images are not removed right after the run container is removed"
+            status=1
+          fi
+          if [ "$(fake argv | grep '^image rm ' | sort)" != \
+            "$(printf '%s\n' 'image rm ghcr.io/jsisques/smith-work-container:0ld7a9' 'image rm sha256:ccc' | sort)" ]; then
+            echo "::error file=$runner::the old work container images were not removed after the run, or the current one was"
             status=1
           fi
           if [ -n "$(docker exec smith find /var/lib/smith-daemon/runs -mindepth 2 -maxdepth 2 2>/dev/null)" ]; then
