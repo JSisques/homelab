@@ -1,0 +1,45 @@
+# The firewall of the admin WireGuard VPN (#209), written by the wireguard
+# role; changes made here are lost on the next deploy. The peers reach all of
+# 192.168.0.0/24, the same access as the tailnet policy of #205 (ADR-0082,
+# ADR-0083); anything else they send is dropped.
+#
+# A dedicated table, never Debian's /etc/nftables.conf: the LXC has no other
+# nftables rules, and `destroy` plus the definition in this one file load and
+# reload the table atomically, without touching wg-quick@wg0, so a rule change
+# never drops a connected peer. wg0 loads the file at every start
+# (PostUp in wg0.conf), which is what persists it across reboots; the role
+# applies it here on every change.
+destroy table inet wireguard
+
+table inet wireguard {
+    # Only the traffic the peers forward is restricted; everything else
+    # (the LAN, the deploy) passes untouched, so the policy stays
+    # accept.
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+        iifname "wg0" ct state established,related counter accept
+        iifname "wg0" ip daddr 192.168.0.0/24 counter accept
+        # Peer-to-peer, the internet and the LXC's own tunnel address
+        # 10.10.0.1: dropped, the peers get the LAN only.
+        iifname "wg0" counter drop
+    }
+
+    # The traffic the peers send to the LXC itself. Its LAN address
+    # 192.168.0.209 is inside 192.168.0.0/24; the tunnel address 10.10.0.1 is
+    # not, and the LXC runs no service the peers need, so it is dropped with
+    # the rest.
+    chain input {
+        type filter hook input priority filter; policy accept;
+        iifname "wg0" ct state established,related counter accept
+        iifname "wg0" ip daddr 192.168.0.0/24 counter accept
+        iifname "wg0" counter drop
+    }
+
+    # The masquerade: the LAN sees 192.168.0.209, so the router needs no
+    # return route for the tunnel. Only peer traffic leaving towards the LAN
+    # reaches here (forward drops the rest), and only it is masqueraded.
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr 10.10.0.0/24 oifname != "wg0" counter masquerade
+    }
+}

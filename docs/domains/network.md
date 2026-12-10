@@ -1,6 +1,6 @@
 # Network
 
-DNS for the LAN, the reverse proxy, the VPNs and the egress proxy. Release 3 builds only the pieces `ai` needs ([ADR-0059](../decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). This document covers what is built so far: the two AdGuard Home replicas, which resolve the names under `homelab.jsisques.net` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)), the [egress proxy](#egress-proxy), smith's only way out to the internet ([ADR-0032](../decisions/0032-hermes-network-egress.md)), and the tailnet policy and the split DNS of the Tailscale subnet router ([Tailscale](#tailscale), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)).
+DNS for the LAN, the reverse proxy, the VPNs and the egress proxy. Release 3 builds only the pieces `ai` needs ([ADR-0059](../decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). This document covers what is built so far: the two AdGuard Home replicas, which resolve the names under `homelab.jsisques.net` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)), the [egress proxy](#egress-proxy), smith's only way out to the internet ([ADR-0032](../decisions/0032-hermes-network-egress.md)), the tailnet policy and the split DNS of the Tailscale subnet router ([Tailscale](#tailscale), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)), and the admin WireGuard VPN ([WireGuard](#wireguard), [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md)).
 
 ## AdGuard Home LXC containers
 
@@ -255,6 +255,105 @@ After the release that adds them. They are also listed in [post-release-checks.m
   ```
 
   The deploy log of that release shows the join tasks skipped: the node was already logged in.
+
+## WireGuard
+
+The admin VPN, the owner's way into the homelab from outside: kernel WireGuard in its own LXC, `wireguard`, with every peer and every access rule in Git ([ADR-0010](../decisions/0010-vpn-only-access.md), [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md); [#209](https://github.com/JSisques/homelab/issues/209)). [Tailscale](#tailscale) is its fallback, in another LXC, so the two do not fail together ([ADR-0037](../decisions/0037-tailscale-second-access-path.md)). No web interface: its rules would live outside Git. The LXC is defined in [`network/lxc.yaml`](../../network/lxc.yaml).
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Address, VMID | `192.168.0.209`, CT `209` | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
+| CPU, memory, disk | 1 core, 512 MiB, 8 GB | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
+| Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
+| Software | Kernel WireGuard and the `wireguard-tools` and `nftables` Debian packages, upgraded by the [base role](platform.md#platform-base-role) with every other package. The Proxmox host loads the `wireguard` module at boot, because an LXC cannot load kernel modules ([Proxmox host configuration](platform.md#proxmox-host-configuration)). `wireguard-go` is not an option: it needs `/dev/net/tun`, whose passthrough only `root@pam` may configure ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)) | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
+| Tunnel | `10.10.0.0/24`, the server at `10.10.0.1`, UDP `51820`. Clients use `192.168.0.203` and `192.168.0.204` as DNS servers, and send only `192.168.0.0/24` through the tunnel | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
+| Peers | The `peers` of the `wireguard` LXC in `network/lxc.yaml`, each with its name, public key and tunnel address. Client private keys never enter the repository | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
+| Secrets | `WIREGUARD_PRIVATE_KEY`, the server's private key, which the role reads from the deploy environment. Only this LXC declares it | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
+| Exposure | The router forwards UDP `51820` to `192.168.0.209`, a manual step ([Forward the port on the router](#forward-the-port-on-the-router)) | [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md) |
+
+The [`wireguard` role](../../platform/roles/wireguard/tasks/main.yaml) installs the packages and writes `/etc/wireguard/wg0.conf`, mode `0600`, from [its template](../../platform/roles/wireguard/templates/wg0.conf.j2): the server's address and key, and one `[Peer]` per entry of `peers`. It runs `wg0` with `wg-quick@wg0`, enabled at boot. A changed configuration reloads the unit, which runs `wg syncconf`: connected peers keep their tunnel, and a peer removed from `network/lxc.yaml` leaves the live interface. The role never restarts `wg0`, and a redeploy with no change reports no changes.
+
+The `wireguard_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 512 MiB and 8 GB, if any other LXC takes CT `209` or `192.168.0.209`, or if the `secrets` of the inventories do not give `WIREGUARD_PRIVATE_KEY` to `wireguard` alone ([ADR-0023](../decisions/0023-ci-checks.md)). The `Python` CI check runs [`peers_check.py`](../../network/wireguard/peers_check.py) on the peers: it fails if two peers share a public key or a tunnel address (`10.10.0.2` and `10.10.0.2/32` count as the same), and fails closed on a missing or malformed peer list.
+
+### Firewall
+
+The role enables IPv4 forwarding (`/etc/sysctl.d/99-wireguard-forwarding.conf`) and loads [`wireguard.nft`](../../platform/roles/wireguard/files/wireguard.nft), a table of its own, `inet wireguard`:
+
+| Traffic from a peer | Result |
+|---------------------|--------|
+| To `192.168.0.0/24`, the LXC's own LAN address included | Accepted, the same access as the [tailnet policy](#policy-file-and-split-dns) of [#205](https://github.com/JSisques/homelab/issues/205) |
+| Replies to it | Accepted |
+| Anything else: another peer, the internet, `10.10.0.1` | Dropped |
+
+Traffic forwarded to the LAN is masqueraded, so the LAN sees `192.168.0.209` and the router needs no return route to `10.10.0.0/24`. Traffic that does not come from `wg0` is not touched. `wg0` loads the table at every start (`PostUp`), which keeps it across reboots, and the role reloads it when the file changes, in one atomic `nft -f`, without touching `wg0`. To see the table and its counters:
+
+```bash
+ssh root@192.168.0.200 'pct exec 209 -- nft list table inet wireguard'
+```
+
+### Create the server key
+
+Once, before the first deploy. Any machine with Docker:
+
+```bash
+docker run --rm debian:trixie bash -c 'apt-get update -qq && apt-get install -y -qq wireguard-tools >/dev/null && key=$(wg genkey) && echo "WIREGUARD_PRIVATE_KEY=$key" && echo "server public key: $(echo "$key" | wg pubkey)"'
+```
+
+1. Save the first line in the `.env` of the control LXC.
+2. Keep the server public key: every client configuration needs it. It is not secret. To read it again later: `ssh root@192.168.0.200 'pct exec 209 -- wg show wg0 public-key'`.
+
+A deploy with an empty `WIREGUARD_PRIVATE_KEY` fails with a message before writing `wg0.conf`.
+
+### Add a device
+
+[`new_client.py`](../../network/wireguard/new_client.py) generates the device's key pair and prints its configuration, the same configuration as a QR code, and the entry to add to `network/lxc.yaml`, with the public key only. Run it on a trusted machine: it prints the device's private key. Give it the device's name, a free tunnel address from `10.10.0.2` to `10.10.0.254`, and the server public key:
+
+```bash
+docker run --rm -v "$PWD:/repo:ro" debian:trixie bash -c 'apt-get update -qq && apt-get install -y -qq wireguard-tools qrencode python3 >/dev/null && python3 /repo/network/wireguard/new_client.py phone 10.10.0.2 --server-public-key <server public key>'
+```
+
+1. Scan the QR code with the WireGuard app, or import the configuration into the device. Do not save it anywhere else.
+2. Add the printed entry under `peers` of the `wireguard` LXC in `network/lxc.yaml` (replace `peers: []` with `peers:` for the first device), commit it, and deploy. The device connects once the deploy has run.
+
+The endpoint defaults to `vpn.jsisques.net:51820` ([ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md)). Until that record exists ([#210](https://github.com/JSisques/homelab/issues/210)), pass the home's public IP with `--endpoint <public IP>:51820`.
+
+To remove a device, delete its entry from `network/lxc.yaml` and deploy: the reload removes it from `wg0`, and it can no longer connect.
+
+### Forward the port on the router
+
+Once, by hand, in the router's administration page: forward UDP `51820` from the internet to `192.168.0.209`, port `51820`. It is the only port the homelab opens to the internet ([ADR-0010](../decisions/0010-vpn-only-access.md)). To check it, from outside the LAN, a device with WireGuard on shows a recent handshake in its app, and on the server:
+
+```bash
+ssh root@192.168.0.200 'pct exec 209 -- wg show wg0 latest-handshakes'   # a recent epoch per connected device
+```
+
+### Check the WireGuard acceptance criteria
+
+After the release that adds it, with a device added. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+- From a phone outside the LAN with only WireGuard on: SSH to `192.168.0.200`, `http://192.168.0.203/` opens, and `engram.homelab.jsisques.net` resolves to `192.168.0.205`. The same three, as commands from any machine outside the LAN with WireGuard on:
+
+  ```bash
+  ssh root@192.168.0.200                      # the Proxmox host, through the tunnel
+  curl -sI http://192.168.0.203/ | head -n 1  # HTTP/1.1 200: the AdGuard primary
+  dig +short engram.homelab.jsisques.net      # 192.168.0.205, from the AdGuard replicas
+  ```
+
+- A peer removed from `network/lxc.yaml` can no longer connect after the deploy: its public key is no longer listed, and the device gets no handshake.
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 209 -- wg show wg0 peers'   # the removed key is gone
+  ```
+
+- A redeploy with no change does not drop the tunnel of a connected peer:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 209 -- systemctl show -p ExecMainStartTimestamp wg-quick@wg0'   # before the deploy
+  # deploy any release with the phone connected, then:
+  ssh root@192.168.0.200 'pct exec 209 -- systemctl show -p ExecMainStartTimestamp wg-quick@wg0'   # the same time
+  ```
+
+  The phone's SSH session stays open through the deploy.
 
 ## Egress proxy
 

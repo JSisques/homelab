@@ -1,8 +1,8 @@
 # The LXC containers of the network domain built so far: the two AdGuard Home
 # replicas, each in its own LXC so one can fail without the other
-# (ADR-0002), the egress proxy, and the Tailscale subnet router. Addresses,
-# VMIDs and sizes are fixed by ADR-0060, ADR-0061 and ADR-0082. See
-# docs/domains/network.md.
+# (ADR-0002), the egress proxy, the Tailscale subnet router, and the WireGuard
+# VPN server. Addresses, VMIDs and sizes are fixed by ADR-0060, ADR-0061,
+# ADR-0082 and ADR-0083. See docs/domains/network.md.
 all:
   hosts:
     # The primary: its configuration comes from Git on every start.
@@ -99,3 +99,26 @@ all:
       # this LXC holds it (ADR-0034).
       secrets:
         - TAILSCALE_AUTH_KEY
+    # The admin WireGuard VPN server, in its own LXC (ADR-0010, ADR-0083,
+    # #209): kernel WireGuard, configured from Git.
+    wireguard:
+      vmid: 209
+      ip: 192.168.0.209
+      cores: 1
+      memory: 512
+      disk: 8
+      # wg0, installed and configured from Git by the wireguard role; no web
+      # UI, whose rules would live outside Git (ADR-0010).
+      lxc_roles:
+        - wireguard
+      # The server's WireGuard private key, generated with `wg genkey`. Only
+      # this LXC holds it (ADR-0034, ADR-0083).
+      secrets:
+        - WIREGUARD_PRIVATE_KEY
+      # The connected devices, each an entry {name, public_key, address}: the
+      # address a free 10.10.0.N/32 inside 10.10.0.0/24, 10.10.0.1 being the
+      # server. network/wireguard/new_client.py generates the key pair and
+      # prints the entry to add here; client private keys never enter the
+      # repository (ADR-0083). No two peers may share a key or an address: the
+      # CI checks it (network/wireguard/peers_check.py).
+      peers: []

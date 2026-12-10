@@ -56,6 +56,14 @@ Details: [domains/network.md](domains/network.md#check-the-tailnet-acceptance-cr
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-subnet-router-acceptance-criteria).
 
+### Admin WireGuard VPN ([#209](https://github.com/JSisques/homelab/issues/209))
+
+- [ ] From a phone outside the LAN with only WireGuard on: SSH to `192.168.0.200` works, `http://192.168.0.203/` opens, and `engram.homelab.jsisques.net` resolves to `192.168.0.205`.
+- [ ] A peer removed from `network/lxc.yaml` can no longer connect after the deploy.
+- [ ] A redeploy with no change does not drop the tunnel of a connected peer.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-wireguard-acceptance-criteria).
+
 ### Tailscale alert ([#207](https://github.com/JSisques/homelab/issues/207))
 
 Stopping `tailscaled` cuts the Tailscale path while the check runs, so run it from a machine on the LAN, not through Tailscale.
