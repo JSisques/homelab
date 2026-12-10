@@ -305,6 +305,67 @@ def test_unreadable_secrets_file_fails_without_any_request(cloudflare, tmp_path)
     assert cloudflare.requests == []
 
 
+def test_token_echoed_by_an_error_never_reaches_the_log(cloudflare, secrets):
+    handle = cloudflare.handle
+
+    def echo(method, path, headers, body):
+        if path.startswith("/client/v4/zones"):
+            error = {"code": 6003, "message": "bad header " + headers.get("Authorization", "")}
+            answer = {"success": False, "errors": [error], "result": None}
+            return 400, json.dumps(answer), "application/json"
+        return handle(method, path, headers, body)
+
+    cloudflare.handle = echo
+
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 1
+    assert "bad header Bearer ***" in result.stderr
+    assert TOKEN not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("body", ["[]", '{"success": true'], ids=["not-an-object", "cut-off"])
+def test_malformed_api_answer_fails_with_one_line(cloudflare, secrets, body):
+    handle = cloudflare.handle
+
+    def malformed(method, path, headers, body_in):
+        if path.startswith("/client/v4/"):
+            return 200, body, "application/json"
+        return handle(method, path, headers, body_in)
+
+    cloudflare.handle = malformed
+
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 1
+    assert result.stderr.startswith("wireguard-ddns: GET /zones")
+    assert "Traceback" not in result.stderr
+    assert cloudflare.writes() == []
+
+
+def test_token_that_is_not_plain_ascii_fails_without_any_request(cloudflare, secrets):
+    secrets.write_text("CLOUDFLARE_DDNS_API_TOKEN=tokén\n")
+
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 1
+    assert "Traceback" not in result.stderr
+    assert "CLOUDFLARE_DDNS_API_TOKEN" in result.stderr
+    assert "tokén" not in result.stderr
+    assert cloudflare.requests == []
+
+
+def test_settings_only_change_logs_what_changed(cloudflare, secrets):
+    cloudflare.records[0].update(proxied=True, ttl=1)
+
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        f"wireguard-ddns: updated {NAME} at {HOME_IP}: proxied true to false, TTL 1 to 60\n"
+    )
+
+
 def test_two_records_with_the_name_fail_without_writing(cloudflare, secrets):
     cloudflare.records.append(dict(cloudflare.records[0], id="record-2", content="84.120.33.9"))
 

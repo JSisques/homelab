@@ -65,9 +65,13 @@ def read_token(path):
     except OSError as error:
         raise Failure(f"cannot read {path}: {error.strerror}") from None
     values = [line.split("=", 1)[1] for line in lines if line.startswith(f"{TOKEN_KEY}=")]
-    if not values or not values[-1].strip():
+    token = values[-1].strip() if values else ""
+    if not token:
         raise Failure(f"{TOKEN_KEY} is missing or empty in {path}")
-    return values[-1].strip()
+    # A Cloudflare token is plain ASCII; anything else cannot go in a header.
+    if not token.isascii() or not token.isprintable() or " " in token:
+        raise Failure(f"{TOKEN_KEY} in {path} is not a Cloudflare token: not plain ASCII")
+    return token
 
 
 def read_trace():
@@ -131,27 +135,39 @@ class Cloudflare:
                 status, text = response.status, response.read().decode()
         except urllib.error.HTTPError as error:
             status, text = error.code, error.read().decode(errors="replace")
-        except (urllib.error.URLError, OSError) as error:
-            raise Failure(f"{method} {path}: {error}") from None
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
+            raise Failure(self._redact(f"{method} {path}: {error!r}")) from None
         try:
             answer = json.loads(text)
         except ValueError:
-            answer = {}
-        if status != 200 or not answer.get("success"):
+            answer = None
+        if not isinstance(answer, dict):
+            raise Failure(f"{method} {path}: HTTP {status}, not a Cloudflare API answer")
+        if status != 200 or answer.get("success") is not True:
             errors = "; ".join(
-                f"{e.get('code')} {e.get('message')}" for e in answer.get("errors") or []
+                f"{e.get('code')} {e.get('message')}"
+                for e in answer.get("errors") or []
+                if isinstance(e, dict)
             )
-            raise Failure(f"{method} {path}: HTTP {status}" + (f": {errors}" if errors else ""))
-        return answer["result"]
+            message = f"{method} {path}: HTTP {status}" + (f": {errors}" if errors else "")
+            raise Failure(self._redact(message))
+        return answer.get("result")
+
+    def _redact(self, text):
+        """The text with the token hidden, should Cloudflare ever echo it."""
+        return text.replace(self._token, "***")
 
 
 def update(cloudflare, address):
     """Make the record right; returns the line to log, or None if it was."""
     zones = cloudflare.call("GET", "/zones", {"name": ZONE})
-    if len(zones) != 1:
-        raise Failure(f"the token sees {len(zones)} zones named {ZONE}, not 1")
+    if not isinstance(zones, list) or len(zones) != 1:
+        count = len(zones) if isinstance(zones, list) else "no list of"
+        raise Failure(f"the token sees {count} zones named {ZONE}, not 1")
     records_path = f"/zones/{zones[0]['id']}/dns_records"
     records = cloudflare.call("GET", records_path, {"type": "A", "name": NAME})
+    if not isinstance(records, list):
+        raise Failure(f"GET {records_path}: no list of records in the answer")
     wanted = {"content": address, "proxied": False, "ttl": TTL}
     if not records:
         cloudflare.call("POST", records_path, body={"type": "A", "name": NAME, **wanted})
@@ -162,11 +178,18 @@ def update(cloudflare, address):
     if all(record.get(key) == value for key, value in wanted.items()):
         return None
     cloudflare.call("PATCH", f"{records_path}/{record['id']}", body=wanted)
-    return (
-        f"updated {NAME} from {record.get('content')} to {address}"
-        f" (was proxied={str(record.get('proxied')).lower()}, TTL {record.get('ttl')};"
-        f" now not proxied, TTL {TTL})"
+    old = record.get("content")
+    line = (
+        f"updated {NAME} from {old} to {address}"
+        if old != address
+        else f"updated {NAME} at {address}"
     )
+    settings = [
+        f"{label} {json.dumps(record.get(key))} to {json.dumps(wanted[key])}"
+        for key, label in (("proxied", "proxied"), ("ttl", "TTL"))
+        if record.get(key) != wanted[key]
+    ]
+    return line + (": " + ", ".join(settings) if settings else "")
 
 
 def main():
@@ -175,6 +198,9 @@ def main():
         line = update(Cloudflare(token), public_ip())
     except Failure as failure:
         print(f"wireguard-ddns: {failure}", file=sys.stderr)
+        return 1
+    except (KeyError, TypeError, AttributeError, IndexError) as error:
+        print(f"wireguard-ddns: unexpected answer from Cloudflare: {error!r}", file=sys.stderr)
         return 1
     if line:
         print(f"wireguard-ddns: {line}")
