@@ -227,6 +227,52 @@ run "tailscale_lxc" {
   }
 }
 
+# The admin WireGuard VPN server, at the address and size issue #209 gives it
+# (ADR-0083). CT 209 and 192.168.0.209 stay reserved for it.
+run "wireguard_lxc" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "wireguard")
+    error_message = "network/lxc.yaml must define the wireguard LXC."
+  }
+
+  assert {
+    condition     = output.hosts["wireguard"].vmid == 209 && output.hosts["wireguard"].ip == "192.168.0.209"
+    error_message = "The wireguard LXC must be VMID 209 at 192.168.0.209 (ADR-0083)."
+  }
+
+  assert {
+    condition     = output.hosts["wireguard"].cores == 1 && output.hosts["wireguard"].memory == 512 && output.hosts["wireguard"].disk == 8
+    error_message = "The wireguard LXC must have 1 core, 512 MiB of memory and 8 GB of disk (ADR-0083)."
+  }
+
+  assert {
+    condition     = alltrue([for name, host in output.hosts : name == "wireguard" || (host.vmid != 209 && host.ip != "192.168.0.209")])
+    error_message = "CT 209 and 192.168.0.209 belong to the wireguard LXC alone (issue #209)."
+  }
+
+  # The server's WireGuard private key, and only the wireguard LXC receives
+  # it (ADR-0034, ADR-0083).
+  assert {
+    condition     = output.secrets["wireguard"] == ["WIREGUARD_PRIVATE_KEY"]
+    error_message = "The wireguard LXC must declare WIREGUARD_PRIVATE_KEY, the server's WireGuard private key (ADR-0083)."
+  }
+
+  assert {
+    condition     = alltrue([for name, keys in output.secrets : name == "wireguard" || !contains(keys, "WIREGUARD_PRIVATE_KEY")])
+    error_message = "Only the wireguard LXC may declare WIREGUARD_PRIVATE_KEY (ADR-0034)."
+  }
+}
+
 # The engram LXC, at the address AdGuard Home resolves engram.homelab.jsisques.net
 # to (ADR-0060), and the size ADR-0063 gives it.
 run "engram_lxc" {
