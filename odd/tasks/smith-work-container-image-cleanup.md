@@ -21,11 +21,14 @@ Objective: the `smith` LXC keeps only the work container image tag its daemon ru
 
 | ID | Specs | Files | Risk | Route | Status | Commit |
 |----|-------|-------|------|-------|--------|--------|
-| T1 | S1-S6, S8 | `ai/smith/daemon/src/smith_daemon/runner.py`, `ai/smith/daemon/tests/test_runner_workspace.py`, `docs/domains/ai.md` | item 1 (deletes stored images; rebuilt by a pull) | delegated (full delegation mode) | pending | |
-| T2 | S7, S9 | `.github/workflows/ci.yml` | item 5 (CI) | delegated (full delegation mode) | pending | |
+| T1 | S1-S6, S8 | `ai/smith/daemon/src/smith_daemon/runner.py`, `ai/smith/daemon/tests/test_runner_workspace.py`, `docs/domains/ai.md` | item 1 (deletes stored images; rebuilt by a pull) | delegated (full delegation mode) | done | cdd06dc |
+| T2 | S7, S9 | `.github/workflows/ci.yml` | item 5 (CI) | delegated (full delegation mode) | done | 79afe15 |
 
 ## Log
 
 - L1 (2026-12-10): Input: https://github.com/JSisques/homelab/issues/221 (full delegation mode). Issue body: Goal "The `smith` LXC keeps only the work container image its daemon runs." ... Scope and acceptance criteria quoted in S1-S9. Comment: "The decision this issue implements is ADR-0077, in #230".
 - L2: Explorer: no `docker pull` in the daemon; `docker run` pulls the new tag on the first run after a restart (`runner.py:170-225`). Runs carry label `smith.run=1`; `remove_leftovers()` at start (`runner.py:163`, `__main__.py:99`). CI job `smith-daemon` (`ci.yml:1669`) uses a fake docker that records argv to `/var/lib/smith-daemon/fake-docker.argv` (`ci.yml:1871-1889`), asserted at `ci.yml:1962-1990`.
 - L3: Decision (S2): remove after each run, not at start or on a timer: the run has just pulled the current tag, no run is in progress then, and the existing pytest fakes and CI fake docker reach it.
+- L4: No local Python on the host; the user chose "Use local Docker": checks run in `python:3.13-slim` with `ai/smith/daemon` bind-mounted.
+- L5: T1 RED: 6 new tests failed (193 passed); GREEN: 199 passed, ruff check and format clean (re-run by the parent at the gate). Commit cdd06dc.
+- L6: T2: the fake docker answers `image ls`; two new assertions (removal right after `rm --force smith-run-skills-1`; exactly the old tag and `<none>` removed). Local proof is structural only (YAML parse, `bash -n`, a harness with right and wrong argv); the job itself runs only on GitHub CI. Commit 79afe15.
