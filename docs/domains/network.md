@@ -347,10 +347,16 @@ ssh root@192.168.0.200 'pct exec 209 -- systemctl start wireguard-ddns.service'
 ssh root@192.168.0.200 'pct exec 209 -- journalctl -u wireguard-ddns.service -n 20 -o cat'
 ```
 
-In Grafana, Explore, Loki:
+In Grafana, Explore, Loki, every write and every failure, each a line that starts with `wireguard-ddns: `:
 
 ```logql
-{instance="wireguard", unit="wireguard-ddns.service"} |~ "created|updated|wireguard-ddns: [a-z]"
+{instance="wireguard", unit="wireguard-ddns.service"} |= "wireguard-ddns: "
+```
+
+To stop the updater, for example to keep a record set by hand, disable its timer; the next deploy starts it again:
+
+```bash
+ssh root@192.168.0.200 'pct exec 209 -- systemctl disable --now wireguard-ddns.timer'
 ```
 
 #### Create the dynamic DNS token

@@ -90,7 +90,7 @@ def read_trace():
     try:
         connection.request("GET", url.path or "/")
         response = connection.getresponse()
-        text = response.read().decode()
+        text = response.read().decode(errors="replace")
     finally:
         connection.close()
     if response.status != 200:
@@ -132,7 +132,7 @@ class Cloudflare:
         request.add_header("Content-Type", "application/json")
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-                status, text = response.status, response.read().decode()
+                status, text = response.status, response.read().decode(errors="replace")
         except urllib.error.HTTPError as error:
             status, text = error.code, error.read().decode(errors="replace")
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:

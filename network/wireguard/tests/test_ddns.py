@@ -98,7 +98,7 @@ def cloudflare():
             status, text, content_type = fake.handle(
                 self.command, self.path, dict(self.headers), body
             )
-            data = text.encode()
+            data = text if isinstance(text, bytes) else text.encode()
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
@@ -276,6 +276,17 @@ def test_trace_is_read_over_ipv4_only(cloudflare, secrets):
     assert cloudflare.requests == []
 
 
+def test_trace_that_is_not_utf_8_fails_with_one_line(cloudflare, secrets):
+    cloudflare.trace = b"ip=\xff\xfe\n"
+
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 1
+    assert result.stderr.startswith("wireguard-ddns: ")
+    assert "Traceback" not in result.stderr
+    assert not [r for r in cloudflare.requests if r["path"].startswith("/client/v4/")]
+
+
 def test_unreachable_trace_fails_before_cloudflare(cloudflare, secrets):
     cloudflare.trace_status = 500
 
@@ -324,7 +335,11 @@ def test_token_echoed_by_an_error_never_reaches_the_log(cloudflare, secrets):
     assert TOKEN not in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("body", ["[]", '{"success": true'], ids=["not-an-object", "cut-off"])
+@pytest.mark.parametrize(
+    "body",
+    ["[]", '{"success": true', b'{"success": true, "result": "\xff\xfe"}'],
+    ids=["not-an-object", "cut-off", "not-utf-8"],
+)
 def test_malformed_api_answer_fails_with_one_line(cloudflare, secrets, body):
     handle = cloudflare.handle
 
@@ -338,7 +353,8 @@ def test_malformed_api_answer_fails_with_one_line(cloudflare, secrets, body):
     result = run(cloudflare, secrets)
 
     assert result.returncode == 1
-    assert result.stderr.startswith("wireguard-ddns: GET /zones")
+    assert result.stderr.startswith("wireguard-ddns: ")
+    assert result.stderr.count("\n") == 1
     assert "Traceback" not in result.stderr
     assert cloudflare.writes() == []
 
