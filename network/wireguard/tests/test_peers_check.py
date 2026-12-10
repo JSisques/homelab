@@ -8,8 +8,9 @@ import pytest
 PROJECT = Path(__file__).resolve().parents[1]
 SCRIPT = PROJECT / "peers_check.py"
 
-PHONE_KEY = "pYnRqH3aBHm9mxe7ex3E1Jtdo4Hzxo3sFpzyw0Hz7Uc="
-LAPTOP_KEY = "Zq6wXv0Vf8kq3P0M9dVhHqDeW5x2R3uT7Sx1Yb0cWmE="
+# Placeholders, not keys: the check compares keys as strings.
+PHONE_KEY = "phone-public-key"
+LAPTOP_KEY = "laptop-public-key"
 
 
 def run_check(peers, tmp_path):
