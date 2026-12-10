@@ -58,6 +58,7 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-su
 
 ### Admin WireGuard VPN ([#209](https://github.com/JSisques/homelab/issues/209))
 
+- [ ] On the router, forward UDP `51820` from the internet to `192.168.0.209`, port `51820` ([Forward the port on the router](domains/network.md#forward-the-port-on-the-router)). The checks below need it.
 - [ ] From a phone outside the LAN with only WireGuard on: SSH to `192.168.0.200` works, `http://192.168.0.203/` opens, and `engram.homelab.jsisques.net` resolves to `192.168.0.205`.
 - [ ] A peer removed from `network/lxc.yaml` can no longer connect after the deploy.
 - [ ] A redeploy with no change does not drop the tunnel of a connected peer.
