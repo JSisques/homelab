@@ -103,11 +103,25 @@ def test_leftover_run_containers_are_removed_at_start():
 
 
 # The old images of the repository (#221, ADR-0077): after every run, the
-# daemon removes the images other than the tag it runs, never forced
+# daemon removes the images other than the tag it runs, never forced, and the
+# dangling images with the work container's own label (S11).
+
+DANGLING_LISTING = [
+    "docker",
+    "image",
+    "ls",
+    "--quiet",
+    "--filter",
+    "dangling=true",
+    "--filter",
+    "label=net.jsisques.homelab.smith.work-container",
+]
 
 
 def test_the_other_tags_and_the_none_images_of_the_repository_are_removed_after_the_run():
     def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "")
         if argv[1:3] == ["image", "ls"]:
             return Finished(0, "tree cur1\nold dead2\n<none> beef3\n")
         return Finished(0, "")
@@ -133,6 +147,8 @@ def test_the_other_tags_and_the_none_images_of_the_repository_are_removed_after_
 
 def test_the_current_tag_is_never_removed():
     def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "")
         if argv[1:3] == ["image", "ls"]:
             return Finished(0, "tree cur1\nold dead2\n<none> cur1\n")
         return Finished(0, "")
@@ -145,6 +161,8 @@ def test_the_current_tag_is_never_removed():
 
 def test_a_registry_port_is_not_taken_for_the_tag():
     def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "")
         if argv[1:3] == ["image", "ls"]:
             return Finished(0, "abc cur1\nold dead2\n")
         return Finished(0, "")
@@ -167,6 +185,8 @@ def test_a_registry_port_is_not_taken_for_the_tag():
 
 def test_an_image_without_a_tag_is_the_latest_one():
     def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "")
         if argv[1:3] == ["image", "ls"]:
             return Finished(0, "latest cur1\nold dead2\n")
         return Finished(0, "")
@@ -180,6 +200,8 @@ def test_an_image_without_a_tag_is_the_latest_one():
 
 def test_a_failing_image_removal_does_not_change_the_outcome():
     def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "")
         if argv[1:3] == ["image", "ls"]:
             return Finished(0, "tree cur1\nold dead2\n")
         if argv[1:3] == ["image", "rm"]:
@@ -195,6 +217,8 @@ def test_a_failing_image_removal_does_not_change_the_outcome():
 
 def test_a_failing_image_listing_does_not_change_the_outcome():
     def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "")
         if argv[1:3] == ["image", "ls"]:
             return Finished(1, "denied")
         return Finished(0, "done")
@@ -209,6 +233,8 @@ def test_a_failing_image_listing_does_not_change_the_outcome():
 
 def test_an_alias_of_the_current_image_is_kept():
     def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "")
         if argv[1:3] == ["image", "ls"]:
             return Finished(0, "tree cur1\nalias cur1\nold dead2\n")
         return Finished(0, "")
@@ -221,6 +247,8 @@ def test_an_alias_of_the_current_image_is_kept():
 
 def test_a_stray_output_line_never_names_the_current_tag():
     def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "")
         if argv[1:3] == ["image", "ls"]:
             return Finished(0, "WARNING: something odd\ntree cur1\n")
         return Finished(0, "")
@@ -236,6 +264,8 @@ def test_a_listing_without_the_current_tag_removes_nothing(caplog):
     # listing, the repository holds no image the daemon can prove it runs,
     # so no old image is removed (S10).
     def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "")
         if argv[1:3] == ["image", "ls"]:
             return Finished(0, "old dead2\n<none> beef3\n")
         return Finished(0, "done")
@@ -247,6 +277,115 @@ def test_a_listing_without_the_current_tag_removes_nothing(caplog):
     assert not any(argv[:3] == ["docker", "image", "rm"] for argv in argvs)
     assert "ghcr.io/jsisques/smith-work-container:tree" in caplog.text
     assert outcome.status == 0
+
+
+def test_the_dangling_images_with_the_label_are_removed_by_id_after_the_old_tags():
+    # An image whose tag moved to another image keeps the label of the work
+    # container and goes dangling: the listing of the repository no longer
+    # sees it, so the daemon lists it by its label and removes it by ID (S11).
+    def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "sha256:ddd\n")
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "tree cur1\nold dead2\n<none> beef3\n")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    docker(commands).run("smith-run-skills-7", Path("/w"), "skills", "Do it.")
+    argvs = [argv for argv, _ in commands.seen]
+    assert DANGLING_LISTING in argvs
+    removed = [argv for argv in argvs if argv[:3] == ["docker", "image", "rm"]]
+    assert ["docker", "image", "rm", "sha256:ddd"] in removed
+    assert not any("--force" in argv for argv in removed)
+    # After the old tags of the repository: the dangling listing and its
+    # removals come last.
+    assert argvs.index(DANGLING_LISTING) > argvs.index(
+        ["docker", "image", "rm", "ghcr.io/jsisques/smith-work-container:old"]
+    )
+    assert argvs.index(["docker", "image", "rm", "sha256:ddd"]) > argvs.index(DANGLING_LISTING)
+
+
+def test_an_id_already_removed_or_the_current_one_is_not_removed_again():
+    # The dangling listing can name an ID the first loop already removed, the
+    # current image, or the same ID twice: none is removed again or at all
+    # (S11, S3).
+    def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "beef3\ncur1\nsha256:ddd\nbeef3\n")
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "tree cur1\nold dead2\n<none> beef3\n")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    docker(commands).run("n", Path("/w"), "skills", "Do it.")
+    removed = [argv[-1] for argv, _ in commands.seen if argv[:3] == ["docker", "image", "rm"]]
+    assert removed == [
+        "ghcr.io/jsisques/smith-work-container:old",
+        "beef3",
+        "sha256:ddd",
+    ]
+
+
+def test_with_the_current_tag_absent_the_dangling_query_is_not_run():
+    # The pull of the tag may have failed (S10): with the tag absent from the
+    # listing the daemon removes nothing, and never even lists the dangling
+    # images (S11).
+    def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "sha256:ddd\n")
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "old dead2\n<none> beef3\n")
+        return Finished(0, "done")
+
+    commands = Commands(answer)
+    docker(commands).run("n", Path("/w"), "skills", "Do it.")
+    argvs = [argv for argv, _ in commands.seen]
+    assert not any("dangling=true" in argv for argv in argvs)
+    assert not any(argv[:3] == ["docker", "image", "rm"] for argv in argvs)
+
+
+def test_a_failing_dangling_listing_removes_nothing_and_does_not_change_the_outcome(caplog):
+    # A failed dangling listing removes nothing and leaves the run's Outcome
+    # alone, as a failed repository listing does (S10, S11).
+    def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(1, "denied")
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "tree cur1\nold dead2\n")
+        return Finished(0, "done")
+
+    commands = Commands(answer)
+    with caplog.at_level(logging.WARNING):
+        outcome = docker(commands).run("n", Path("/w"), "skills", "Do it.")
+    argvs = [argv for argv, _ in commands.seen]
+    assert any("dangling=true" in argv for argv in argvs)
+    removed = [argv for argv in argvs if argv[:3] == ["docker", "image", "rm"]]
+    assert removed == [["docker", "image", "rm", "ghcr.io/jsisques/smith-work-container:old"]]
+    assert "net.jsisques.homelab.smith.work-container" in caplog.text
+    assert outcome.status == 0
+    assert not outcome.quota
+
+
+def test_the_heartbeat_counts_the_dangling_listing_and_its_removals():
+    beats: list[None] = []
+
+    def beat() -> None:
+        beats.append(None)
+
+    def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "sha256:ddd\nsha256:eee\n")
+        if argv[1:3] == ["image", "ls"]:
+            return Finished(0, "tree cur1\nold dead2\n")
+        return Finished(0, "")
+
+    commands = Commands(answer)
+    container = Docker("ghcr.io/jsisques/smith-work-container:tree", ENV, run=commands, beat=beat)
+    container.run("n", Path("/w"), "skills", "Do it.")
+    # One beat after the repository listing and its removal, one after the
+    # dangling listing, and one after each of its two removals (S12): a
+    # removal can take up to its timeout, so the daemon must not look stuck.
+    assert len(beats) == 5
 
 
 def test_a_usage_limit_printed_early_in_the_output_is_not_a_quota():
@@ -294,6 +433,8 @@ def test_the_heartbeat_is_beat_after_the_listing_and_after_each_removal():
         beats.append(None)
 
     def answer(argv):
+        if "dangling=true" in argv:
+            return Finished(0, "")
         if argv[1:3] == ["image", "ls"]:
             return Finished(0, "tree cur1\nold dead2\nolder dead3\n")
         return Finished(0, "")
@@ -301,10 +442,10 @@ def test_the_heartbeat_is_beat_after_the_listing_and_after_each_removal():
     commands = Commands(answer)
     container = Docker("ghcr.io/jsisques/smith-work-container:tree", ENV, run=commands, beat=beat)
     container.run("n", Path("/w"), "skills", "Do it.")
-    # One beat after the listing and one after each of the two removals
-    # (S12): a removal can take up to its timeout, so the daemon must not
-    # look stuck while it waits.
-    assert len(beats) == 3
+    # One beat after the listing, one after each of the two removals, and one
+    # after the dangling listing, empty or not (S12): a removal can take up
+    # to its timeout, so the daemon must not look stuck while it waits.
+    assert len(beats) == 4
 
 
 def test_a_command_beats_while_it_runs_and_keeps_its_output(monkeypatch):

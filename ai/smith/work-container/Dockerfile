@@ -85,6 +85,9 @@ RUN --mount=type=cache,target=/root/.npm \
 
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 
+# The label the daemon removes the dangling images by, even untagged (ADR-0077, #221).
+LABEL net.jsisques.homelab.smith.work-container="1"
+
 ARG PNPM_VERSION
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

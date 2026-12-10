@@ -1876,9 +1876,15 @@ jobs:
           echo >> "$log.argv"
           env | sort > "$log.env.$1"
           if [ "$1" = image ] && [ "$2" = ls ]; then
-            # The listing the daemon reads: the tag it runs, an alias with
-            # the same ID, an old tag, and an untagged image (ADR-0077, #221).
-            printf '%s\n' 'ci sha256:aaa' 'alias sha256:aaa' '0ld7a9 sha256:bbb' '<none> sha256:ccc'
+            if printf '%s\n' "$@" | grep -q '^dangling=true$'; then
+              # An image whose tag moved keeps the label of the work
+              # container and goes dangling (ADR-0077, #221).
+              printf '%s\n' 'sha256:ddd'
+            else
+              # The listing the daemon reads: the tag it runs, an alias with
+              # the same ID, an old tag, and an untagged image (ADR-0077, #221).
+              printf '%s\n' 'ci sha256:aaa' 'alias sha256:aaa' '0ld7a9 sha256:bbb' '<none> sha256:ccc'
+            fi
           fi
           if [ "$1" = run ]; then
             work=$(printf '%s\n' "$@" | sed -n 's|^\(.*\):/workspace$|\1|p')
@@ -1999,8 +2005,15 @@ jobs:
             status=1
           fi
           if [ "$(fake argv | grep '^image rm ' | sort)" != \
-            "$(printf '%s\n' 'image rm ghcr.io/jsisques/smith-work-container:0ld7a9' 'image rm sha256:ccc' | sort)" ]; then
+            "$(printf '%s\n' 'image rm ghcr.io/jsisques/smith-work-container:0ld7a9' 'image rm sha256:ccc' 'image rm sha256:ddd' | sort)" ]; then
             echo "::error file=$runner::the old work container images were not removed after the run, or the current one was"
+            status=1
+          fi
+          # The image whose tag moved keeps the label of the work container
+          # and goes dangling: the daemon lists it by its label and removes
+          # it by ID, never forced (ADR-0077, #221).
+          if ! fake argv | grep -qx 'image ls --quiet --filter dangling=true --filter label=net.jsisques.homelab.smith.work-container'; then
+            echo "::error file=$runner::the dangling work container images are not listed by their label"
             status=1
           fi
           if [ -n "$(docker exec smith find /var/lib/smith-daemon/runs -mindepth 2 -maxdepth 2 2>/dev/null)" ]; then

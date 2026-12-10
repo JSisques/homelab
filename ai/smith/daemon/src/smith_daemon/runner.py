@@ -23,6 +23,11 @@ from smith_daemon.rules import quota_exhausted
 log = logging.getLogger("smith_daemon")
 
 LABEL = "smith.run=1"
+# The label of the work container image itself, set in its Dockerfile
+# (ADR-0077, #221): the daemon removes the dangling images with it, so an
+# image whose tag moved does not stay. Images built before the label existed
+# are not caught.
+WORK_CONTAINER_LABEL = "net.jsisques.homelab.smith.work-container"
 # The daemon's names, from the secrets of the LXC, and the names the tools in
 # the container read (ADR-0067).
 TOKENS = {
@@ -181,7 +186,10 @@ class Docker:
         docker refuses an image a container uses, so the image of a run in
         progress stays. Removes nothing unless the tag it runs is in the
         listing, and beats the heartbeat after the listing and after each
-        removal (S10, S12)."""
+        removal (S10, S12). It also removes the dangling images with the
+        work container's own label, by ID and never forced: an image whose
+        tag moved keeps the label, and the listing of the repository no
+        longer sees it (S11)."""
         # The tag is the part after the last `:` only when that `:` is after
         # the last `/`, or it is a registry port; with no tag, latest.
         colon, slash = self._image.rfind(":"), self._image.rfind("/")
@@ -215,13 +223,48 @@ class Docker:
                     repository,
                 )
                 return
+            removed_ids: set[str] = set()
             for line_tag, image_id in listed:
                 if line_tag == tag or image_id == current:
                     continue
                 ref = image_id if line_tag == "<none>" else f"{repository}:{line_tag}"
+                removed_ids.add(image_id)
                 removed = self._run(["docker", "image", "rm", ref], self._env, 60)
                 self._beat_heartbeat()
                 log.info("old image removed %s status=%s", ref, removed.status)
+            # An image whose tag moved to another image keeps the label of
+            # the work container and goes dangling: the listing of the
+            # repository no longer sees it (S11). The daemon removes those
+            # by ID, never forced, and never the current image nor one the
+            # loop above already removed.
+            dangling = self._run(
+                [
+                    "docker",
+                    "image",
+                    "ls",
+                    "--quiet",
+                    "--filter",
+                    "dangling=true",
+                    "--filter",
+                    f"label={WORK_CONTAINER_LABEL}",
+                ],
+                self._env,
+                60,
+            )
+            self._beat_heartbeat()
+            if dangling.status != 0:
+                log.warning(
+                    "image ls of the dangling images with label %s failed with status %s",
+                    WORK_CONTAINER_LABEL,
+                    dangling.status,
+                )
+            else:
+                for image_id in dict.fromkeys(dangling.output.split()):
+                    if image_id == current or image_id in removed_ids:
+                        continue
+                    removed = self._run(["docker", "image", "rm", image_id], self._env, 60)
+                    self._beat_heartbeat()
+                    log.info("dangling image removed %s status=%s", image_id, removed.status)
         except Exception as error:
             log.warning("cannot remove the old images of %s: %s", repository, error)
 
