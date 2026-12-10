@@ -16,6 +16,12 @@ Objective: the `smith` LXC keeps only the work container image tag its daemon ru
 - S7: "The `smith daemon` CI check, or a new one, covers the removal"
 - S8: "Documentation updated in the same PR, as the documentation policy requires"
 - S9: "Any new check is added in the same PR as the first code it checks (ADR-0023)"
+- S10 (L8): "A first run whose image pull fails still removes the old tag. The server then has no image until a later run pulls one."
+  - How: the daemon removes nothing unless the tag it runs is in the listing of its repository.
+- S11 (L8): "If a tag were moved to another image, the old image would lose its tag and this cleanup wouldn't see it."
+  - How: the image carries a label of its own, set in its Dockerfile; the daemon also removes the dangling images with that label, never forced. Assumption: images built before the label exists are not caught.
+- S12 (L8): "Each image rm can take up to 60 seconds, and the heartbeat isn't updated during it."
+  - How: the daemon beats the heartbeat after the listing and after each removal.
 
 ## Tasks
 
@@ -23,6 +29,8 @@ Objective: the `smith` LXC keeps only the work container image tag its daemon ru
 |----|-------|-------|------|-------|--------|--------|
 | T1 | S1-S6, S8 | `ai/smith/daemon/src/smith_daemon/runner.py`, `ai/smith/daemon/tests/test_runner_workspace.py`, `docs/domains/ai.md` | item 1 (deletes stored images; rebuilt by a pull) | delegated (full delegation mode) | done | cdd06dc |
 | T2 | S7, S9 | `.github/workflows/ci.yml` | item 5 (CI) | delegated (full delegation mode) | done | 79afe15 |
+| T3 | S10, S12 | `runner.py`, `test_runner_workspace.py`, `docs/domains/ai.md` | item 1 (deletes stored images) | delegated (full delegation mode) | done | 8067516 |
+| T4 | S11 | `ai/smith/work-container/Dockerfile`, `runner.py`, `test_runner_workspace.py`, `.github/workflows/ci.yml`, `docs/domains/ai.md` | items 1 and 5 | delegated (full delegation mode) | done | afaf568 |
 
 ## Log
 
@@ -33,3 +41,8 @@ Objective: the `smith` LXC keeps only the work container image tag its daemon ru
 - L5: T1 RED: 6 new tests failed (193 passed); GREEN: 199 passed, ruff check and format clean (re-run by the parent at the gate). Commit cdd06dc.
 - L6: T2: the fake docker answers `image ls`; two new assertions (removal right after `rm --force smith-run-skills-1`; exactly the old tag and `<none>` removed). Local proof is structural only (YAML parse, `bash -n`, a harness with right and wrong argv); the job itself runs only on GitHub CI. Commit 79afe15.
 - L7: Final verify (one pass over 2a123e4..HEAD): no blockers; S1-S6, S8, S9 met; S7 met by reading only (the job runs only on GitHub). Real Docker probe: `image ls` gives short IDs; `image rm` without `--force` refuses an image a container uses. Advisories, not fixed: a first run whose pull fails still removes the old tag; images left untagged by a moved tag are not listed under the repository; `image rm` calls do not beat the heartbeat. The verifier's two probes were added as tests (alias kept, stray line); 201 passed.
+- L8 (2026-12-10, user, verbatim): "Hay que hacer esto Gaps the verifier noted, which I didn't fix: - A first run whose image pull fails still removes the old tag. The server then has no image until a later run pulls one. - If a tag were moved to another image, the old image would lose its tag and this cleanup wouldn't see it. Your tags come from the folder's Git tree, so in practice they don't move. - Each image rm can take up to 60 seconds, and the heartbeat isn't updated during it. With several old tags that adds up to a few minutes, which could matter for SmithHeartbeatStale."
+- L9: The only label on the image is `org.opencontainers.image.source`, set at build (`smith-work-container.yml:55`) and shared by any image of the repository, so S11 needs a label of the work container's own.
+- L10: T3 done: no removal unless the current tag is listed; beats after the listing and each removal. 203 passed, ruff clean. Commit 8067516.
+- L11 (2026-12-10, user, verbatim): "Paralo ya continuaremos". T4 worker told to stop; its uncommitted edits stay in the worktree. Next: check `git status`/`git diff` against the T4 card (label `net.jsisques.homelab.smith.work-container="1"` in the final Dockerfile stage; dangling labelled images removed by ID after the tag loop under the same guards; CI fake answers `dangling=true` with `sha256:ddd`; docs), finish or redo T4, gate, commit; then one final verify over 2a123e4..HEAD, then the PR draft (approval pending; the user asked "crea la pr" before L8).
+- L12 (2026-12-10, user, verbatim): "Sigue". T4 finished: LABEL in the final Dockerfile stage (hadolint v2.15.1 clean); dangling labelled images removed by ID; CI fake and assertions checked with a harness (passes on the expected argv, fails without the `sha256:ddd` removal or the dangling listing). 208 passed, ruff clean. Commit afaf568.
