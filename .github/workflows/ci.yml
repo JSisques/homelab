@@ -475,6 +475,13 @@ jobs:
             echo "::error file=network/traefik/traefik/traefik.yaml::the routes of websecure take the domains '$domains', not the wildcard and homelab.jsisques.net"
             status=1
           fi
+          # A router's own `tls`, even `tls: {}`, replaces its entry point's,
+          # and a resolver there would request a certificate for its name.
+          own_tls=$(yq '.http.routers // {} | to_entries | .[] | select(.value | has("tls")) | .key' network/traefik/traefik/dynamic.yaml)
+          if [ -n "$own_tls" ]; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml::these routers set a tls of their own instead of the wildcard of websecure: $(xargs <<<"$own_tls")"
+            status=1
+          fi
           exit "$status"
       # Traefik, with the configuration from Git and no network, asks its
       # resolver for the wildcard certificate, the bare name included
@@ -494,6 +501,9 @@ jobs:
             fi
             sleep 1
           done
+          if [ -z "$requested" ]; then
+            docker logs traefik-acme 2>&1 | tail -n 30
+          fi
           docker rm -f traefik-acme >/dev/null
           if [ -z "$requested" ]; then
             echo "::error file=network/traefik/traefik/dynamic.yaml::Traefik does not ask its resolver for the certificate of *.homelab.jsisques.net and homelab.jsisques.net"
