@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -80,6 +81,118 @@ def test_auto_approvers_other_than_the_tag_fails():
     assert 'not exactly ["tag:subnet-router"]' in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("fixture", "route", "value"),
+    [
+        ("auto-approvers-subroute-tag.json", "192.168.0.0/25", '["tag:other"]'),
+        ("auto-approvers-subroute-group.json", "192.168.0.0/25", '["group:family"]'),
+        ("auto-approvers-supernet.json", "192.168.0.0/16", '["tag:other"]'),
+    ],
+)
+def test_an_overlapping_route_auto_approved_for_anyone_but_the_tag_fails(fixture, route, value):
+    result = run_check(FIXTURES / fixture)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f'autoApprovers.routes["{route}"]' in result.stderr
+    assert f"overlaps 192.168.0.0/24 and is {value}" in result.stderr
+    assert 'not exactly ["tag:subnet-router"]' in result.stderr
+
+
+def test_an_ipv4_mapped_route_key_for_anyone_but_the_tag_fails():
+    # A2: an IPv4-mapped IPv6 key is the IPv4 range it maps, so it overlaps
+    # the LAN like the IPv4 key does.
+    result = run_check(FIXTURES / "auto-approvers-ipv4-mapped.json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'autoApprovers.routes["::ffff:192.168.0.0/120"] overlaps 192.168.0.0/24' in result.stderr
+    assert 'not exactly ["tag:subnet-router"]' in result.stderr
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "192.168.0.5/32",
+        "192.168.0.5",
+        "[192.168.0.0/25]",
+        "192.168.0.5/24",
+        "192.168.1.0/23",
+        "0.0.0.0/0",
+        "::ffff:192.168.0.5",
+    ],
+)
+def test_any_lan_overlapping_key_form_for_another_tag_fails(tmp_path, key):
+    policy = {
+        "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+        "autoApprovers": {"routes": {"192.168.0.0/24": ["tag:subnet-router"], key: ["tag:other"]}},
+        "grants": [{"src": ["autogroup:owner"], "dst": ["192.168.0.0/24"], "ip": ["*"]}],
+    }
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(policy))
+    result = run_check(path)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f'autoApprovers.routes["{key}"] overlaps 192.168.0.0/24' in result.stderr
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "tag:subnet-router",
+        ["tag:subnet-router", "tag:subnet-router"],
+        ["tag:other", "tag:subnet-router"],
+        [],
+        None,
+    ],
+)
+def test_a_lan_subroute_value_other_than_exactly_the_tag_fails(tmp_path, value):
+    policy = {
+        "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+        "autoApprovers": {
+            "routes": {"192.168.0.0/24": ["tag:subnet-router"], "192.168.0.0/25": value}
+        },
+        "grants": [{"src": ["autogroup:owner"], "dst": ["192.168.0.0/24"], "ip": ["*"]}],
+    }
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(policy))
+    assert run_check(path).returncode == 1
+
+
+def test_an_auto_approved_route_key_that_is_not_a_route_fails_closed():
+    # The approver is the correct tag: the key itself is what fails the check.
+    result = run_check(FIXTURES / "auto-approvers-invalid-route.json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'autoApprovers.routes["not-a-route"] is not a valid route' in result.stderr
+
+
+def test_lan_subroutes_for_the_tag_and_non_overlapping_keys_pass():
+    # A LAN subroute for exactly the tag passes; a non-overlapping IPv4 key
+    # for another tag and an IPv6 key (A2: never overlapping) pass too.
+    result = run_check(FIXTURES / "auto-approvers-pass.json")
+    assert result.returncode == 0, result.stderr
+    assert "OK" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("fixture", "value"),
+    [
+        ("auto-approvers-exit-node.json", '["tag:subnet-router"]'),
+        ("auto-approvers-exit-node-member.json", '["autogroup:member"]'),
+        ("auto-approvers-exit-node-not-list.json", '"tag:subnet-router"'),
+    ],
+)
+def test_an_auto_approved_exit_node_fails(fixture, value):
+    # ADR-0082 allows no exit node: autoApprovers.exitNode must be absent or
+    # [], so anything else fails, whatever it holds.
+    result = run_check(FIXTURES / fixture)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "autoApprovers.exitNode" in result.stderr
+    assert "not absent or []" in result.stderr
+    assert f"autoApprovers.exitNode is {value}, not absent or []" in result.stderr
+
+
+def test_an_empty_auto_approved_exit_node_list_passes():
+    result = run_check(FIXTURES / "auto-approvers-exit-node-empty.json")
+    assert result.returncode == 0, result.stderr
+    assert "OK" in result.stdout
+
+
 def test_hujson_fails_with_a_clear_message():
     result = run_check(FIXTURES / "hujson.json")
     assert result.returncode == 2, result.stdout + result.stderr
@@ -101,3 +214,77 @@ def test_no_policy_file_is_a_usage_error():
     result = run_check()
     assert result.returncode == 2
     assert "usage" in result.stderr
+
+
+def _exit_policy(auto_approvers):
+    return {
+        "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+        "autoApprovers": auto_approvers,
+        "grants": [{"src": ["autogroup:owner"], "dst": ["192.168.0.0/24"], "ip": ["*"]}],
+    }
+
+
+ROUTES = {"192.168.0.0/24": ["tag:subnet-router"]}
+
+
+@pytest.mark.parametrize("value", [None, {}, "", False, 0, [""], ["autogroup:owner"]])
+def test_any_exit_node_value_but_empty_list_fails(tmp_path, value):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": ROUTES, "exitNode": value})))
+    result = run_check(path)
+    assert result.returncode == 1
+    assert "autoApprovers.exitNode is" in result.stderr
+
+
+@pytest.mark.parametrize("key", ["exitnode", "ExitNode", "EXITNODE"])
+def test_a_case_variant_exit_node_key_fails_even_when_empty(tmp_path, key):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": ROUTES, key: []})))
+    result = run_check(path)
+    assert result.returncode == 1
+    assert f'key "{key}" is a case variant of "exitNode"' in result.stderr
+
+
+@pytest.mark.parametrize("routes", [None, [], "x"])
+def test_an_exit_node_fails_even_when_routes_is_invalid(tmp_path, routes):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": routes, "exitNode": ["tag:x"]})))
+    result = run_check(path)
+    assert result.returncode == 1
+    assert 'autoApprovers.exitNode is ["tag:x"]' in result.stderr
+    assert "autoApprovers.routes is missing or not an object" in result.stderr
+
+
+def test_a_case_variant_routes_key_reports_the_variant_and_the_missing_routes(tmp_path):
+    # B1 (accepted, L6): the case variant is named before the missing-routes message.
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"Routes": ROUTES})))
+    result = run_check(path)
+    assert result.returncode == 1
+    assert 'key "Routes" is a case variant of "routes"' in result.stderr
+    assert "autoApprovers.routes is missing or not an object" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "::ffff:c0a8:5/128",
+        "[::ffff:192.168.0.5]",
+        "::FFFF:192.168.0.128/121",
+        "192.168.0.5/24",
+        "0.0.0.0/0",
+    ],
+)
+def test_more_lan_key_spellings_for_another_tag_fail(tmp_path, key):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": {**ROUTES, key: ["tag:other"]}})))
+    result = run_check(path)
+    assert result.returncode == 1
+    assert f'autoApprovers.routes["{key}"] overlaps 192.168.0.0/24' in result.stderr
+
+
+@pytest.mark.parametrize("key", ["::ffff:10.0.0.0/104", "fd7a:115c:a1e0::/48", "192.168.1.0/24"])
+def test_non_lan_keys_for_another_tag_pass(tmp_path, key):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": {**ROUTES, key: ["tag:other"]}})))
+    assert run_check(path).returncode == 0
