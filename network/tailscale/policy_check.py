@@ -9,7 +9,11 @@ advertises. This check fails the CI when that stops being true. It fails when:
 - a grants or acls rule whose destination can reach an address in
   192.168.0.0/24 ("*", an overlapping IP or CIDR, a hosts or ipsets alias
   resolving to one, a port suffix in an acls destination like host:port) has
-  a source other than exactly ["autogroup:owner"];
+  a source other than exactly ["autogroup:owner"]. An IPv6 destination that
+  can map to the LAN counts too: ::/0 or any network covering a whole
+  IPv4-mapped or 4via6 /96, an IPv4-mapped prefix such as
+  ::ffff:192.168.0.0/120, or a 4via6 prefix of fd7a:115c:a1e0:b1a::/64 whose
+  last 32 bits map into 192.168.0.0/24, whatever its site ID;
 - a destination or alias it cannot resolve: a tag, group, autogroup or user
   destination, an unknown alias, an "add"/"remove" ipset directive or a
   malformed entry. The check fails closed rather than guess;
@@ -40,6 +44,7 @@ from pathlib import Path
 
 LAN = ipaddress.ip_network("192.168.0.0/24")
 MAPPED_V4 = ipaddress.ip_network("::ffff:0:0/96")
+VIA_6 = ipaddress.ip_network("fd7a:115c:a1e0:b1a::/64")
 OWNER = ["autogroup:owner"]
 ROUTE = "192.168.0.0/24"
 ROUTE_TAG = "tag:subnet-router"
@@ -219,6 +224,34 @@ def _reaches_lan(networks):
     return networks is None or any(net.version == 4 and net.overlaps(LAN) for net in networks)
 
 
+def _maps_to_lan(network):
+    """True when a destination network can reach the LAN, IPv6 included.
+
+    An IPv6 network reaches it through the two prefixes that embed an IPv4
+    address in their last 32 bits: IPv4-mapped (::ffff:0:0/96) and 4via6
+    (fd7a:115c:a1e0:b1a::/64, a 16-bit site ID then the IPv4 address). A
+    network covering a whole /96 of either, such as ::/0, reaches every IPv4
+    address; a narrower one reaches the IPv4 range its last 32 bits map.
+    """
+    if network.version == 4:
+        return network.overlaps(LAN)
+    for prefix in (MAPPED_V4, VIA_6):
+        if not network.overlaps(prefix):
+            continue
+        if network.prefixlen < 96:
+            return True
+        low_bits = int(network.network_address) & 0xFFFFFFFF
+        if ipaddress.ip_network((low_bits, network.prefixlen - 96)).overlaps(LAN):
+            return True
+    return False
+
+
+def _destination_reaches_lan(networks):
+    """True when a resolved grants or acls destination reaches the LAN: "*",
+    or a network that can map to it."""
+    return networks is None or any(_maps_to_lan(net) for net in networks)
+
+
 def _check_rule(section, index, rule, policy):
     """The violations of one grants or acls rule."""
     label = f"{section}[{index}]"
@@ -240,7 +273,7 @@ def _check_rule(section, index, rule, policy):
         except Unresolvable:
             unresolvable.append(entry)
             continue
-        if reaching is None and _reaches_lan(networks):
+        if reaching is None and _destination_reaches_lan(networks):
             reaching = entry
     for entry in unresolvable:
         violations.append(

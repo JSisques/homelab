@@ -27,6 +27,74 @@ def test_a_destination_outside_the_lan_from_anyone_passes():
 
 
 @pytest.mark.parametrize(
+    "destination",
+    [
+        "2001:db8::/32",
+        "::ffff:10.0.0.0/104",
+        # 4via6 site 7, 10.0.0.0/8: a 4via6 prefix of another IPv4 range.
+        "fd7a:115c:a1e0:b1a:0:7:a00:0/104",
+    ],
+)
+def test_an_ipv6_destination_that_does_not_map_to_the_lan_passes(tmp_path, destination):
+    policy = {
+        "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+        "autoApprovers": {"routes": {"192.168.0.0/24": ["tag:subnet-router"]}},
+        "grants": [{"src": ["autogroup:member"], "dst": [destination], "ip": ["*"]}],
+    }
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(policy))
+    result = run_check(path)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("destination", "fails"),
+    [
+        ("fd00::/8", True),
+        ("::/64", True),
+        ("fd7a:115c:a1e0:b1a::/72", True),
+        ("fd7a:115c:a1e0:b1a:0:7::/96", True),
+        ("fd7a:115c:a1e0:b1a:0:7:8000:0/97", True),
+        ("fd7a:115c:a1e0:b1a:0:7::/97", False),
+        ("::ffff:128.0.0.0/97", True),
+        ("::ffff:0:0/97", False),
+        ("[::ffff:192.168.0.7]", True),
+        # IPv4-compatible, not mapped by Tailscale.
+        ("::/96", False),
+        # Next to the 4via6 /64, not in it.
+        ("fd7a:115c:a1e0:b1b::/64", False),
+    ],
+)
+def test_ipv6_boundaries_of_the_lan_mapping(tmp_path, destination, fails):
+    policy = {
+        "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+        "autoApprovers": {"routes": {"192.168.0.0/24": ["tag:subnet-router"]}},
+        "grants": [{"src": ["autogroup:member"], "dst": [destination], "ip": ["*"]}],
+    }
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(policy))
+    result = run_check(path)
+    assert (result.returncode != 0) is fails, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "destination",
+    ["::/0:*", "[::ffff:192.168.0.1]:22", "fd7a:115c:a1e0:b1a:0:7:c0a8:0/120:80,443"],
+)
+def test_an_acls_ipv6_destination_with_ports_reaching_the_lan_fails(tmp_path, destination):
+    policy = {
+        "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+        "autoApprovers": {"routes": {"192.168.0.0/24": ["tag:subnet-router"]}},
+        "acls": [{"action": "accept", "src": ["autogroup:member"], "dst": [destination]}],
+    }
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(policy))
+    result = run_check(path)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "reaches 192.168.0.0/24" in result.stderr
+
+
+@pytest.mark.parametrize(
     ("fixture", "destination"),
     [
         ("lan-wildcard.json", "*"),
@@ -35,6 +103,10 @@ def test_a_destination_outside_the_lan_from_anyone_passes():
         ("lan-hosts-alias.json", "lan"),
         ("lan-ipset.json", "ipset:lan"),
         ("lan-acls-port.json", "192.168.0.0/24:80,443"),
+        # IPv6 forms that can map to the LAN (#256).
+        ("lan-ipv6-any.json", "::/0"),
+        ("lan-ipv4-mapped.json", "::ffff:192.168.0.0/120"),
+        ("lan-4via6.json", "fd7a:115c:a1e0:b1a:0:7:c0a8:0/120"),
     ],
 )
 def test_a_rule_reaching_the_lan_from_anyone_but_the_owner_fails(fixture, destination):
