@@ -83,6 +83,14 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-dy
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-traefik-acceptance-criteria).
 
+### Routes of the shared Traefik ([#213](https://github.com/JSisques/homelab/issues/213))
+
+- [ ] Every route opens by name over HTTPS from the LAN and the VPN, with no certificate warning: Grafana, Prometheus, Alertmanager, both AdGuard Home web interfaces and Proxmox.
+- [ ] Each name resolves to `192.168.0.210` on both AdGuard replicas.
+- [ ] A route added to the list reaches Traefik and AdGuard with one deploy, and nothing else is edited.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-routes-acceptance-criteria).
+
 ### Tailscale alert ([#207](https://github.com/JSisques/homelab/issues/207))
 
 Stopping `tailscaled` cuts the Tailscale path while the check runs, so run it from a machine on the LAN, not through Tailscale.

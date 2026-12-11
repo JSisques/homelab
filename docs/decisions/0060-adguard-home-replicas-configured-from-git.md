@@ -9,7 +9,7 @@
 |-------|----------|
 | LXC containers | `adguard-home-1`, the primary: CT `203`, `192.168.0.203`. `adguard-home-2`, the replica, with `adguard-home-sync`: CT `204`, `192.168.0.204`. 1 core, 512 MiB and 8 GB of disk each ([ADR-0022](0022-ip-addressing-plan.md)) |
 | `engram` | CT `205`, `192.168.0.205` is reserved for the `engram` LXC, so its name can be resolved before it exists |
-| Primary configuration | `network/adguard-home-1/adguard-home/AdGuardHome.yaml` replaces the configuration of the primary on every start of its container. A change made in its web interface lasts only until the next restart |
+| Primary configuration | `network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2`, rendered by the deploy, replaces the configuration of the primary on every start of its container. A change made in its web interface lasts only until the next restart |
 | Replica configuration | `network/adguard-home-2/adguard-home/AdGuardHome.yaml` holds only the user and the listening addresses, and is copied only when the replica has no configuration yet. From then on, `adguard-home-sync` copies the primary's settings, upstreams, filters and rewrites to it at start and every 5 minutes |
 | Admin user | `admin` on both, with the password in two `.env` keys: `ADGUARD_ADMIN_PASSWORD`, which `adguard-home-sync` logs in with, and `ADGUARD_ADMIN_PASSWORD_HASH`, its bcrypt hash, which is what AdGuard Home reads ([ADR-0034](0034-per-lxc-secrets.md)) |
 | Network | Both containers use the network of their LXC, so DNS answers on port `53` of the LXC's address, and the query log shows the address of each client |

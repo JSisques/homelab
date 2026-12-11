@@ -1,0 +1,20 @@
+# The check of the routes of the shared Traefik (ADR-0084, #213), run by the
+# CI on the list in network/lxc.yaml and the configuration rendered from it.
+# A stdlib-only script: it adds no dependency.
+[project]
+name = "traefik-routes"
+version = "0.0.0"
+description = "Checks the list of routes of the shared Traefik and the configuration rendered from it."
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "PTH"]

@@ -151,3 +151,38 @@ all:
           - source: 192.168.0.0/24
             port: 443
             comment: The shared Traefik, from the LAN (#212)
+      # The routes under homelab.jsisques.net (ADR-0084, #213). Adding a
+      # service is one entry here and one deploy: Traefik's routers
+      # (network/traefik/traefik/dynamic.yaml.j2) and the AdGuard Home
+      # rewrites to this LXC (network/adguard-home-1/adguard-home/
+      # AdGuardHome.yaml.j2) are rendered from it, and homepage (#214) and the
+      # blackbox probes (#215) read it. Each entry:
+      #   name: one label under homelab.jsisques.net, which the wildcard
+      #     certificate covers
+      #   backend: {scheme: http or https, address, port}, plus
+      #     insecure_skip_verify: true for an https backend whose certificate
+      #     is not verified, for that backend only
+      #   homepage: true to show it on homepage; absent means it is not shown
+      #   own_traefik: true for a name served by its own Traefik, with no
+      #     backend: no router and no rewrite is rendered for it
+      # The CI fails on two routes with one name, a name outside the domain, or
+      # a backend that skips TLS verification without the mark
+      # (network/routes/routes_check.py). See docs/domains/network.md#routes.
+      routes:
+        - name: grafana.homelab.jsisques.net
+          backend: {scheme: http, address: 192.168.0.202, port: 3000}
+        - name: prometheus.homelab.jsisques.net
+          backend: {scheme: http, address: 192.168.0.202, port: 9090}
+        - name: alertmanager.homelab.jsisques.net
+          backend: {scheme: http, address: 192.168.0.202, port: 9093}
+        - name: adguard-home-1.homelab.jsisques.net
+          backend: {scheme: http, address: 192.168.0.203, port: 80}
+        - name: adguard-home-2.homelab.jsisques.net
+          backend: {scheme: http, address: 192.168.0.204, port: 80}
+        # Its certificate is the self-signed one of the Proxmox host.
+        - name: proxmox.homelab.jsisques.net
+          backend: {scheme: https, address: 192.168.0.200, port: 8006, insecure_skip_verify: true}
+        # Behind its own Traefik, with its rewrite to 192.168.0.205 written in
+        # the primary's AdGuard Home file (ADR-0057).
+        - name: engram.homelab.jsisques.net
+          own_traefik: true
