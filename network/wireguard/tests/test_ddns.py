@@ -481,3 +481,49 @@ def test_unwritable_metric_fails_the_run_and_keeps_the_write_in_the_log(cloudfla
     assert result.stderr.startswith("wireguard-ddns: cannot write ")
     assert result.stderr.count("\n") == 1
     assert "Traceback" not in result.stderr
+
+
+def test_missing_textfile_directory_fails_with_one_line(cloudflare, secrets):
+    textfile_dir(secrets).rmdir()
+    env = dict(
+        os.environ,
+        SECRETS_FILE=str(secrets),
+        CLOUDFLARE_API_URL=f"{cloudflare.url}/client/v4",
+        DDNS_TRACE_URL=f"{cloudflare.url}/cdn-cgi/trace",
+        TEXTFILE_DIR=str(secrets.parent / "missing"),
+    )
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)], env=env, capture_output=True, text=True, timeout=30
+    )
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("wireguard-ddns: cannot write ")
+    assert result.stderr.count("\n") == 1
+
+
+@pytest.mark.skipif(not hasattr(os, "umask"), reason="POSIX file modes")
+def test_metric_is_readable_by_alloy_under_a_restrictive_umask(cloudflare, secrets):
+    # Alloy reads the file as another user, whatever umask the run has.
+    old = os.umask(0o077)
+    try:
+        result = run(cloudflare, secrets)
+    finally:
+        os.umask(old)
+
+    assert result.returncode == 0, result.stderr
+    mode = (textfile_dir(secrets) / "wireguard-ddns.prom").stat().st_mode & 0o777
+    assert mode == 0o644
+
+
+def test_a_leftover_temporary_file_is_replaced(cloudflare, secrets):
+    directory = textfile_dir(secrets)
+    (directory / ".wireguard-ddns.prom.tmp").write_text("half a file")
+    (directory / "wireguard-ddns.prom").write_text(f"{METRIC} 1000\n")
+
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 0, result.stderr
+    assert published(secrets) > 1000
+    assert sorted(path.name for path in directory.iterdir()) == ["wireguard-ddns.prom"]
