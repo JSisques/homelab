@@ -9,6 +9,11 @@
     "codegraph": {
       "type": "local",
       "command": ["codegraph", "serve", "--mcp"]
+    },
+    "playwright": {
+      "type": "local",
+      "command": ["playwright-mcp", "--config", "/usr/local/etc/playwright-mcp.json"],
+      "environment": { "PLAYWRIGHT_BROWSERS_PATH": "/opt/ms-playwright" }
     }
   },
   "agent": {

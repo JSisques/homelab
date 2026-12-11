@@ -1,6 +1,6 @@
 # ADR-0078: A tool joins the smith work container only if it runs inside it and sends nothing out; language servers and a local Playwright are the first
 
-- **Status:** Accepted. Amends [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md). Amended by [ADR-0090](0090-smith-checks-types-with-the-repository-commands-not-language-servers.md): no language servers, since OpenCode 2 runs none
+- **Status:** Accepted. Amends [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md). Amended by [ADR-0090](0090-smith-checks-types-with-the-repository-commands-not-language-servers.md): no language servers, since OpenCode 2 runs none. Amended by [ADR-0091](0091-playwright-in-the-smith-work-container.md): Playwright is in the work container image, not a second one
 - **Date:** 2026-12-03
 
 ## Decision
