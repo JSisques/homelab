@@ -19,6 +19,8 @@ advertises. This check fails the CI when that stops being true. It fails when:
 - any other autoApprovers.routes key that parses as a CIDR or IP and overlaps
   192.168.0.0/24 is not exactly ["tag:subnet-router"], or that does not parse
   as a route at all: the check fails closed rather than guess;
+- autoApprovers.exitNode is anything but absent or an empty list: ADR-0082
+  allows no exit node;
 - a key spelled in another case than the key the check reads, at the top
   level, in a rule or in a container it reads, or a key duplicated in
   another case: Tailscale decodes policy keys case-insensitively, so such
@@ -287,13 +289,26 @@ def _check_tag_owners(policy):
 
 def _check_auto_approvers(policy):
     auto_approvers = policy.get("autoApprovers")
-    routes = auto_approvers.get("routes") if isinstance(auto_approvers, dict) else None
-    if not isinstance(routes, dict):
+    if not isinstance(auto_approvers, dict):
         return [
             "autoApprovers.routes is missing or not an object;"
             ' autoApprovers.routes["192.168.0.0/24"] must be exactly ["tag:subnet-router"]'
         ]
-    violations = _case_conflicts(auto_approvers, ("routes",), "autoApprovers")
+    violations = _case_conflicts(auto_approvers, ("routes", "exitNode"), "autoApprovers")
+    # ADR-0082 allows no exit node: the key must be absent or [], so anything
+    # else it holds approves one and fails the check.
+    if "exitNode" in auto_approvers and auto_approvers["exitNode"] != []:
+        violations.append(
+            f"autoApprovers.exitNode is {json.dumps(auto_approvers['exitNode'])},"
+            " not absent or [] (no exit node, ADR-0082)"
+        )
+    routes = auto_approvers.get("routes")
+    if not isinstance(routes, dict):
+        violations.append(
+            "autoApprovers.routes is missing or not an object;"
+            ' autoApprovers.routes["192.168.0.0/24"] must be exactly ["tag:subnet-router"]'
+        )
+        return violations
     violations.extend(_case_conflicts(routes, (ROUTE,), "autoApprovers.routes"))
     approvers = routes.get(ROUTE)
     if approvers != [ROUTE_TAG]:

@@ -111,6 +111,30 @@ def test_lan_subroutes_for_the_tag_and_non_overlapping_keys_pass():
     assert "OK" in result.stdout
 
 
+@pytest.mark.parametrize(
+    ("fixture", "value"),
+    [
+        ("auto-approvers-exit-node.json", '["tag:subnet-router"]'),
+        ("auto-approvers-exit-node-member.json", '["autogroup:member"]'),
+        ("auto-approvers-exit-node-not-list.json", '"tag:subnet-router"'),
+    ],
+)
+def test_an_auto_approved_exit_node_fails(fixture, value):
+    # ADR-0082 allows no exit node: autoApprovers.exitNode must be absent or
+    # [], so anything else fails, whatever it holds.
+    result = run_check(FIXTURES / fixture)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "autoApprovers.exitNode" in result.stderr
+    assert "not absent or []" in result.stderr
+    assert f"autoApprovers.exitNode is {value}, not absent or []" in result.stderr
+
+
+def test_an_empty_auto_approved_exit_node_list_passes():
+    result = run_check(FIXTURES / "auto-approvers-exit-node-empty.json")
+    assert result.returncode == 0, result.stderr
+    assert "OK" in result.stdout
+
+
 def test_hujson_fails_with_a_clear_message():
     result = run_check(FIXTURES / "hujson.json")
     assert result.returncode == 2, result.stdout + result.stderr
