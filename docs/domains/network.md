@@ -215,7 +215,7 @@ The key is only needed for the first join: it is spent once the node has joined,
 
 The `tailscale_acl` resource owns the whole policy file, and the split DNS resource owns the nameservers of the domain. Every deploy reads them from the tailnet, so a change made in the admin console shows as a difference in the next `tofu plan`, and the apply reverts it to the files in Git. To keep a change, commit it to [`network/tailscale/policy.json`](../../network/tailscale/policy.json) or to [`tailscale.tf`](../../tailscale.tf).
 
-The `Python` CI check runs [`policy_check.py`](../../network/tailscale/policy_check.py) on the policy file, with a test per rule: it fails when a `grants` or `acls` rule that can reach `192.168.0.0/24` has a source other than exactly `["autogroup:owner"]`, when it cannot resolve a destination or a `hosts`/`ipsets` alias — it fails closed — when `autogroup:danger-all` appears anywhere, or when `tagOwners["tag:subnet-router"]` or `autoApprovers.routes["192.168.0.0/24"]` are not exactly the owner-only values ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md), [ADR-0023](../decisions/0023-ci-checks.md)). A key spelled in another case — the legacy `ACLs`/`Users`/`Ports` form — fails closed too: Tailscale decodes policy keys case-insensitively, so a differently cased key, or one duplicated in another case, is ambiguous. It reads plain JSON only: a HuJSON file (comments, trailing commas) fails with a clear message. Run it locally with `python3 network/tailscale/policy_check.py network/tailscale/policy.json`, or through Docker as [repository.md](../repository.md) lists.
+The `Python` CI check runs [`policy_check.py`](../../network/tailscale/policy_check.py) on the policy file, with a test per rule: it fails when a `grants` or `acls` rule that can reach `192.168.0.0/24` has a source other than exactly `["autogroup:owner"]`, when it cannot resolve a destination or a `hosts`/`ipsets` alias — it fails closed — when `autogroup:danger-all` appears anywhere, when `tagOwners["tag:subnet-router"]` or `autoApprovers.routes["192.168.0.0/24"]` are not exactly the owner-only values, when any other `autoApprovers.routes` key overlapping `192.168.0.0/24` — a subnet such as `192.168.0.0/25`, a supernet, or an IPv4-mapped IPv6 key such as `::ffff:192.168.0.0/120`, which counts as the IPv4 range it maps — is approved for anything other than exactly `["tag:subnet-router"]`, a key that is not a valid route at all failing closed, or when `autoApprovers.exitNode` holds anything other than absent or `[]`, since ADR-0082 allows no exit node ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md), [ADR-0023](../decisions/0023-ci-checks.md)). A key spelled in another case — the legacy `ACLs`/`Users`/`Ports` form — fails closed too: Tailscale decodes policy keys case-insensitively, so a differently cased key, or one duplicated in another case, is ambiguous. It reads plain JSON only: a HuJSON file (comments, trailing commas) fails with a clear message. Run it locally with `python3 network/tailscale/policy_check.py network/tailscale/policy.json`, or through Docker as [repository.md](../repository.md) lists.
 
 ### Create the OAuth client
 
@@ -223,6 +223,16 @@ Once, before the deploy of the release that adds it ([ADR-0082](../decisions/008
 
 1. In the admin console, create an OAuth client with the `policy_file` and `dns` scopes. Tailscale requires `devices:core:read` and `devices:posture_attributes` alongside `policy_file` ([trust credentials](https://tailscale.com/kb/1623/trust-credentials#scopes)).
 2. Save its ID and secret as `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET` in the `.env` of the control LXC.
+3. Check that the tailnet policy is still the default one: in the admin console, open **Access controls**. `tailscale_acl` creates the policy only if the tailnet policy is still the default one (the provider sends the ETag `ts-default`); if it is not, the first apply fails with a 412: `Overwrite Protected`, `You are trying to overwrite a non-default policy. Please import the ACL first or set overwrite_existing_content = true.`
+
+   If it is not the default one, either reset it in the admin console (delete the policy file contents and select **Reset to default**), or import it into the state from the control LXC, with the `.env` loaded (`TF_ENCRYPTION`, required for any tofu command that touches state):
+
+   ```bash
+   set -a; . ./.env; set +a
+   tofu import tailscale_acl.policy acl
+   ```
+
+   The provider ignores the ID; `tailscale_acl.policy` is the address in [`tailscale.tf`](../../tailscale.tf). Either way the deploy then writes `network/tailscale/policy.json`, as [Git wins](#git-wins) describes. `overwrite_existing_content` stays unset in `tailscale.tf` on purpose: failing is the safe default.
 
 ### Check the tailnet acceptance criteria
 

@@ -16,6 +16,13 @@ advertises. This check fails the CI when that stops being true. It fails when:
 - autogroup:danger-all appears anywhere in the file;
 - tagOwners["tag:subnet-router"] is not exactly ["autogroup:owner"];
 - autoApprovers.routes["192.168.0.0/24"] is not exactly ["tag:subnet-router"];
+- any other autoApprovers.routes key that parses as a CIDR or IP and overlaps
+  192.168.0.0/24 — an IPv4-mapped IPv6 key counts as the IPv4 range it maps,
+  so ::ffff:192.168.0.0/120 is 192.168.0.0/24 — is not exactly
+  ["tag:subnet-router"], or that does not parse as a route at all: the check
+  fails closed rather than guess;
+- autoApprovers.exitNode is anything but absent or an empty list: ADR-0082
+  allows no exit node;
 - a key spelled in another case than the key the check reads, at the top
   level, in a rule or in a container it reads, or a key duplicated in
   another case: Tailscale decodes policy keys case-insensitively, so such
@@ -32,6 +39,7 @@ import sys
 from pathlib import Path
 
 LAN = ipaddress.ip_network("192.168.0.0/24")
+MAPPED_V4 = ipaddress.ip_network("::ffff:0:0/96")
 OWNER = ["autogroup:owner"]
 ROUTE = "192.168.0.0/24"
 ROUTE_TAG = "tag:subnet-router"
@@ -282,15 +290,42 @@ def _check_tag_owners(policy):
     return violations
 
 
+def _as_ipv4(network):
+    """The IPv4 network an autoApprovers route key maps to, or itself.
+
+    A key inside ::ffff:0:0/96 is the IPv4 range it maps
+    (::ffff:192.168.0.0/120 is 192.168.0.0/24); any other IPv6 network is
+    not IPv4 and never overlaps the LAN.
+    """
+    if network.version == 6 and network.subnet_of(MAPPED_V4):
+        return ipaddress.ip_network(
+            f"{network.network_address.ipv4_mapped}/{network.prefixlen - 96}"
+        )
+    return network
+
+
 def _check_auto_approvers(policy):
     auto_approvers = policy.get("autoApprovers")
-    routes = auto_approvers.get("routes") if isinstance(auto_approvers, dict) else None
-    if not isinstance(routes, dict):
+    if not isinstance(auto_approvers, dict):
         return [
             "autoApprovers.routes is missing or not an object;"
             ' autoApprovers.routes["192.168.0.0/24"] must be exactly ["tag:subnet-router"]'
         ]
-    violations = _case_conflicts(auto_approvers, ("routes",), "autoApprovers")
+    violations = _case_conflicts(auto_approvers, ("routes", "exitNode"), "autoApprovers")
+    # ADR-0082 allows no exit node: the key must be absent or [], so anything
+    # else it holds approves one and fails the check.
+    if "exitNode" in auto_approvers and auto_approvers["exitNode"] != []:
+        violations.append(
+            f"autoApprovers.exitNode is {json.dumps(auto_approvers['exitNode'])},"
+            " not absent or [] (no exit node, ADR-0082)"
+        )
+    routes = auto_approvers.get("routes")
+    if not isinstance(routes, dict):
+        violations.append(
+            "autoApprovers.routes is missing or not an object;"
+            ' autoApprovers.routes["192.168.0.0/24"] must be exactly ["tag:subnet-router"]'
+        )
+        return violations
     violations.extend(_case_conflicts(routes, (ROUTE,), "autoApprovers.routes"))
     approvers = routes.get(ROUTE)
     if approvers != [ROUTE_TAG]:
@@ -298,6 +333,19 @@ def _check_auto_approvers(policy):
         violations.append(
             f'autoApprovers.routes["{ROUTE}"] is {got}, not exactly ["tag:subnet-router"]'
         )
+    for key, value in routes.items():
+        if key == ROUTE:
+            continue
+        networks = _networks(key)
+        if networks is None:
+            # Whether the key overlaps the LAN cannot be decided from it, so
+            # the check fails closed on it.
+            violations.append(f'autoApprovers.routes["{key}"] is not a valid route')
+        elif _reaches_lan([_as_ipv4(net) for net in networks]) and value != [ROUTE_TAG]:
+            violations.append(
+                f'autoApprovers.routes["{key}"] overlaps {LAN} and is'
+                f' {json.dumps(value)}, not exactly ["tag:subnet-router"]'
+            )
     return violations
 
 
