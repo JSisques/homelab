@@ -73,7 +73,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Amended by ADR-0069, ADR-0071, ADR-0086 |
 | [0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md) | The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder | Amended by ADR-0069, ADR-0073, ADR-0077 |
 | [0068](0068-smith-daemon-service-and-rules.md) | smith's daemon is a systemd service with Debian's python3-cryptography, and reads who changed an issue from its timeline and its edit history | Amended by ADR-0070, ADR-0071 |
-| [0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md) | The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude | Amended by ADR-0078 |
+| [0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md) | The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude | Amended by ADR-0078 and ADR-0090 |
 | [0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md) | smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts | Amended by ADR-0074, ADR-0080 |
 | [0071](0071-smith-notifies-on-telegram-and-logs-json-by-issue.md) | smith notifies the owner on Telegram through Squid, and logs one JSON line per event with the issue and the tokens of each run | Accepted |
 | [0072](0072-smith-heartbeat-and-probes-of-release-3.md) | smith's heartbeat is a file its daemon beats and a root timer publishes, and the blackbox exporter resolves names with AdGuard Home | Accepted |
@@ -82,7 +82,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0075](0075-dns-01-without-a-local-propagation-check.md) | The DNS-01 challenge waits for Cloudflare instead of checking the TXT record from the LAN | Accepted |
 | [0076](0076-post-release-checks-archived-per-release.md) | Post-release checks are archived per release, under the release that brought each change | Accepted |
 | [0077](0077-smith-work-container-image-holds-only-what-it-runs.md) | The smith work container image holds only what it runs, below a size CI enforces | Accepted |
-| [0078](0078-tools-of-the-smith-work-container.md) | A tool joins the smith work container only if it runs inside it and sends nothing out; language servers and a local Playwright are the first | Accepted |
+| [0078](0078-tools-of-the-smith-work-container.md) | A tool joins the smith work container only if it runs inside it and sends nothing out; language servers and a local Playwright are the first | Amended by ADR-0090 |
 | [0079](0079-deploy-progress-while-a-release-is-applied.md) | The deploy agent publishes its progress while it applies a release | Accepted |
 | [0080](0080-redo-a-smith-issue-by-closing-its-pull-request.md) | The owner asks smith to redo an issue by closing its pull request without merging it | Accepted |
 | [0081](0081-release-4-builds-the-rest-of-network.md) | Release 4 builds the rest of `network`, starting with Tailscale | Accepted |
@@ -94,6 +94,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0087](0087-deploy-progress-textfile.md) | The agent writes its progress to `deploy-progress.prom` at every step of a deploy | Amended by ADR-0088 |
 | [0088](0088-deploy-progress-per-lxc.md) | An Ansible callback publishes which LXC each playbook of a deploy has finished | Accepted |
 | [0089](0089-slow-ci-checks-run-only-when-their-paths-change.md) | The slow CI checks run only when a pull request touches what they check | Accepted |
+| [0090](0090-smith-checks-types-with-the-repository-commands-not-language-servers.md) | smith checks types with the repository's own commands, not with language servers | Accepted |
 
 ## Statuses
 
