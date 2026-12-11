@@ -1586,7 +1586,7 @@ jobs:
           fi
       # The Playwright MCP server, started with the command and environment
       # OpenCode starts it with, opens only the container's own servers
-      # (ADR-0090). With no network, one server answers on localhost and as
+      # (ADR-0091). With no network, one server answers on localhost and as
       # outside.test, which --add-host points at the same address, so a request
       # the browser let out would reach it: it must get none. It also stands in
       # for the egress proxy, which the daemon passes in HTTPS_PROXY and

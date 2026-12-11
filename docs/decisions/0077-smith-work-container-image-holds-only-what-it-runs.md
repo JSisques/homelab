@@ -1,6 +1,6 @@
 # ADR-0077: The smith work container image holds only what it runs, below a size CI enforces
 
-- **Status:** Accepted. Amends [ADR-0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md)
+- **Status:** Accepted. Amends [ADR-0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md). Amended by [ADR-0091](0091-playwright-in-the-smith-work-container.md): the limit is 2 GB
 - **Date:** 2026-12-03
 
 ## Decision
@@ -16,6 +16,8 @@ The image of [`ai/smith/work-container/`](../../ai/smith/work-container/) holds 
 | The `smith work container` CI check fails, naming the size and the limit, when the image is larger than its limit | [#222](https://github.com/JSisques/homelab/issues/222) |
 
 Amended by [#220](https://github.com/JSisques/homelab/issues/220): only the pinned pnpm runs with no download. A clone whose `packageManager` asks for another version downloads it at run time through the egress proxy, as `registry.npmjs.org` is already allowed, and with no network fails naming it. corepack saves no space: pnpm 12 runs a native binary of 59 MB, which the image keeps in corepack's cache.
+
+Amended by [ADR-0091](0091-playwright-in-the-smith-work-container.md): the limit rises to 2 GB for Playwright's browser, which adds 534 MB to an image of 1,424 MB, measured with `du -sxm /` in a container of it.
 
 Every version stays pinned and read by Renovate. How each rule is done is decided in the PR of its issue, and written in the docs of the image; a choice that changes this ADR amends it.
 

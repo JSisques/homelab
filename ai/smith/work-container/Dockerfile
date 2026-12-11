@@ -29,7 +29,7 @@ ARG CLAUDE_CODE_VERSION=2.1.333
 ARG CODEGRAPH_VERSION=1.6.7
 # The Playwright MCP server pins its playwright-core exactly, and
 # playwright-core's browsers.json names the Chromium it runs, so this version
-# pins the browser too (ADR-0090).
+# pins the browser too (ADR-0091).
 # renovate: datasource=npm depName=@playwright/mcp
 ARG PLAYWRIGHT_MCP_VERSION=0.0.87
 
@@ -89,7 +89,7 @@ RUN --mount=type=cache,target=/root/.npm \
   && rm -r "$codegraph_lib/web-tree-sitter/debug" "$codegraph_lib/web-tree-sitter/lib"
 
 # Only Chrome Headless Shell, the build Playwright runs headless, and not the
-# full Chromium (ADR-0090). It is downloaded here, while the image is built,
+# full Chromium (ADR-0091). It is downloaded here, while the image is built,
 # into the folder the work container reads it from, so a run downloads
 # nothing. Playwright also installs ffmpeg, 6 MB, which only records videos.
 FROM npm AS playwright
@@ -111,7 +111,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # git for the clone the daemon mounts, ripgrep so OpenCode does not download
 # its own. Then the libraries Chrome Headless Shell links that the base image
 # lacks, the ones `ldd` lists, and one font for the text of its screenshots:
-# not the fonts and X server of `playwright install --with-deps` (ADR-0090).
+# not the fonts and X server of `playwright install --with-deps` (ADR-0091).
 # Their versions follow the Debian release of the pinned base image.
 # apt's lists and packages are cache mounts, kept between local builds and
 # never in a layer, so the base image's docker-clean, which empties them, goes.
@@ -139,7 +139,7 @@ COPY --link --from=codegraph /out/ /
 # PLAYWRIGHT_BROWSERS_PATH set to /opt/ms-playwright. The variable is not in
 # the image's environment, so the Playwright of a clone's own tests keeps its
 # own browsers. Its configuration is root's, so a run cannot loosen it
-# (ADR-0090).
+# (ADR-0091).
 COPY --link --from=playwright /out/ /
 COPY --link playwright-mcp.json /usr/local/etc/playwright-mcp.json
 
