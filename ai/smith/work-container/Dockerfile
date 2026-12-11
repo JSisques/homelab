@@ -27,6 +27,11 @@ ARG OPENCODE_VERSION=2.4.3
 ARG CLAUDE_CODE_VERSION=2.1.333
 # renovate: datasource=npm depName=@colbymchenry/codegraph
 ARG CODEGRAPH_VERSION=1.6.7
+# The Playwright MCP server pins its playwright-core exactly, and
+# playwright-core's browsers.json names the Chromium it runs, so this version
+# pins the browser too (ADR-0090).
+# renovate: datasource=npm depName=@playwright/mcp
+ARG PLAYWRIGHT_MCP_VERSION=0.0.87
 
 # Engram's binary is static, so it is copied from its own image, the one the
 # engram LXC runs.
@@ -83,6 +88,17 @@ RUN --mount=type=cache,target=/root/.npm \
     ! -name tree-sitter-objc.wasm ! -name tree-sitter-solidity.wasm -delete \
   && rm -r "$codegraph_lib/web-tree-sitter/debug" "$codegraph_lib/web-tree-sitter/lib"
 
+# Only Chrome Headless Shell, the build Playwright runs headless, and not the
+# full Chromium (ADR-0090). It is downloaded here, while the image is built,
+# into the folder the work container reads it from, so a run downloads
+# nothing. Playwright also installs ffmpeg, 6 MB, which only records videos.
+FROM npm AS playwright
+ARG PLAYWRIGHT_MCP_VERSION
+ENV PLAYWRIGHT_BROWSERS_PATH=/out/opt/ms-playwright
+RUN --mount=type=cache,target=/root/.npm \
+  npm install --global "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
+  && "$(npm root --global)/@playwright/mcp/node_modules/playwright/cli.js" install --only-shell chromium
+
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 
 # The label the daemon removes the dangling images by, even untagged (ADR-0077, #221).
@@ -93,7 +109,10 @@ ARG PNPM_VERSION
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # git for the clone the daemon mounts, ripgrep so OpenCode does not download
-# its own. Their versions follow the Debian release of the pinned base image.
+# its own. Then the libraries Chrome Headless Shell links that the base image
+# lacks, the ones `ldd` lists, and one font for the text of its screenshots:
+# not the fonts and X server of `playwright install --with-deps` (ADR-0090).
+# Their versions follow the Debian release of the pinned base image.
 # apt's lists and packages are cache mounts, kept between local builds and
 # never in a layer, so the base image's docker-clean, which empties them, goes.
 # hadolint ignore=DL3008
@@ -101,7 +120,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
   rm -f /etc/apt/apt.conf.d/docker-clean \
   && apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git ripgrep
+  && apt-get install -y --no-install-recommends ca-certificates git ripgrep \
+    libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libdbus-1-3 libdrm2 libgbm1 \
+    libglib2.0-0t64 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
+    libxi6 libxkbcommon0 libxrandr2 libxrender1 fonts-liberation
 
 # pnpm is the corepack shim of the Node base image (ADR-0077), so a clone gets
 # the version its packageManager asks for.
@@ -113,6 +135,13 @@ COPY --link --from=opencode /out/ /
 # OpenCode starts CodeGraph's MCP server when the claude-agent provider is
 # connected below.
 COPY --link --from=codegraph /out/ /
+# The Playwright MCP server and its browser, which OpenCode starts with
+# PLAYWRIGHT_BROWSERS_PATH set to /opt/ms-playwright. The variable is not in
+# the image's environment, so the Playwright of a clone's own tests keeps its
+# own browsers. Its configuration is root's, so a run cannot loosen it
+# (ADR-0090).
+COPY --link --from=playwright /out/ /
+COPY --link playwright-mcp.json /usr/local/etc/playwright-mcp.json
 
 # Not secrets: where Engram Cloud is and how the tools behave unattended.
 # Engram's autosync pushes through POST /sync/mutations/push, which records

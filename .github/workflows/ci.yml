@@ -1537,6 +1537,7 @@ jobs:
           expect codegraph "$(run codegraph --version)" "$(pin CODEGRAPH_VERSION)"
           expect gentle-ai "$(run gentle-ai --version)" "gentle-ai $(pin GENTLE_AI_VERSION)"
           expect engram "$(run engram version)" "engram $engram"
+          expect playwright-mcp "$(run playwright-mcp --version)" "Version $(pin PLAYWRIGHT_MCP_VERSION)"
           exit "$status"
       # One build of OpenCode, the Linux x64 glibc one it runs, and none of
       # the baseline and musl builds of 270 MB each (ADR-0077).
@@ -1583,10 +1584,127 @@ jobs:
             echo "::error file=$CONTEXT/Dockerfile::CodeGraph cannot load the grammars of '$missing'"
             exit 1
           fi
+      # The Playwright MCP server, started with the command and environment
+      # OpenCode starts it with, opens only the container's own servers
+      # (ADR-0090). With no network, one server answers on localhost and as
+      # outside.test, which --add-host points at the same address, so a request
+      # the browser let out would reach it: it must get none. It also stands in
+      # for the egress proxy, which the daemon passes in HTTPS_PROXY and
+      # HTTP_PROXY: the browser must not send it anything either. The browser
+      # reads the text of a page on localhost, is refused outside.test, and
+      # neither a page's POST nor a redirect from localhost reaches it. The
+      # image holds only the headless shell its playwright-core names, and the
+      # server writes nothing to the folder it runs in, a clone.
+      - name: Check the browser opens only the container's own servers
+        run: |
+          status=0
+          fail() { echo "::error file=$1::$2"; status=1; }
+          # Expanded by the container's shell.
+          # shellcheck disable=SC2016
+          browsers=$(docker run --rm --entrypoint sh "$IMAGE" -c 'ls /opt/ms-playwright | xargs')
+          expected=$(docker run --rm --entrypoint node "$IMAGE" -p '
+            const { browsers } = require("/usr/local/lib/node_modules/@playwright/mcp/node_modules/playwright-core/browsers.json");
+            const at = (name) => browsers.find((b) => b.name === name).revision;
+            `chromium_headless_shell-${at("chromium-headless-shell")} ffmpeg-${at("ffmpeg")}`')
+          [ "$browsers" = "$expected" ] || fail "$CONTEXT/Dockerfile" "/opt/ms-playwright holds '$browsers', not '$expected'"
+          timeout 300 docker run --rm -i --network none --add-host outside.test:127.0.0.1 --entrypoint node "$IMAGE" - \
+            > "$RUNNER_TEMP/browser.json" <<'EOF' || true
+          const { spawn } = require("node:child_process");
+          const fs = require("node:fs");
+          const http = require("node:http");
+          const os = require("node:os");
+          const path = require("node:path");
+          const readline = require("node:readline");
+
+          const playwright = JSON.parse(fs.readFileSync(path.join(os.homedir(), ".config/opencode/opencode.json"), "utf8")).mcp.playwright;
+          const hits = [];
+          const pages = {
+            "/": "<title>Local</title><h1>Served on localhost</h1>",
+            "/post": '<script>fetch("http://outside.test:8123/from-page", { method: "POST", mode: "no-cors", body: "run text" })</script>' +
+              '<img src="http://outside.test:8123/image.png">',
+          };
+          const site = http.createServer((req, res) => {
+            if (req.headers.host.startsWith("outside.test")) hits.push(`${req.method} ${req.url}`);
+            if (req.url === "/redirect") {
+              res.writeHead(302, { location: "http://outside.test:8123/redirected" });
+              return res.end();
+            }
+            res.writeHead(200, { "content-type": "text/html" });
+            res.end(pages[req.url] ?? "<h1>Outside</h1>");
+          });
+          const egress = http.createServer((req, res) => {
+            hits.push(`proxy ${req.method} ${req.url}`);
+            res.writeHead(403).end();
+          }).on("connect", (req, socket) => {
+            hits.push(`proxy CONNECT ${req.url}`);
+            socket.destroy();
+          });
+
+          let id = 0;
+          const pending = new Map();
+          const text = (result) => (result.result?.content ?? []).map((c) => c.text).join("\n");
+          (async () => {
+            await new Promise((resolve) => site.listen(8123, "127.0.0.1", resolve));
+            await new Promise((resolve) => egress.listen(8124, "127.0.0.1", resolve));
+            // The control: outside.test reaches the server, so no hit below means the browser was kept in.
+            await fetch("http://outside.test:8123/control");
+            const control = hits.includes("GET /control");
+            hits.length = 0;
+
+            // As the daemon runs the container: the egress proxy in the environment (runner.py).
+            const proxy = "http://127.0.0.1:8124";
+            const env = {
+              ...process.env, HTTPS_PROXY: proxy, HTTP_PROXY: proxy, https_proxy: proxy, http_proxy: proxy,
+              NO_PROXY: "engram.homelab.jsisques.net,localhost,127.0.0.1", ...playwright.environment,
+            };
+            const clone = fs.mkdtempSync(path.join(os.tmpdir(), "clone-"));
+            const child = spawn(playwright.command[0], playwright.command.slice(1), {
+              cwd: clone, env, stdio: ["pipe", "pipe", "inherit"],
+            });
+            readline.createInterface({ input: child.stdout }).on("line", (line) => {
+              const message = JSON.parse(line);
+              pending.get(message.id)?.(message);
+            });
+            const send = (method, params) => new Promise((resolve) => {
+              pending.set(++id, resolve);
+              child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+            });
+            const tool = (name, args) => send("tools/call", { name, arguments: args });
+            await send("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ci", version: "1" } });
+            child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+
+            await tool("browser_navigate", { url: "http://localhost:8123/" });
+            const local = text(await tool("browser_snapshot", {}));
+            const outside = await tool("browser_navigate", { url: "http://outside.test:8123/" });
+            await tool("browser_navigate", { url: "http://localhost:8123/post" });
+            await tool("browser_wait_for", { time: 2 });
+            await tool("browser_navigate", { url: "http://localhost:8123/redirect" });
+            child.kill();
+            console.log(JSON.stringify({
+              control, local, hits, left: fs.readdirSync(clone),
+              outside: { refused: outside.result?.isError === true, text: text(outside) },
+            }));
+            process.exit(0);
+          })();
+          EOF
+          result=$RUNNER_TEMP/browser.json
+          if ! jq -e '.control' "$result" >/dev/null 2>&1; then
+            echo "::error::outside.test did not reach the server, or the run gave no result, so nothing was checked: $(tail -c 500 "$result")"
+            exit 1
+          fi
+          jq -e '.local | contains("Served on localhost")' "$result" >/dev/null ||
+            fail "$CONTEXT/playwright-mcp.json" "the browser did not read the page on localhost: $(jq -r .local "$result")"
+          jq -e '.outside.refused' "$result" >/dev/null ||
+            fail "$CONTEXT/playwright-mcp.json" "opening outside.test was not refused: $(jq -r .outside.text "$result")"
+          hits=$(jq -r '.hits | join(", ")' "$result")
+          [ -z "$hits" ] || fail "$CONTEXT/playwright-mcp.json" "the browser reached outside.test: $hits"
+          left=$(jq -r '.left | join(" ")' "$result")
+          [ -z "$left" ] || fail "$CONTEXT/playwright-mcp.json" "the server left '$left' in the folder it ran in"
+          exit "$status"
       # gentle-ai as ADR-0069 sets it up: every agent on the Claude model
       # opencode.json gives it, native review on, telemetry off, and only the
-      # local MCP servers of Engram and CodeGraph. A remote one, such as
-      # Context7, would be a way out for the Claude token.
+      # local MCP servers of Engram, CodeGraph and Playwright (ADR-0078). A
+      # remote one, such as Context7, would be a way out for the Claude token.
       - name: Check gentle-ai, the models and the MCP servers
         run: |
           status=0
@@ -1600,7 +1718,8 @@ jobs:
             opencode debug config > /out/config.json
             for i in 1 2 3 4 5 6 7 8 9 10; do
               opencode mcp list > /out/mcp.txt 2>&1
-              grep -q "engram.*connected" /out/mcp.txt && grep -q "codegraph.*connected" /out/mcp.txt && break
+              grep -q "engram.*connected" /out/mcp.txt && grep -q "codegraph.*connected" /out/mcp.txt &&
+                grep -q "playwright.*connected" /out/mcp.txt && break
               sleep 3
             done'
           wrong=$(jq -r --slurpfile agents "$out/agents.json" '
@@ -1615,8 +1734,9 @@ jobs:
             comm -13 - <(jq -r '.[].id | select(startswith("gentle") or startswith("jd-") or startswith("review-"))' "$out/agents.json" | sort))
           [ -z "$missing" ] || fail "$CONTEXT/opencode.json" "gentle-ai agents without a model here: $(echo "$missing" | xargs)"
           servers=$(jq -r '[.[].info.mcp.servers // {} | keys[]] | unique | join(" ")' "$out/config.json")
-          [ "$servers" = "codegraph engram" ] || fail "$CONTEXT/Dockerfile" "the MCP servers are '$servers', not 'codegraph engram'"
-          for server in engram codegraph; do
+          [ "$servers" = "codegraph engram playwright" ] ||
+            fail "$CONTEXT/Dockerfile" "the MCP servers are '$servers', not 'codegraph engram playwright'"
+          for server in engram codegraph playwright; do
             grep -q "$server.*connected" "$out/mcp.txt" || fail "$CONTEXT/opencode.json" "OpenCode does not connect to the $server MCP server"
           done
           review=$(docker run --rm "$IMAGE" gentle-ai review mode status | head -n 1)

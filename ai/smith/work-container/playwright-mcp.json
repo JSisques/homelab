@@ -1,0 +1,26 @@
+{
+  "browser": {
+    "browserName": "chromium",
+    "isolated": true,
+    "launchOptions": {
+      "headless": true,
+      "proxy": {
+        "server": "http://127.0.0.1:9",
+        "bypass": "localhost,127.0.0.1,[::1]"
+      },
+      "args": ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]
+    }
+  },
+  "network": {
+    "allowedOrigins": [
+      "http://localhost:*",
+      "https://localhost:*",
+      "http://127.0.0.1:*",
+      "https://127.0.0.1:*",
+      "http://[::1]:*",
+      "https://[::1]:*"
+    ]
+  },
+  "webmcp": false,
+  "outputDir": "/tmp/playwright-mcp"
+}
