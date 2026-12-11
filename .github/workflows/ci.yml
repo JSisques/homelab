@@ -414,8 +414,9 @@ jobs:
           fi
           # Every route of the shared Traefik, rendered from network/lxc.yaml,
           # resolves to it on both replicas, once sync has run (ADR-0084). A
-          # name served by its own Traefik keeps its own address.
-          for name in $(yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml); do
+          # name served by its own Traefik keeps its own address. The homepage
+          # is not a route of the list, but it resolves to it too (#214).
+          for name in $(yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml) homelab.jsisques.net; do
             for port in 5301 5302; do
               answer=$(dig @127.0.0.1 -p "$port" +short "$name")
               if [ "$answer" != "$TRAEFIK_IP" ]; then
