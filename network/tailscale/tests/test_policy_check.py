@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -94,6 +95,63 @@ def test_an_overlapping_route_auto_approved_for_anyone_but_the_tag_fails(fixture
     assert f'autoApprovers.routes["{route}"]' in result.stderr
     assert f"overlaps 192.168.0.0/24 and is {value}" in result.stderr
     assert 'not exactly ["tag:subnet-router"]' in result.stderr
+
+
+def test_an_ipv4_mapped_route_key_for_anyone_but_the_tag_fails():
+    # A2: an IPv4-mapped IPv6 key is the IPv4 range it maps, so it overlaps
+    # the LAN like the IPv4 key does.
+    result = run_check(FIXTURES / "auto-approvers-ipv4-mapped.json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'autoApprovers.routes["::ffff:192.168.0.0/120"] overlaps 192.168.0.0/24' in result.stderr
+    assert 'not exactly ["tag:subnet-router"]' in result.stderr
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "192.168.0.5/32",
+        "192.168.0.5",
+        "[192.168.0.0/25]",
+        "192.168.0.5/24",
+        "192.168.1.0/23",
+        "0.0.0.0/0",
+        "::ffff:192.168.0.5",
+    ],
+)
+def test_any_lan_overlapping_key_form_for_another_tag_fails(tmp_path, key):
+    policy = {
+        "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+        "autoApprovers": {"routes": {"192.168.0.0/24": ["tag:subnet-router"], key: ["tag:other"]}},
+        "grants": [{"src": ["autogroup:owner"], "dst": ["192.168.0.0/24"], "ip": ["*"]}],
+    }
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(policy))
+    result = run_check(path)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f'autoApprovers.routes["{key}"] overlaps 192.168.0.0/24' in result.stderr
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "tag:subnet-router",
+        ["tag:subnet-router", "tag:subnet-router"],
+        ["tag:other", "tag:subnet-router"],
+        [],
+        None,
+    ],
+)
+def test_a_lan_subroute_value_other_than_exactly_the_tag_fails(tmp_path, value):
+    policy = {
+        "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+        "autoApprovers": {
+            "routes": {"192.168.0.0/24": ["tag:subnet-router"], "192.168.0.0/25": value}
+        },
+        "grants": [{"src": ["autogroup:owner"], "dst": ["192.168.0.0/24"], "ip": ["*"]}],
+    }
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(policy))
+    assert run_check(path).returncode == 1
 
 
 def test_an_auto_approved_route_key_that_is_not_a_route_fails_closed():
