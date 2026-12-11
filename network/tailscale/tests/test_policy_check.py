@@ -214,3 +214,77 @@ def test_no_policy_file_is_a_usage_error():
     result = run_check()
     assert result.returncode == 2
     assert "usage" in result.stderr
+
+
+def _exit_policy(auto_approvers):
+    return {
+        "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+        "autoApprovers": auto_approvers,
+        "grants": [{"src": ["autogroup:owner"], "dst": ["192.168.0.0/24"], "ip": ["*"]}],
+    }
+
+
+ROUTES = {"192.168.0.0/24": ["tag:subnet-router"]}
+
+
+@pytest.mark.parametrize("value", [None, {}, "", False, 0, [""], ["autogroup:owner"]])
+def test_any_exit_node_value_but_empty_list_fails(tmp_path, value):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": ROUTES, "exitNode": value})))
+    result = run_check(path)
+    assert result.returncode == 1
+    assert "autoApprovers.exitNode is" in result.stderr
+
+
+@pytest.mark.parametrize("key", ["exitnode", "ExitNode", "EXITNODE"])
+def test_a_case_variant_exit_node_key_fails_even_when_empty(tmp_path, key):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": ROUTES, key: []})))
+    result = run_check(path)
+    assert result.returncode == 1
+    assert f'key "{key}" is a case variant of "exitNode"' in result.stderr
+
+
+@pytest.mark.parametrize("routes", [None, [], "x"])
+def test_an_exit_node_fails_even_when_routes_is_invalid(tmp_path, routes):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": routes, "exitNode": ["tag:x"]})))
+    result = run_check(path)
+    assert result.returncode == 1
+    assert 'autoApprovers.exitNode is ["tag:x"]' in result.stderr
+    assert "autoApprovers.routes is missing or not an object" in result.stderr
+
+
+def test_a_case_variant_routes_key_reports_the_variant_and_the_missing_routes(tmp_path):
+    # B1 (accepted, L6): the case variant is named before the missing-routes message.
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"Routes": ROUTES})))
+    result = run_check(path)
+    assert result.returncode == 1
+    assert 'key "Routes" is a case variant of "routes"' in result.stderr
+    assert "autoApprovers.routes is missing or not an object" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "::ffff:c0a8:5/128",
+        "[::ffff:192.168.0.5]",
+        "::FFFF:192.168.0.128/121",
+        "192.168.0.5/24",
+        "0.0.0.0/0",
+    ],
+)
+def test_more_lan_key_spellings_for_another_tag_fail(tmp_path, key):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": {**ROUTES, key: ["tag:other"]}})))
+    result = run_check(path)
+    assert result.returncode == 1
+    assert f'autoApprovers.routes["{key}"] overlaps 192.168.0.0/24' in result.stderr
+
+
+@pytest.mark.parametrize("key", ["::ffff:10.0.0.0/104", "fd7a:115c:a1e0::/48", "192.168.1.0/24"])
+def test_non_lan_keys_for_another_tag_pass(tmp_path, key):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": {**ROUTES, key: ["tag:other"]}})))
+    assert run_check(path).returncode == 0
