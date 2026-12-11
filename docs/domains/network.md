@@ -222,6 +222,16 @@ Once, before the deploy of the release that adds it ([ADR-0082](../decisions/008
 
 1. In the admin console, create an OAuth client with the `policy_file` and `dns` scopes. Tailscale requires `devices:core:read` and `devices:posture_attributes` alongside `policy_file` ([trust credentials](https://tailscale.com/kb/1623/trust-credentials#scopes)).
 2. Save its ID and secret as `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET` in the `.env` of the control LXC.
+3. Check that the tailnet policy is still the default one: in the admin console, open **Access controls**. `tailscale_acl` creates the policy only if the tailnet policy is still the default one (the provider sends the ETag `ts-default`); if it is not, the first apply fails with a 412: `Overwrite Protected`, `You are trying to overwrite a non-default policy. Please import the ACL first or set overwrite_existing_content = true.`
+
+   If it is not the default one, either reset it in the admin console (delete the policy file contents and select **Reset to default**), or import it into the state from the control LXC, with the `.env` loaded (`TF_ENCRYPTION`, required for any tofu command that touches state):
+
+   ```bash
+   set -a; . ./.env; set +a
+   tofu import tailscale_acl.policy acl
+   ```
+
+   The provider ignores the ID; `tailscale_acl.policy` is the address in [`tailscale.tf`](../../tailscale.tf). Either way the deploy then writes `network/tailscale/policy.json`, as [Git wins](#git-wins) describes. `overwrite_existing_content` stays unset in `tailscale.tf` on purpose: failing is the safe default.
 
 ### Check the tailnet acceptance criteria
 
