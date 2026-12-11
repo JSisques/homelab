@@ -636,6 +636,18 @@ The collector runs every minute, so a healthy node is `Running` with a contact a
 
 Its unit tests, [`monitoring/tests/tailscale.yaml`](../../monitoring/tests/tailscale.yaml), cover a running node in contact that never fires, a node not `Running` that fires at once, a contact exactly 15 minutes old that does not fire and an older one that does, a contact timestamp of 0 meaning never in contact, a metric that never existed, a short scrape gap that does not fire on a healthy node and does not resolve a firing alert, a gap that does not age a contact 10 minutes old, a firing alert that lasts a gap of about 10 minutes with samples between subquery steps, metrics that stop for good and fire after 10 minutes, the resolution when the node is in contact again, and one alert when both conditions hold.
 
+## WireGuard alert
+
+Prometheus alerts when the [dynamic DNS](network.md#dynamic-dns) of `vpn.jsisques.net` keeps failing ([#211](https://github.com/JSisques/homelab/issues/211)), from the metric `wireguard-ddns` writes in the `wireguard` LXC after every successful run. The rule is in [`rules/wireguard.yaml`](../../monitoring/monitoring/prometheus/rules/wireguard.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `wireguard`.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `WireGuardDdnsStale` | `time() - wireguard_ddns_last_success_timestamp_seconds{job="alloy", instance="wireguard"} > 30 * 60`, or `absent()` of the same series | 5 minutes | No run of the updater has succeeded for over 30 minutes: the timer stopped, or every run fails, such as with a revoked `CLOUDFLARE_DDNS_API_TOKEN`, one without its scope, or a Cloudflare API that keeps failing. Also when the metric is missing, before the first successful run or while the `wireguard` LXC is not scraped. The next successful run resolves it |
+
+A successful run is one that wrote nothing, or whose write succeeded. Runs fail while the record still matches the public IP, so without this alert nothing would show the failures until the IP changes, and then clients outside the LAN cannot connect. The timer runs every 5 minutes, so 30 minutes are 6 failed runs in a row; the 5 minutes of `for` keep a Prometheus restart or one missed scrape from firing it.
+
+Its unit tests, [`monitoring/tests/wireguard.yaml`](../../monitoring/tests/wireguard.yaml), cover runs that keep failing, firing only 5 minutes after the last success is 30 minutes old, a success every 5 minutes and 5 failed runs in a row that never fire, a successful run that resolves it, and a missing metric.
+
 ## Disk alert
 
 Prometheus alerts when a filesystem of the host or of any LXC is almost full, such as the 32 GB of the [monitoring LXC](#monitoring-lxc) ([ADR-0047](../decisions/0047-monitoring-stack.md)), from the filesystem metrics Grafana Alloy collects ([Grafana Alloy](platform.md#grafana-alloy)). The rule is in [`rules/disk.yaml`](../../monitoring/monitoring/prometheus/rules/disk.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC's name or `host`, `mountpoint`, `device` and `fstype`, so each filesystem is its own message, and the message names the LXC and the mount point.

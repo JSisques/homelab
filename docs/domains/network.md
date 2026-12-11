@@ -339,8 +339,10 @@ The home's public IP changes; `vpn.jsisques.net`, the endpoint of every client, 
 | Writes | Only when the record differs from the public IP, not proxied, TTL 60: a record changed by hand is restored by the next run, and a missing one is created. A run with nothing to change makes no write and logs nothing |
 | Token | `CLOUDFLARE_DDNS_API_TOKEN`, read from `/opt/services/.secrets`, and no other key of that file. Its own token, not the certificates' `CLOUDFLARE_DNS_API_TOKEN` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)), so a leak of one does not grant the other's use ([Create the dynamic DNS token](#create-the-dynamic-dns-token)) |
 | Log | Every write and every failure, in the journal of `wireguard-ddns.service`, in Loki as `{instance="wireguard", unit="wireguard-ddns.service"}`. The token never reaches the log |
+| Metric | `wireguard_ddns_last_success_timestamp_seconds`, in `wireguard-ddns.prom` of the [textfile directory](platform.md#grafana-alloy), written after every successful run: one that wrote nothing, or whose write succeeded. A failed run keeps the previous value, and a run that cannot write the metric fails ([#211](https://github.com/JSisques/homelab/issues/211)) |
+| Alert | [`WireGuardDdnsStale`](monitoring.md#wireguard-alert) fires when that metric is over 30 minutes old, 6 failed runs in a row, or missing. A failing run leaves the record as it was, so until the public IP changes nothing else shows it |
 
-`platform/services.yaml` writes the token after the role, so on the first deploy the runs before it fail with `CLOUDFLARE_DDNS_API_TOKEN is missing or empty`; the first run after the deploy sets the record. To run it now, and to see its recent log:
+`platform/services.yaml` writes the token after the role, so on the first deploy the runs before it fail with `CLOUDFLARE_DDNS_API_TOKEN is missing or empty`; the first run after the deploy sets the record and publishes the metric. Until then the metric is missing, and `WireGuardDdnsStale` fires if that lasts over 5 minutes. To run it now, and to see its recent log:
 
 ```bash
 ssh root@192.168.0.200 'pct exec 209 -- systemctl start wireguard-ddns.service'
@@ -422,6 +424,23 @@ After the release that adds it ([#210](https://github.com/JSisques/homelab/issue
   ```
 
   The account's **Audit Log** in the Cloudflare dashboard shows no DNS record change at that time.
+
+- The metric of the last successful run reaches Prometheus, and `WireGuardDdnsStale` is inactive ([#211](https://github.com/JSisques/homelab/issues/211)):
+
+  ```bash
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=time() - wireguard_ddns_last_success_timestamp_seconds{job="alloy", instance="wireguard"}' | jq -r '.data.result[].value[1]'   # seconds, under 360
+  curl -fs http://192.168.0.202:9090/api/v1/rules | jq -r '.data.groups[].rules[] | select(.name == "WireGuardDdnsStale") | "\(.name) \(.health) \(.state)"'
+  # WireGuardDdnsStale ok inactive
+  ```
+
+- A token that no longer works fires `WireGuardDdnsStale` on Telegram, and the right one resolves it. In the LXC, keep a copy of the secrets, replace the token with an invalid one, and wait about 35 minutes for the alert; then put the copy back and start a run:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 209 -- sh -c "cp -p /opt/services/.secrets /root/secrets.bak && sed -i \"s/^CLOUDFLARE_DDNS_API_TOKEN=.*/CLOUDFLARE_DDNS_API_TOKEN=invalid/\" /opt/services/.secrets"'
+  # Telegram: WireGuardDdnsStale, about 35 minutes after the last success
+  ssh root@192.168.0.200 'pct exec 209 -- sh -c "cp -p /root/secrets.bak /opt/services/.secrets && rm /root/secrets.bak && systemctl start wireguard-ddns.service"'
+  # Telegram: the resolution, within 5 minutes
+  ```
 
 ## Egress proxy
 
