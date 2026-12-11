@@ -433,12 +433,13 @@ After the release that adds it ([#210](https://github.com/JSisques/homelab/issue
   # WireGuardDdnsStale ok inactive
   ```
 
-- A token that no longer works fires `WireGuardDdnsStale` on Telegram, and the right one resolves it. In the LXC, keep a copy of the secrets, replace the token with an invalid one, and wait about 35 minutes for the alert; then put the copy back and start a run:
+- A token that no longer works fires `WireGuardDdnsStale` on Telegram, and the right one resolves it. In the LXC, prefix the token with `invalid`, which breaks it without copying the secrets anywhere, and wait about 35 minutes for the alert; then remove the prefix and start a run:
 
   ```bash
-  ssh root@192.168.0.200 'pct exec 209 -- sh -c "cp -p /opt/services/.secrets /root/secrets.bak && sed -i \"s/^CLOUDFLARE_DDNS_API_TOKEN=.*/CLOUDFLARE_DDNS_API_TOKEN=invalid/\" /opt/services/.secrets"'
+  ssh root@192.168.0.200 'pct exec 209 -- sed -i "s/^CLOUDFLARE_DDNS_API_TOKEN=/CLOUDFLARE_DDNS_API_TOKEN=invalid/" /opt/services/.secrets'
   # Telegram: WireGuardDdnsStale, about 35 minutes after the last success
-  ssh root@192.168.0.200 'pct exec 209 -- sh -c "cp -p /root/secrets.bak /opt/services/.secrets && rm /root/secrets.bak && systemctl start wireguard-ddns.service"'
+  ssh root@192.168.0.200 'pct exec 209 -- sed -i "s/^CLOUDFLARE_DDNS_API_TOKEN=invalid/CLOUDFLARE_DDNS_API_TOKEN=/" /opt/services/.secrets'
+  ssh root@192.168.0.200 'pct exec 209 -- systemctl start wireguard-ddns.service'
   # Telegram: the resolution, within 5 minutes
   ```
 

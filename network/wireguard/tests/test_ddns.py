@@ -503,7 +503,7 @@ def test_missing_textfile_directory_fails_with_one_line(cloudflare, secrets):
     assert result.stderr.count("\n") == 1
 
 
-@pytest.mark.skipif(not hasattr(os, "umask"), reason="POSIX file modes")
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
 def test_metric_is_readable_by_alloy_under_a_restrictive_umask(cloudflare, secrets):
     # Alloy reads the file as another user, whatever umask the run has.
     old = os.umask(0o077)
