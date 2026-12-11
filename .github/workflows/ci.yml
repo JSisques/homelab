@@ -1621,16 +1621,25 @@ jobs:
           const pages = {
             "/": "<title>Local</title><h1>Served on localhost</h1>",
             "/post": '<script>fetch("http://outside.test:8123/from-page", { method: "POST", mode: "no-cors", body: "run text" })</script>' +
-              '<img src="http://outside.test:8123/image.png">',
+              '<img src="http://outside.test:8123/image.png">' +
+              // Chromium's own bypass of the proxy covers more of loopback than these three hosts, and link-local
+              // addresses, unless the bypass list removes it; Playwright's allowed origins do not see WebSockets.
+              '<script>for (const host of ["outside.test", "foo.localhost", "127.0.0.2", "0.0.0.0"])' +
+              ' try { new WebSocket(`ws://${host}:8123/ws`); } catch {}</script>',
           };
+          // Any request or WebSocket for a host other than the three the browser may open is a hit.
+          const own = ["localhost:8123", "127.0.0.1:8123", "[::1]:8123"];
           const site = http.createServer((req, res) => {
-            if (req.headers.host.startsWith("outside.test")) hits.push(`${req.method} ${req.url}`);
+            if (!own.includes(req.headers.host)) hits.push(`${req.method} ${req.headers.host}${req.url}`);
             if (req.url === "/redirect") {
               res.writeHead(302, { location: "http://outside.test:8123/redirected" });
               return res.end();
             }
             res.writeHead(200, { "content-type": "text/html" });
             res.end(pages[req.url] ?? "<h1>Outside</h1>");
+          }).on("upgrade", (req, socket) => {
+            hits.push(`WebSocket ${req.headers.host}${req.url}`);
+            socket.destroy();
           });
           const egress = http.createServer((req, res) => {
             hits.push(`proxy ${req.method} ${req.url}`);
@@ -1648,7 +1657,7 @@ jobs:
             await new Promise((resolve) => egress.listen(8124, "127.0.0.1", resolve));
             // The control: outside.test reaches the server, so no hit below means the browser was kept in.
             await fetch("http://outside.test:8123/control");
-            const control = hits.includes("GET /control");
+            const control = hits.includes("GET outside.test:8123/control");
             hits.length = 0;
 
             // As the daemon runs the container: the egress proxy in the environment (runner.py).
@@ -1682,7 +1691,10 @@ jobs:
             child.kill();
             console.log(JSON.stringify({
               control, local, hits, left: fs.readdirSync(clone),
-              outside: { refused: outside.result?.isError === true, text: text(outside) },
+              outside: {
+                refused: outside.result?.isError === true && /net::ERR_(BLOCKED_BY_CLIENT|PROXY_CONNECTION_FAILED)/.test(text(outside)),
+                text: text(outside),
+              },
             }));
             process.exit(0);
           })();
@@ -1697,7 +1709,7 @@ jobs:
           jq -e '.outside.refused' "$result" >/dev/null ||
             fail "$CONTEXT/playwright-mcp.json" "opening outside.test was not refused: $(jq -r .outside.text "$result")"
           hits=$(jq -r '.hits | join(", ")' "$result")
-          [ -z "$hits" ] || fail "$CONTEXT/playwright-mcp.json" "the browser reached outside.test: $hits"
+          [ -z "$hits" ] || fail "$CONTEXT/playwright-mcp.json" "the browser reached a host other than localhost, 127.0.0.1 and [::1]: $hits"
           left=$(jq -r '.left | join(" ")' "$result")
           [ -z "$left" ] || fail "$CONTEXT/playwright-mcp.json" "the server left '$left' in the folder it ran in"
           exit "$status"

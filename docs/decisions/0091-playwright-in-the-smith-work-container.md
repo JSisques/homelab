@@ -13,9 +13,9 @@
 
 | Layer | What it does |
 |-------|--------------|
-| Chromium's proxy | Points at `127.0.0.1:9`, where nothing listens, and is bypassed only for the three loopback hosts. Every other request, a redirect or a page's own `fetch` included, fails at that proxy |
+| Chromium's proxy | Points at `127.0.0.1:9`, where nothing listens, and is bypassed only for the three loopback hosts. Every other request, a redirect, a page's own `fetch` or a WebSocket included, fails at that proxy. The bypass list starts with `<-loopback>`, which removes Chromium's own bypass of `*.localhost`, the rest of `127.0.0.0/8` and the link-local `169.254.0.0/16` and `fe80::/10`: without it, a page's WebSocket reached those directly |
 | WebRTC | `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`: no UDP outside that proxy |
-| Playwright's allowed origins | The same three hosts, on any port, so opening another host is refused with `net::ERR_BLOCKED_BY_CLIENT`. Playwright says this list is no security boundary, and it does not cover redirects: the proxy is the boundary |
+| Playwright's allowed origins | The same three hosts, on any port, so opening another host is refused with `net::ERR_BLOCKED_BY_CLIENT`. Playwright says this list is no security boundary, and it covers neither redirects nor WebSockets: the proxy is the boundary |
 | The `smith` LXC | Outside the container: no DNS, and no outbound traffic but TCP to the egress proxy and Engram Cloud ([ADR-0065](0065-smith-lxc-and-the-proxmox-firewall.md)) |
 
 The proxy is needed even with the egress proxy's allowlist ([ADR-0032](0032-hermes-network-egress.md)). The daemon passes the egress proxy to the container in `HTTPS_PROXY` and `HTTP_PROXY`, and without its own proxy the browser uses them, so a page could post the run's text to any allowed host, such as `api.telegram.org` with a bot of its own.
@@ -24,7 +24,7 @@ The proxy is needed even with the egress proxy's allowlist ([ADR-0032](0032-herm
 
 **The size.** The browser is in the work container image, not a second one, and ADR-0077's limit rises from 1.5 GB to 2 GB. Measured with `du -sxm /` on 2026-12-11: the image is 1,424 MB before and 1,958 MB after, 534 MB more: 296 MB of browser and ffmpeg, which Playwright always installs, 207 MB of libraries, about 170 MB of them Mesa and LLVM that `libgbm1` needs, 20 MB of the package and 5 MB of font.
 
-The `smith work container` CI check expects exactly the MCP servers of Engram, CodeGraph and Playwright, connected. With no network and the egress proxy in the environment as the daemon passes it, it reads the text of a page on `localhost` through the server, and fails if opening another host is not refused, if a page's request or a redirect reaches that host or the egress proxy, if the image holds another browser than the one `playwright-core` names, or if the server writes to the folder it runs in.
+The `smith work container` CI check expects exactly the MCP servers of Engram, CodeGraph and Playwright, connected. With no network and the egress proxy in the environment as the daemon passes it, it reads the text of a page on `localhost` through the server, and fails if opening another host is not refused, if a page's `fetch`, image or WebSocket, or a redirect, reaches a host other than the three or the egress proxy, if the image holds another browser than the one `playwright-core` names, or if the server writes to the folder it runs in.
 
 ## Context
 
@@ -38,6 +38,7 @@ Measured before deciding: Playwright's allowed origins alone let a redirect from
 - An app that loads fonts, scripts or images from another host shows them missing in the browser: smith sees the page as it renders with no internet.
 - Every run pulls about 534 MB more after the first release with the browser, and the image leaves only 42 MB below the new limit.
 - A new version of `@playwright/mcp` brings a new browser with it, which CI checks before the image is published.
+- The server's `browser_run_code_unsafe` tool runs any Playwright code in its own Node process, which could start a browser without this proxy. It gives the model nothing its shell does not, so it stays; the confinement is against pages, not against the model.
 
 ## Alternatives rejected
 
