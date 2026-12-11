@@ -5,7 +5,8 @@
 # Cloudflare API, writing only when the record differs. Started by
 # wireguard-ddns.timer, or by hand with `systemctl start`. Every update and
 # every failure goes to the journal, which Grafana Alloy ships to Loki as
-# unit="wireguard-ddns.service".
+# unit="wireguard-ddns.service". Every successful run publishes its time as
+# wireguard_ddns_last_success_timestamp_seconds.
 [Unit]
 Description=Keep vpn.jsisques.net at the home's public IP
 Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/network.md#dynamic-dns
@@ -20,8 +21,11 @@ ExecStart=/usr/bin/python3 /usr/local/sbin/wireguard-ddns
 # the next run of the timer can start.
 TimeoutStartSec=2min
 # Root, only to read CLOUDFLARE_DDNS_API_TOKEN from the secrets of the LXC
-# (mode 0600). It writes nothing: the whole file system is read-only to it.
+# (mode 0600) and to write the textfile directory of Alloy, which only root
+# can. The rest of the file system is read-only to it: it writes only
+# wireguard-ddns.prom there, for the WireGuardDdnsStale alert (#211).
 ProtectSystem=strict
+ReadWritePaths=/var/lib/alloy/textfile
 ProtectHome=true
 PrivateTmp=true
 NoNewPrivileges=true

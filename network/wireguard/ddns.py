@@ -22,13 +22,24 @@ Every write is printed to stdout and every failure to stderr, both to the
 journal, which Grafana Alloy ships to Loki. The token never reaches the
 output.
 
+After every successful run, one that wrote nothing or whose write succeeded,
+the time is published as
+
+  wireguard_ddns_last_success_timestamp_seconds
+
+in wireguard-ddns.prom, in the textfile directory of Alloy, where the
+WireGuardDdnsStale alert reads it (#211). A failed run keeps the previous
+value.
+
 The token is CLOUDFLARE_DDNS_API_TOKEN, read from the secrets of the LXC,
 which platform/services.yaml writes as KEY=value lines (ADR-0034), and only
 that key: not the certificates' CLOUDFLARE_DNS_API_TOKEN. The secrets file,
-the API and the trace endpoint can be changed through the environment, for
-the tests: SECRETS_FILE, CLOUDFLARE_API_URL and DDNS_TRACE_URL.
+the API, the trace endpoint and the textfile directory can be changed
+through the environment, for the tests: SECRETS_FILE, CLOUDFLARE_API_URL,
+DDNS_TRACE_URL and TEXTFILE_DIR.
 
-Exit status: 0 when the record is right or was made right, 1 on a failure.
+Exit status: 0 when the record is right or was made right and the metric is
+published, 1 on a failure.
 """
 
 import http.client
@@ -36,6 +47,7 @@ import ipaddress
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -52,6 +64,9 @@ TIMEOUT = 30
 SECRETS_FILE = os.environ.get("SECRETS_FILE", "/opt/services/.secrets")
 API_URL = os.environ.get("CLOUDFLARE_API_URL", "https://api.cloudflare.com/client/v4")
 TRACE_URL = os.environ.get("DDNS_TRACE_URL", "https://api.cloudflare.com/cdn-cgi/trace")
+TEXTFILE_DIR = Path(os.environ.get("TEXTFILE_DIR", "/var/lib/alloy/textfile"))
+METRIC = "wireguard_ddns_last_success_timestamp_seconds"
+METRIC_FILE = TEXTFILE_DIR / "wireguard-ddns.prom"
 
 
 class Failure(Exception):
@@ -192,6 +207,26 @@ def update(cloudflare, address):
     return line + (": " + ", ".join(settings) if settings else "")
 
 
+def publish_success():
+    """Publish the time of this successful run for the WireGuardDdnsStale alert.
+
+    Written to a temporary file and renamed, so Alloy never reads half a
+    file; mode 0644 because Alloy reads it as another user.
+    """
+    temporary = TEXTFILE_DIR / ".wireguard-ddns.prom.tmp"
+    text = (
+        f"# HELP {METRIC} When the record vpn.jsisques.net was last checked or made right.\n"
+        f"# TYPE {METRIC} gauge\n"
+        f"{METRIC} {int(time.time())}\n"
+    )
+    try:
+        temporary.write_text(text)
+        temporary.chmod(0o644)
+        temporary.replace(METRIC_FILE)
+    except OSError as error:
+        raise Failure(f"cannot write {METRIC_FILE}: {error.strerror or error}") from None
+
+
 def main():
     try:
         token = read_token(SECRETS_FILE)
@@ -202,8 +237,14 @@ def main():
     except (KeyError, TypeError, AttributeError, IndexError) as error:
         print(f"wireguard-ddns: unexpected answer from Cloudflare: {error!r}", file=sys.stderr)
         return 1
+    # The write is logged even when the metric cannot be published after it.
     if line:
-        print(f"wireguard-ddns: {line}")
+        print(f"wireguard-ddns: {line}", flush=True)
+    try:
+        publish_success()
+    except Failure as failure:
+        print(f"wireguard-ddns: {failure}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -4,6 +4,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -126,12 +127,21 @@ def secrets(tmp_path):
     return path
 
 
+def textfile_dir(secrets):
+    """The textfile directory of Alloy for a test, next to its secrets file."""
+    directory = secrets.parent / "textfile"
+    if not directory.exists():
+        directory.mkdir()
+    return directory
+
+
 def run(cloudflare, secrets):
     env = dict(
         os.environ,
         SECRETS_FILE=str(secrets),
         CLOUDFLARE_API_URL=f"{cloudflare.url}/client/v4",
         DDNS_TRACE_URL=f"{cloudflare.url}/cdn-cgi/trace",
+        TEXTFILE_DIR=str(textfile_dir(secrets)),
     )
     return subprocess.run(
         [sys.executable, str(SCRIPT)], env=env, capture_output=True, text=True, timeout=30
@@ -261,6 +271,7 @@ def test_trace_is_read_over_ipv4_only(cloudflare, secrets):
         SECRETS_FILE=str(secrets),
         CLOUDFLARE_API_URL=f"{cloudflare.url}/client/v4",
         DDNS_TRACE_URL=f"http://[::1]:{server.server_address[1]}/cdn-cgi/trace",
+        TEXTFILE_DIR=str(textfile_dir(secrets)),
     )
     try:
         result = subprocess.run(
@@ -390,3 +401,83 @@ def test_two_records_with_the_name_fail_without_writing(cloudflare, secrets):
     assert result.returncode == 1
     assert cloudflare.writes() == []
     assert "2 A records" in result.stderr
+
+
+METRIC = "wireguard_ddns_last_success_timestamp_seconds"
+
+
+def published(secrets):
+    """The value of the metric in the textfile directory, or None."""
+    path = textfile_dir(secrets) / "wireguard-ddns.prom"
+    if not path.exists():
+        return None
+    values = [
+        line.split()[1] for line in path.read_text().splitlines() if line.startswith(METRIC + " ")
+    ]
+    return int(values[-1]) if values else None
+
+
+def test_run_with_nothing_to_write_publishes_the_last_success(cloudflare, secrets):
+    before = int(time.time())
+
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 0, result.stderr
+    assert before <= published(secrets) <= int(time.time())
+
+
+def test_run_that_writes_publishes_the_last_success(cloudflare, secrets):
+    cloudflare.records[0]["content"] = "84.120.33.9"
+    before = int(time.time())
+
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 0, result.stderr
+    assert cloudflare.writes()
+    assert before <= published(secrets) <= int(time.time())
+
+
+def test_metric_is_in_the_prometheus_text_format_and_replaced_whole(cloudflare, secrets):
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 0, result.stderr
+    directory = textfile_dir(secrets)
+    assert sorted(path.name for path in directory.iterdir()) == ["wireguard-ddns.prom"]
+    lines = (directory / "wireguard-ddns.prom").read_text().splitlines()
+    assert lines[0].startswith(f"# HELP {METRIC} ")
+    assert lines[1] == f"# TYPE {METRIC} gauge"
+    assert lines[2] == f"{METRIC} {published(secrets)}"
+    assert len(lines) == 3
+
+
+@pytest.mark.parametrize("failure", ["cloudflare", "trace", "token"])
+def test_failed_run_keeps_the_previous_last_success(cloudflare, secrets, failure):
+    previous = f"# TYPE {METRIC} gauge\n{METRIC} 1000\n"
+    (textfile_dir(secrets) / "wireguard-ddns.prom").write_text(previous)
+    if failure == "cloudflare":
+        cloudflare.api_status = 403
+    elif failure == "trace":
+        cloudflare.trace_status = 500
+    else:
+        secrets.write_text("CLOUDFLARE_DDNS_API_TOKEN=\n")
+
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 1
+    assert (textfile_dir(secrets) / "wireguard-ddns.prom").read_text() == previous
+
+
+def test_unwritable_metric_fails_the_run_and_keeps_the_write_in_the_log(cloudflare, secrets):
+    cloudflare.records[0]["content"] = "84.120.33.9"
+    directory = textfile_dir(secrets)
+    directory.rmdir()
+    directory.write_text("not a directory")
+
+    result = run(cloudflare, secrets)
+
+    assert result.returncode == 1
+    assert cloudflare.records[0]["content"] == HOME_IP
+    assert f"updated {NAME} from 84.120.33.9 to {HOME_IP}" in result.stdout
+    assert result.stderr.startswith("wireguard-ddns: cannot write ")
+    assert result.stderr.count("\n") == 1
+    assert "Traceback" not in result.stderr
