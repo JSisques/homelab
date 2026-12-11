@@ -1,0 +1,51 @@
+# The services of the traefik LXC: the shared Traefik of the network domain
+# (ADR-0084), and homepage later (#214). Deployed to /opt/services/ by
+# platform/services.yaml (ADR-0048). Traefik publishes only 80, which
+# redirects to HTTPS, and 443. Its configuration comes from Git through the
+# file provider: no Docker labels and no Docker socket, since the backends
+# live in other LXC containers. The limits leave room for homepage inside the
+# 1 core and 1024 MiB of the LXC (ADR-0002), and every service restarts unless
+# stopped (ADR-0052). See docs/domains/network.md#traefik.
+services:
+  traefik:
+    image: traefik:v3.8.0
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    # The secrets of the LXC (ADR-0034): the Cloudflare token, under the name
+    # Traefik's DNS-01 provider reads (ADR-0056).
+    env_file:
+      - path: .secrets
+        format: raw
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        export CF_DNS_API_TOKEN="$$CLOUDFLARE_DNS_API_TOKEN" &&
+        unset CLOUDFLARE_DNS_API_TOKEN &&
+        exec /entrypoint.sh "$$@"
+      - traefik
+    command:
+      - traefik
+    volumes:
+      # The whole folder, not the files alone, so a recreate reads the new
+      # files. traefik.yaml is read from /etc/traefik/ by default.
+      - ./traefik:/etc/traefik:ro
+      # The account and certificate from Let's Encrypt, kept across restarts
+      # so a restart does not request a new one.
+      - traefik-acme:/acme
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 2s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+volumes:
+  traefik-acme:
