@@ -16,6 +16,9 @@ advertises. This check fails the CI when that stops being true. It fails when:
 - autogroup:danger-all appears anywhere in the file;
 - tagOwners["tag:subnet-router"] is not exactly ["autogroup:owner"];
 - autoApprovers.routes["192.168.0.0/24"] is not exactly ["tag:subnet-router"];
+- any other autoApprovers.routes key that parses as a CIDR or IP and overlaps
+  192.168.0.0/24 is not exactly ["tag:subnet-router"], or that does not parse
+  as a route at all: the check fails closed rather than guess;
 - a key spelled in another case than the key the check reads, at the top
   level, in a rule or in a container it reads, or a key duplicated in
   another case: Tailscale decodes policy keys case-insensitively, so such
@@ -298,6 +301,19 @@ def _check_auto_approvers(policy):
         violations.append(
             f'autoApprovers.routes["{ROUTE}"] is {got}, not exactly ["tag:subnet-router"]'
         )
+    for key, value in routes.items():
+        if key == ROUTE:
+            continue
+        networks = _networks(key)
+        if networks is None:
+            # Whether the key overlaps the LAN cannot be decided from it, so
+            # the check fails closed on it.
+            violations.append(f'autoApprovers.routes["{key}"] is not a valid route')
+        elif _reaches_lan(networks) and value != [ROUTE_TAG]:
+            violations.append(
+                f'autoApprovers.routes["{key}"] overlaps {LAN} and is'
+                f' {json.dumps(value)}, not exactly ["tag:subnet-router"]'
+            )
     return violations
 
 

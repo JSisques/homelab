@@ -80,6 +80,37 @@ def test_auto_approvers_other_than_the_tag_fails():
     assert 'not exactly ["tag:subnet-router"]' in result.stderr
 
 
+@pytest.mark.parametrize(
+    ("fixture", "route", "value"),
+    [
+        ("auto-approvers-subroute-tag.json", "192.168.0.0/25", '["tag:other"]'),
+        ("auto-approvers-subroute-group.json", "192.168.0.0/25", '["group:family"]'),
+        ("auto-approvers-supernet.json", "192.168.0.0/16", '["tag:other"]'),
+    ],
+)
+def test_an_overlapping_route_auto_approved_for_anyone_but_the_tag_fails(fixture, route, value):
+    result = run_check(FIXTURES / fixture)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f'autoApprovers.routes["{route}"]' in result.stderr
+    assert f"overlaps 192.168.0.0/24 and is {value}" in result.stderr
+    assert 'not exactly ["tag:subnet-router"]' in result.stderr
+
+
+def test_an_auto_approved_route_key_that_is_not_a_route_fails_closed():
+    # The approver is the correct tag: the key itself is what fails the check.
+    result = run_check(FIXTURES / "auto-approvers-invalid-route.json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'autoApprovers.routes["not-a-route"] is not a valid route' in result.stderr
+
+
+def test_lan_subroutes_for_the_tag_and_non_overlapping_keys_pass():
+    # A LAN subroute for exactly the tag passes; a non-overlapping IPv4 key
+    # for another tag and an IPv6 key (A2: never overlapping) pass too.
+    result = run_check(FIXTURES / "auto-approvers-pass.json")
+    assert result.returncode == 0, result.stderr
+    assert "OK" in result.stdout
+
+
 def test_hujson_fails_with_a_clear_message():
     result = run_check(FIXTURES / "hujson.json")
     assert result.returncode == 2, result.stdout + result.stderr
