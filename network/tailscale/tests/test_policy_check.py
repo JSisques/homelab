@@ -287,6 +287,52 @@ def test_a_key_duplicated_in_another_case_fails():
     assert "differ only in case" in result.stderr
 
 
+def test_a_key_written_twice_in_the_same_object_fails():
+    # json.loads keeps the last value, which is the tag here: without the
+    # duplicate check this policy passes.
+    result = run_check(FIXTURES / "duplicate-key.json")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'autoApprovers.routes: key "192.168.0.0/25" appears more than once' in result.stderr
+
+
+def test_the_issue_policy_with_a_duplicated_route_fails(tmp_path):
+    path = tmp_path / "p.json"
+    path.write_text(
+        '{"autoApprovers": {"routes": {\n'
+        '  "192.168.0.0/24": ["tag:subnet-router"],\n'
+        '  "192.168.0.0/25": ["group:family"],\n'
+        '  "192.168.0.0/25": ["tag:subnet-router"]\n'
+        "}}}"
+    )
+    result = run_check(path)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'key "192.168.0.0/25" appears more than once' in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("text", "where"),
+    [
+        ('"grants": [], "grants": []', "the policy:"),
+        ('"grants": [{"src": ["autogroup:owner"], "dst": ["*"], "dst": ["*"]}]', "grants[0]:"),
+        ('"x": [{"a": {"k": 1, "k": 2}}]', "x[0].a:"),
+        ('"hosts": {"a": "1.2.3.4", "a": "1.2.3.4", "a": "1.2.3.4"}', "hosts:"),
+        ('"ipsets": {"ipset:x": ["1.2.3.4"], "ipset:x": ["192.168.0.0/24"]}', "ipsets:"),
+        ('"x": [[{"k": 1, "k": 2}]]', "x[0][0]:"),
+    ],
+)
+def test_a_duplicated_key_fails_at_any_level_with_its_path(tmp_path, text, where):
+    path = tmp_path / "p.json"
+    path.write_text(
+        '{"tagOwners": {"tag:subnet-router": ["autogroup:owner"]},'
+        ' "autoApprovers": {"routes": {"192.168.0.0/24": ["tag:subnet-router"]}},'
+        f" {text}}}"
+    )
+    result = run_check(path)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert where in result.stderr
+    assert "appears more than once" in result.stderr
+
+
 def test_no_policy_file_is_a_usage_error():
     result = run_check()
     assert result.returncode == 2
