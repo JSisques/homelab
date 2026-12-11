@@ -1,8 +1,9 @@
 # The LXC containers of the network domain built so far: the two AdGuard Home
 # replicas, each in its own LXC so one can fail without the other
-# (ADR-0002), the egress proxy, the Tailscale subnet router, and the WireGuard
-# VPN server. Addresses, VMIDs and sizes are fixed by ADR-0060, ADR-0061,
-# ADR-0082 and ADR-0083. See docs/domains/network.md.
+# (ADR-0002), the egress proxy, the Tailscale subnet router, the WireGuard
+# VPN server, and the shared Traefik. Addresses, VMIDs and sizes are fixed by
+# ADR-0060, ADR-0061, ADR-0082, ADR-0083 and ADR-0084. See
+# docs/domains/network.md.
 all:
   hosts:
     # The primary: its configuration comes from Git on every start.
@@ -125,3 +126,28 @@ all:
       # repository (ADR-0083). No two peers may share a key or an address: the
       # CI checks it (network/wireguard/peers_check.py).
       peers: []
+    # The shared Traefik, which terminates TLS for the services under
+    # homelab.jsisques.net with one wildcard certificate (ADR-0084, #212).
+    # Its Compose project is network/traefik/.
+    traefik:
+      vmid: 210
+      ip: 192.168.0.210
+      cores: 1
+      memory: 1024
+      disk: 8
+      # Read by Traefik, for the DNS-01 challenge of the wildcard certificate
+      # (ADR-0056). The same key as the engram LXC's (ADR-0063).
+      secrets:
+        - CLOUDFLARE_DNS_API_TOKEN
+      # The Proxmox firewall (ADR-0065): only 80 and 443 from the LAN, where
+      # both VPNs arrive masqueraded (ADR-0010), besides Prometheus, which
+      # the LXC module adds. Its outbound stays open, for Let's Encrypt and
+      # the backends in other LXC containers.
+      firewall:
+        inbound:
+          - source: 192.168.0.0/24
+            port: 80
+            comment: HTTP, redirected to HTTPS, from the LAN (#212)
+          - source: 192.168.0.0/24
+            port: 443
+            comment: The shared Traefik, from the LAN (#212)
