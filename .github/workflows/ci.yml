@@ -470,16 +470,18 @@ jobs:
             echo "::error file=network/traefik/traefik/dynamic.yaml::the shared Traefik routes to Engram, which keeps its own Traefik (ADR-0057)"
             status=1
           fi
-          domains=$(yq -o=json -I0 '.entryPoints.websecure.http.tls.domains' network/traefik/traefik/traefik.yaml)
+          static=network/traefik/traefik/traefik.yaml
+          dynamic=network/traefik/traefik/dynamic.yaml
+          domains=$(yq -o=json -I0 '.entryPoints.websecure.http.tls.domains' "$static")
           if [ "$domains" != '[{"main":"*.homelab.jsisques.net","sans":["homelab.jsisques.net"]}]' ]; then
-            echo "::error file=network/traefik/traefik/traefik.yaml::the routes of websecure take the domains '$domains', not the wildcard and homelab.jsisques.net"
+            echo "::error file=$static::the routes of websecure take the domains '$domains', not the wildcard and homelab.jsisques.net"
             status=1
           fi
           # A router's own `tls`, even `tls: {}`, replaces its entry point's,
           # and a resolver there would request a certificate for its name.
-          own_tls=$(yq '.http.routers // {} | to_entries | .[] | select(.value | has("tls")) | .key' network/traefik/traefik/dynamic.yaml)
+          own_tls=$(yq '.http.routers // {} | to_entries | .[] | select(.value | has("tls")) | .key' "$dynamic")
           if [ -n "$own_tls" ]; then
-            echo "::error file=network/traefik/traefik/dynamic.yaml::these routers set a tls of their own instead of the wildcard of websecure: $(xargs <<<"$own_tls")"
+            echo "::error file=$dynamic::these routers set a tls of their own instead of the wildcard of websecure: $(xargs <<<"$own_tls")"
             status=1
           fi
           exit "$status"
@@ -506,7 +508,7 @@ jobs:
           fi
           docker rm -f traefik-acme >/dev/null
           if [ -z "$requested" ]; then
-            echo "::error file=network/traefik/traefik/dynamic.yaml::Traefik does not ask its resolver for the certificate of *.homelab.jsisques.net and homelab.jsisques.net"
+            echo "::error file=network/traefik/traefik/dynamic.yaml::Traefik does not ask its resolver for *.homelab.jsisques.net and homelab.jsisques.net"
             exit 1
           fi
       # The Compose project as it is deployed, with the image and
@@ -523,8 +525,8 @@ jobs:
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj '/CN=*.homelab.jsisques.net' \
             -addext 'subjectAltName=DNS:*.homelab.jsisques.net,DNS:homelab.jsisques.net' \
             -keyout "$dir/traefik/ci.key" -out "$dir/traefik/ci.crt" 2>/dev/null
-          yq -i 'del(.tls.stores.default.defaultGeneratedCert) | .tls.stores.default.defaultCertificate = {"certFile": "/etc/traefik/ci.crt", "keyFile": "/etc/traefik/ci.key"}' \
-            "$dir/traefik/dynamic.yaml"
+          cert='{"certFile": "/etc/traefik/ci.crt", "keyFile": "/etc/traefik/ci.key"}'
+          yq -i "del(.tls.stores.default.defaultGeneratedCert) | .tls.stores.default.defaultCertificate = $cert" "$dir/traefik/dynamic.yaml"
           if ! docker compose --project-directory "$dir" -p traefik up -d --wait --wait-timeout 120; then
             docker compose -p traefik logs
             echo "::error file=network/traefik/compose.yaml::a service of the traefik LXC did not become healthy in 2 minutes"
