@@ -1,0 +1,212 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PROJECT = Path(__file__).resolve().parents[1]
+SCRIPT = PROJECT / "routes_check.py"
+
+
+def run_check(tmp_path, routes, dynamic=None, static=None):
+    paths = []
+    for name, value in (
+        ("routes", routes),
+        ("dynamic", {} if dynamic is None else dynamic),
+        ("static", {} if static is None else static),
+    ):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(value))
+        paths.append(str(path))
+    return subprocess.run([sys.executable, str(SCRIPT), *paths], capture_output=True, text=True)
+
+
+def route(name, address="192.168.0.202", port=3000, scheme="http", **extra):
+    backend = {"scheme": scheme, "address": address, "port": port}
+    if "insecure_skip_verify" in extra:
+        backend["insecure_skip_verify"] = extra.pop("insecure_skip_verify")
+    return {"name": name, "backend": backend, **extra}
+
+
+def proxmox():
+    return route(
+        "proxmox.homelab.jsisques.net",
+        address="192.168.0.200",
+        port=8006,
+        scheme="https",
+        insecure_skip_verify=True,
+    )
+
+
+ENGRAM = {"name": "engram.homelab.jsisques.net", "own_traefik": True, "homepage": True}
+
+
+def dynamic_skipping(service, transport="insecure"):
+    """A dynamic configuration where `service` does not verify its backend's certificate."""
+    return {
+        "http": {
+            "services": {
+                service: {
+                    "loadBalancer": {
+                        "servers": [{"url": "https://192.168.0.200:8006"}],
+                        "serversTransport": transport,
+                    }
+                }
+            },
+            "serversTransports": {transport: {"insecureSkipVerify": True}},
+        }
+    }
+
+
+def test_no_routes_pass(tmp_path):
+    result = run_check(tmp_path, [])
+    assert result.returncode == 0, result.stderr
+    assert "OK" in result.stdout
+
+
+def test_distinct_routes_pass(tmp_path):
+    routes = [
+        route("grafana.homelab.jsisques.net", homepage=True),
+        route("prometheus.homelab.jsisques.net", port=9090, homepage=False),
+        proxmox(),
+        ENGRAM,
+    ]
+    result = run_check(tmp_path, routes, dynamic=dynamic_skipping("proxmox"))
+    assert result.returncode == 0, result.stderr
+    assert "4 route(s)" in result.stdout
+
+
+def test_two_routes_sharing_a_name_fail(tmp_path):
+    routes = [
+        route("grafana.homelab.jsisques.net"),
+        route("Grafana.homelab.jsisques.net", port=3001),
+    ]
+    result = run_check(tmp_path, routes)
+    assert result.returncode == 1
+    assert "share the name grafana.homelab.jsisques.net" in result.stderr
+
+
+def test_a_route_sharing_a_name_with_engram_fails(tmp_path):
+    result = run_check(tmp_path, [ENGRAM, route("engram.homelab.jsisques.net")])
+    assert result.returncode == 1
+    assert "share the name engram.homelab.jsisques.net" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "grafana.example.com",
+        "grafana.jsisques.net",
+        "homelab.jsisques.net.evil.com",
+        "grafanahomelab.jsisques.net",
+        # The wildcard covers one level only: this name would get a
+        # certificate warning.
+        "a.grafana.homelab.jsisques.net",
+        "homelab.jsisques.net",
+        "-grafana.homelab.jsisques.net",
+        "grafana.homelab.jsisques.net.",
+    ],
+)
+def test_a_name_outside_the_domain_fails(tmp_path, name):
+    result = run_check(tmp_path, [route(name)])
+    assert result.returncode == 1
+    assert f"{name} is not a name under homelab.jsisques.net" in result.stderr
+
+
+def test_a_backend_skipping_verification_without_the_mark_fails(tmp_path):
+    routes = [route("proxmox.homelab.jsisques.net", address="192.168.0.200", scheme="https")]
+    result = run_check(tmp_path, routes, dynamic=dynamic_skipping("proxmox"))
+    assert result.returncode == 1
+    assert "proxmox skips TLS verification" in result.stderr
+
+
+def test_a_transport_named_with_its_provider_is_followed(tmp_path):
+    routes = [route("proxmox.homelab.jsisques.net", address="192.168.0.200", scheme="https")]
+    dynamic = dynamic_skipping("proxmox")
+    dynamic["http"]["services"]["proxmox"]["loadBalancer"]["serversTransport"] = "insecure@file"
+    result = run_check(tmp_path, routes, dynamic=dynamic)
+    assert result.returncode == 1
+    assert "proxmox skips TLS verification" in result.stderr
+
+
+def test_a_service_of_no_route_skipping_verification_fails(tmp_path):
+    result = run_check(tmp_path, [proxmox()], dynamic=dynamic_skipping("other"))
+    assert result.returncode == 1
+    assert "other skips TLS verification" in result.stderr
+
+
+def test_skipping_verification_for_every_backend_fails(tmp_path):
+    static = {"serversTransport": {"insecureSkipVerify": True}}
+    result = run_check(tmp_path, [proxmox()], static=static)
+    assert result.returncode == 1
+    assert "every backend skips TLS verification" in result.stderr
+
+
+def test_every_violation_is_reported(tmp_path):
+    routes = [
+        route("grafana.homelab.jsisques.net"),
+        route("grafana.homelab.jsisques.net"),
+        route("grafana.example.com"),
+    ]
+    result = run_check(tmp_path, routes, dynamic=dynamic_skipping("grafana"))
+    assert result.returncode == 1
+    assert result.stderr.count("error:") == 3
+
+
+@pytest.mark.parametrize(
+    ("routes", "message"),
+    [
+        ({"name": "grafana.homelab.jsisques.net"}, "not a list"),
+        (None, "not a list"),
+        (["grafana.homelab.jsisques.net"], "route 0 is not a mapping"),
+        ([{"backend": route("a.homelab.jsisques.net")["backend"]}], "route 0 has no name"),
+        ([{"name": "grafana.homelab.jsisques.net"}], "has no backend"),
+        ([route("grafana.homelab.jsisques.net", tls=True)], "unknown key tls"),
+        ([route("grafana.homelab.jsisques.net", homepage="yes")], "homepage must be true or false"),
+        ([route("grafana.homelab.jsisques.net", scheme="h2c")], "scheme must be http or https"),
+        ([route("grafana.homelab.jsisques.net", address="")], "has no backend address"),
+        ([route("grafana.homelab.jsisques.net", port="3000")], "port must be a number"),
+        ([route("grafana.homelab.jsisques.net", port=True)], "port must be a number"),
+        ([route("grafana.homelab.jsisques.net", port=70000)], "port must be a number"),
+        (
+            [route("grafana.homelab.jsisques.net", insecure_skip_verify=True)],
+            "insecure_skip_verify only applies to https",
+        ),
+        (
+            [route("proxmox.homelab.jsisques.net", scheme="https", insecure_skip_verify="true")],
+            "insecure_skip_verify must be true or false",
+        ),
+        (
+            [{**ENGRAM, "backend": route("x")["backend"]}],
+            "served by its own Traefik has no backend",
+        ),
+        ([{**ENGRAM, "own_traefik": "yes"}], "own_traefik must be true or false"),
+    ],
+)
+def test_a_malformed_list_fails_closed(tmp_path, routes, message):
+    result = run_check(tmp_path, routes)
+    assert result.returncode == 2
+    assert message in result.stderr
+
+
+def test_a_malformed_configuration_fails_closed(tmp_path):
+    result = run_check(tmp_path, [], dynamic=["http"])
+    assert result.returncode == 2
+    assert "is not a mapping" in result.stderr
+
+
+def test_an_unreadable_file_fails_closed(tmp_path):
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), str(tmp_path / "missing.json"), "x", "y"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+    assert "cannot read" in result.stderr
+
+
+def test_usage(tmp_path):
+    result = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "Usage" in result.stderr

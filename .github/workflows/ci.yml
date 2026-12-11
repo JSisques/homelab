@@ -1736,9 +1736,11 @@ jobs:
     env:
       # The deploy agent (ADR-0020), the approval bot of the egress proxy
       # (ADR-0062), smith's daemon (ADR-0068) and the tailnet policy check
-      # (ADR-0082), and the WireGuard peer check and client script (ADR-0083).
-      # All pin the same tools: pip fails if they drift apart.
-      PROJECTS: control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard
+      # (ADR-0082), the WireGuard peer check and client script (ADR-0083), and
+      # the check of the shared Traefik's routes (ADR-0084), which the Traefik
+      # config check runs on the files the deploy renders. All pin the same
+      # tools: pip fails if they drift apart.
+      PROJECTS: control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard network/routes
     steps:
       - uses: actions/checkout@v7.0.1
       # Debian 13, the template of every LXC, ships Python 3.13 (ADR-0028).
@@ -1749,7 +1751,7 @@ jobs:
         run: >-
           pip install -r control/agent/requirements-dev.txt -r network/approval-bot/requirements-dev.txt
           -r ai/smith/daemon/requirements-dev.txt -r network/tailscale/requirements-dev.txt
-          -r network/wireguard/requirements-dev.txt
+          -r network/wireguard/requirements-dev.txt -r network/routes/requirements-dev.txt
       # Lint, formatting and tests of every project, each run in its own
       # folder so it reads its own pyproject.toml.
       - name: Lint

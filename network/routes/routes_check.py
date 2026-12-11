@@ -1,0 +1,187 @@
+"""Check the routes of the shared Traefik and the configuration rendered from them.
+
+Usage: python3 network/routes/routes_check.py ROUTES.json DYNAMIC.json STATIC.json
+
+ROUTES.json is the routes list of the traefik LXC in network/lxc.yaml,
+DYNAMIC.json the dynamic.yaml rendered from it and STATIC.json traefik.yaml,
+each converted to JSON, as the CI does (see docs/repository.md).
+
+Each route is {name, backend: {scheme, address, port, insecure_skip_verify?},
+homepage?}, or {name, own_traefik: true, homepage?} for a name served by its
+own Traefik (ADR-0084). The deploy renders one Traefik router and one AdGuard
+Home rewrite per name, so the check fails when:
+
+- two routes share a name, compared without case: the second would never be
+  reached;
+- a name is not one label under homelab.jsisques.net: the wildcard
+  certificate covers that level only;
+- a backend skips TLS verification without `insecure_skip_verify: true` on its
+  route: a service of DYNAMIC.json whose servers transport skips it, unless it
+  is named after a marked route, or STATIC.json skipping it for every backend.
+
+Exit status: 0 when the routes pass, 1 on any of the above, every one
+reported, 2 on a usage, read or format error: a list that is missing or is
+not a list, a route with an unknown key, a missing name or backend, or a value
+of the wrong type. The check fails closed rather than guess.
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+DOMAIN = "homelab.jsisques.net"
+NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\." + re.escape(DOMAIN))
+ROUTE_KEYS = {"name", "backend", "homepage", "own_traefik"}
+BACKEND_KEYS = {"scheme", "address", "port", "insecure_skip_verify"}
+
+
+class Malformed(Exception):
+    """A file is unreadable, or the routes are not the list the deploy renders."""
+
+
+def read_json(path):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, json.JSONDecodeError) as error:
+        raise Malformed(f"cannot read {path}: {error}") from error
+
+
+def read_mapping(path):
+    value = read_json(path)
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise Malformed(f"{path} is not a mapping")
+    return value
+
+
+def check_flag(route, label, key):
+    if key in route and not isinstance(route[key], bool):
+        raise Malformed(f"route {label}: {key} must be true or false")
+
+
+def check_backend(label, backend):
+    if not isinstance(backend, dict):
+        raise Malformed(f"route {label} has no backend: give it {{scheme, address, port}}")
+    unknown = sorted(set(backend) - BACKEND_KEYS)
+    if unknown:
+        raise Malformed(f"route {label}: unknown key {', '.join(unknown)} in its backend")
+    if backend.get("scheme") not in ("http", "https"):
+        raise Malformed(f"route {label}: scheme must be http or https")
+    address = backend.get("address")
+    if not isinstance(address, str) or not address.strip():
+        raise Malformed(f"route {label} has no backend address")
+    port = backend.get("port")
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise Malformed(f"route {label}: port must be a number from 1 to 65535")
+    if "insecure_skip_verify" in backend:
+        if not isinstance(backend["insecure_skip_verify"], bool):
+            raise Malformed(f"route {label}: insecure_skip_verify must be true or false")
+        if backend["scheme"] != "https":
+            raise Malformed(f"route {label}: insecure_skip_verify only applies to https")
+
+
+def read_routes(path):
+    routes = read_json(path)
+    if not isinstance(routes, list):
+        raise Malformed(
+            "the routes are not a list: network/lxc.yaml must define "
+            "all.hosts.traefik.routes, [] when there is none"
+        )
+    for index, route in enumerate(routes):
+        if not isinstance(route, dict):
+            raise Malformed(f"route {index} is not a mapping")
+        name = route.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise Malformed(f"route {index} has no name")
+        unknown = sorted(set(route) - ROUTE_KEYS)
+        if unknown:
+            raise Malformed(f"route {name}: unknown key {', '.join(unknown)}")
+        check_flag(route, name, "homepage")
+        check_flag(route, name, "own_traefik")
+        if route.get("own_traefik"):
+            if "backend" in route:
+                raise Malformed(f"route {name} served by its own Traefik has no backend")
+        else:
+            check_backend(name, route.get("backend"))
+    return routes
+
+
+def label_of(name):
+    return name.split(".", 1)[0].lower()
+
+
+def skipping_services(dynamic):
+    """The services of the dynamic configuration that skip TLS verification."""
+    http = dynamic.get("http") or {}
+    transports = http.get("serversTransports") or {}
+    insecure = {
+        name
+        for name, transport in transports.items()
+        if (transport or {}).get("insecureSkipVerify")
+    }
+    found = []
+    for name, service in (http.get("services") or {}).items():
+        transport = ((service or {}).get("loadBalancer") or {}).get("serversTransport")
+        if isinstance(transport, str) and transport.split("@", 1)[0] in insecure:
+            found.append(name)
+    return found
+
+
+def violations(routes, dynamic, static):
+    """One message for each shared name, foreign name and unmarked skip of TLS verification."""
+    found = []
+    seen = {}
+    for route in routes:
+        name = route["name"]
+        key = name.strip().lower()
+        if key in seen:
+            found.append(f"{seen[key]} and {name} share the name {key}")
+        else:
+            seen[key] = name
+        if not NAME.fullmatch(name):
+            found.append(
+                f"{name} is not a name under {DOMAIN}: one label, lowercase, before {DOMAIN}"
+            )
+    marked = {
+        label_of(route["name"])
+        for route in routes
+        if (route.get("backend") or {}).get("insecure_skip_verify")
+    }
+    for service in skipping_services(dynamic):
+        if service.lower() not in marked:
+            found.append(
+                f"the Traefik service {service} skips TLS verification, but no route of that "
+                "name sets insecure_skip_verify: true"
+            )
+    if (static.get("serversTransport") or {}).get("insecureSkipVerify"):
+        found.append(
+            "traefik.yaml sets serversTransport.insecureSkipVerify: every backend skips TLS "
+            "verification"
+        )
+    return found
+
+
+def main(argv):
+    if len(argv) != 4:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    try:
+        routes = read_routes(argv[1])
+        dynamic = read_mapping(argv[2])
+        static = read_mapping(argv[3])
+    except Malformed as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    found = violations(routes, dynamic, static)
+    for message in found:
+        print(f"error: {message}", file=sys.stderr)
+    if found:
+        return 1
+    print(f"OK: {len(routes)} route(s), each name once under {DOMAIN}, no unmarked TLS skip")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
