@@ -324,6 +324,9 @@ jobs:
       ADGUARD_PASSWORD: check
       # The address ADR-0060 reserves for the engram LXC.
       ENGRAM_IP: 192.168.0.205
+      # The shared Traefik, where every route of network/lxc.yaml resolves
+      # (ADR-0084).
+      TRAEFIK_IP: 192.168.0.210
     steps:
       - uses: actions/checkout@v7.0.1
       # compose.yaml.j2 of adguard-home-2 is rendered as platform/services.yaml
@@ -395,7 +398,7 @@ jobs:
           name=engram.homelab.jsisques.net
           answer=$(dig @127.0.0.1 -p 5301 +short "$name")
           if [ "$answer" != "$ENGRAM_IP" ]; then
-            echo "::error file=network/adguard-home-1/adguard-home/AdGuardHome.yaml::adguard-home-1 resolves $name to '$answer', not $ENGRAM_IP"
+            echo "::error file=network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2::adguard-home-1 resolves $name to '$answer', not $ENGRAM_IP"
             status=1
           fi
           answer=
@@ -409,6 +412,18 @@ jobs:
             echo "::error file=network/adguard-home-2/compose.yaml.j2::adguard-home-sync did not copy $name to adguard-home-2 in 60 seconds: '$answer'"
             status=1
           fi
+          # Every route of the shared Traefik, rendered from network/lxc.yaml,
+          # resolves to it on both replicas, once sync has run (ADR-0084). A
+          # name served by its own Traefik keeps its own address.
+          for name in $(yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml); do
+            for port in 5301 5302; do
+              answer=$(dig @127.0.0.1 -p "$port" +short "$name")
+              if [ "$answer" != "$TRAEFIK_IP" ]; then
+                echo "::error file=network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2::the replica on port $port resolves $name to '$answer', not $TRAEFIK_IP"
+                status=1
+              fi
+            done
+          done
           exit "$status"
       # The replica answers alone while the primary is stopped, and a rewrite
       # added in the primary's web interface is gone after it restarts, since
@@ -443,10 +458,40 @@ jobs:
     name: Traefik config
     runs-on: ubuntu-latest
     env:
-      # Any name under the domain: none has a route yet (#213).
+      # A name under the domain with no route.
       NAME: anything.homelab.jsisques.net
     steps:
       - uses: actions/checkout@v7.0.1
+      # dynamic.yaml.j2 is rendered as platform/services.yaml renders it, with
+      # every inventory and the ansible-core of Debian 13 (ADR-0045), from the
+      # routes in network/lxc.yaml (#213). DYNAMIC is the rendered file.
+      - name: Render the services
+        run: |
+          mkdir "$RUNNER_TEMP/rendered"
+          echo "DYNAMIC=$RUNNER_TEMP/rendered/traefik/traefik/dynamic.yaml" >> "$GITHUB_ENV"
+          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/rendered:/rendered" -w /repo \
+            debian:trixie bash -s <<'EOF'
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq ansible-core >/dev/null
+          inventories=()
+          for f in */lxc.yaml; do inventories+=(-i "$f"); done
+          ansible-playbook "${inventories[@]}" -e services_render_dest=/rendered platform/services-render.yaml
+          EOF
+      # The list of routes in network/lxc.yaml, and the configuration rendered
+      # from it: no two routes with one name, every name one label under
+      # homelab.jsisques.net, and no backend that skips TLS verification
+      # unless its route is marked so (ADR-0084). The Python check runs its
+      # tests; this runs it on the files the deploy reads.
+      - name: Check the routes
+        run: |
+          yq -o=json '.all.hosts.traefik.routes' network/lxc.yaml > "$RUNNER_TEMP/routes.json"
+          yq -o=json '.' "$DYNAMIC" > "$RUNNER_TEMP/dynamic.json"
+          yq -o=json '.' network/traefik/traefik/traefik.yaml > "$RUNNER_TEMP/static.json"
+          if ! python3 network/routes/routes_check.py "$RUNNER_TEMP/routes.json" "$RUNNER_TEMP/dynamic.json" "$RUNNER_TEMP/static.json"; then
+            echo "::error file=network/lxc.yaml::the routes of the traefik LXC fail network/routes/routes_check.py"
+            exit 1
+          fi
       # The configuration comes from Git through the file provider alone: no
       # Docker labels, no Docker socket, no other provider, and no route to
       # Engram, which stays behind its own Traefik (ADR-0057, ADR-0084). The
@@ -465,13 +510,13 @@ jobs:
             echo "::error file=network/traefik/traefik/traefik.yaml::the providers are '$providers', not only the file provider"
             status=1
           fi
-          if yq '[.http, .tcp, .udp][] | .services[]?.loadBalancer.servers[]? | (.url // .address)' network/traefik/traefik/dynamic.yaml \
+          if yq '[.http, .tcp, .udp][] | .services[]?.loadBalancer.servers[]? | (.url // .address)' "$DYNAMIC" \
             | grep -qiE 'engram|192\.168\.0\.205'; then
-            echo "::error file=network/traefik/traefik/dynamic.yaml::the shared Traefik routes to Engram, which keeps its own Traefik (ADR-0057)"
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::the shared Traefik routes to Engram, which keeps its own Traefik (ADR-0057)"
             status=1
           fi
           static=network/traefik/traefik/traefik.yaml
-          dynamic=network/traefik/traefik/dynamic.yaml
+          dynamic=$DYNAMIC
           domains=$(yq -o=json -I0 '.entryPoints.websecure.http.tls.domains' "$static")
           if [ "$domains" != '[{"main":"*.homelab.jsisques.net","sans":["homelab.jsisques.net"]}]' ]; then
             echo "::error file=$static::the routes of websecure take the domains '$domains', not the wildcard and homelab.jsisques.net"
@@ -481,7 +526,7 @@ jobs:
           # and a resolver there would request a certificate for its name.
           own_tls=$(yq '.http.routers // {} | to_entries | .[] | select(.value | has("tls")) | .key' "$dynamic")
           if [ -n "$own_tls" ]; then
-            echo "::error file=$dynamic::these routers set a tls of their own instead of the wildcard of websecure: $(xargs <<<"$own_tls")"
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::these routers set a tls of their own instead of the wildcard of websecure: $(xargs <<<"$own_tls")"
             status=1
           fi
           exit "$status"
@@ -491,7 +536,7 @@ jobs:
       # is what counts.
       - name: Check Traefik requests the wildcard certificate
         run: |
-          cp -r network/traefik/traefik "$RUNNER_TEMP/traefik-acme"
+          cp -r "$RUNNER_TEMP/rendered/traefik/traefik" "$RUNNER_TEMP/traefik-acme"
           yq -i '.log.level = "DEBUG"' "$RUNNER_TEMP/traefik-acme/traefik.yaml"
           docker run -d --name traefik-acme --network none --tmpfs /acme -e CF_DNS_API_TOKEN=none \
             -v "$RUNNER_TEMP/traefik-acme:/etc/traefik:ro" "$(yq '.services.traefik.image' network/traefik/compose.yaml)" >/dev/null
@@ -508,18 +553,21 @@ jobs:
           fi
           docker rm -f traefik-acme >/dev/null
           if [ -z "$requested" ]; then
-            echo "::error file=network/traefik/traefik/dynamic.yaml::Traefik does not ask its resolver for *.homelab.jsisques.net and homelab.jsisques.net"
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::Traefik does not ask its resolver for *.homelab.jsisques.net and homelab.jsisques.net"
             exit 1
           fi
       # The Compose project as it is deployed, with the image and
       # configuration from Git and a .secrets file as platform/services.yaml
-      # writes it. Only the certificate changes: CI has no Cloudflare token, so
-      # Traefik serves a self-signed wildcard made for this run instead of
-      # requesting one from Let's Encrypt.
+      # writes it, dynamic.yaml rendered. Only the certificate and the
+      # backends change: CI has no Cloudflare token, so Traefik serves a
+      # self-signed wildcard made for this run instead of requesting one from
+      # Let's Encrypt, and no LXC of the LAN, so every backend is a closed port
+      # that Traefik answers with 502.
       - name: Start Traefik
         run: |
           dir=$RUNNER_TEMP/traefik
-          cp -r network/traefik "$dir"
+          cp -r "$RUNNER_TEMP/rendered/traefik" "$dir"
+          yq -i '(.http.services[].loadBalancer.servers[].url) |= sub("//[^/]+$", "//127.0.0.1:1")' "$dir/traefik/dynamic.yaml"
           echo CLOUDFLARE_DNS_API_TOKEN=none > "$dir/.secrets"
           yq -i 'del(.certificatesResolvers) | del(.entryPoints.websecure.http.tls.certResolver)' "$dir/traefik/traefik.yaml"
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj '/CN=*.homelab.jsisques.net' \
@@ -551,9 +599,32 @@ jobs:
           fi
           code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$NAME:443:127.0.0.1" "https://$NAME/")
           if [ "$code" != 404 ]; then
-            echo "::error file=network/traefik/traefik/dynamic.yaml::https://$NAME/ answered HTTP $code, not the 404 of a name with no route"
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::https://$NAME/ answered HTTP $code, not the 404 of a name with no route"
             status=1
           fi
+          exit "$status"
+      # Every route of network/lxc.yaml reaches its backend: the closed port
+      # answers 502, where a name without a router gets 404. A name served by
+      # its own Traefik gets no router here (ADR-0057).
+      - name: Check every route is routed
+        run: |
+          status=0
+          routed=$(yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml)
+          own=$(yq '.all.hosts.traefik.routes[] | select(.own_traefik == true) | .name' network/lxc.yaml)
+          for name in $routed; do
+            code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$name:443:127.0.0.1" "https://$name/")
+            if [ "$code" != 502 ]; then
+              echo "::error file=network/traefik/traefik/dynamic.yaml.j2::https://$name/ answered HTTP $code, not the 502 of its unreachable backend: the route has no router"
+              status=1
+            fi
+          done
+          for name in $own; do
+            code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$name:443:127.0.0.1" "https://$name/")
+            if [ "$code" != 404 ]; then
+              echo "::error file=network/traefik/traefik/dynamic.yaml.j2::https://$name/ answered HTTP $code: the shared Traefik routes a name served by its own Traefik"
+              status=1
+            fi
+          done
           exit "$status"
 
   squid:

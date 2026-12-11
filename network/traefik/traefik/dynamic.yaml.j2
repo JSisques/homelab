@@ -1,0 +1,54 @@
+# Dynamic configuration of the shared Traefik, read by its file provider
+# (ADR-0084). platform/services.yaml renders it from the routes of the traefik
+# LXC in network/lxc.yaml (#213): one router and one service per route, named
+# after the first label of its name. A route served by its own Traefik, such
+# as Engram's, gets none (ADR-0057). Every router takes the wildcard from the
+# websecure entry point, never a tls of its own (ADR-0056).
+{% set ns = namespace(routes=[], insecure=[]) %}
+{% for route in hostvars['traefik'].routes if not route.own_traefik | default(false) %}
+{% set ns.routes = ns.routes + [route] %}
+{% if route.backend.insecure_skip_verify | default(false) %}
+{% set ns.insecure = ns.insecure + [route] %}
+{% endif %}
+{% endfor %}
+{% if ns.routes %}
+http:
+  routers:
+{% for route in ns.routes %}
+    {{ route.name.split('.')[0] }}:
+      rule: "Host(`{{ route.name }}`)"
+      entryPoints:
+        - websecure
+      service: {{ route.name.split('.')[0] }}
+{% endfor %}
+  services:
+{% for route in ns.routes %}
+    {{ route.name.split('.')[0] }}:
+      loadBalancer:
+        servers:
+          - url: "{{ route.backend.scheme }}://{{ route.backend.address }}:{{ route.backend.port }}"
+{% if route in ns.insecure %}
+        serversTransport: {{ route.name.split('.')[0] }}
+{% endif %}
+{% endfor %}
+{% if ns.insecure %}
+  # Only for the backends marked insecure_skip_verify in the list.
+  serversTransports:
+{% for route in ns.insecure %}
+    {{ route.name.split('.')[0] }}:
+      insecureSkipVerify: true
+{% endfor %}
+{% endif %}
+{% endif %}
+tls:
+  stores:
+    default:
+      # The wildcard is also the default certificate, served to a request
+      # without a name, such as https://192.168.0.210/, and to a name with no
+      # route, so no request ever gets Traefik's self-signed certificate.
+      defaultGeneratedCert:
+        resolver: letsencrypt
+        domain:
+          main: "*.homelab.jsisques.net"
+          sans:
+            - homelab.jsisques.net
