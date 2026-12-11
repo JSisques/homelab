@@ -30,7 +30,10 @@ advertises. This check fails the CI when that stops being true. It fails when:
 - a key spelled in another case than the key the check reads, at the top
   level, in a rule or in a container it reads, or a key duplicated in
   another case: Tailscale decodes policy keys case-insensitively, so such
-  keys are ambiguous.
+  keys are ambiguous;
+- a key written twice in the same object, at any level of the file: JSON
+  parsing keeps only the last value, and which one Tailscale keeps is not
+  verified, so such a key is ambiguous too.
 
 The file is plain JSON: a HuJSON file (comments, trailing commas) is rejected
 with a clear message instead of parsed. Exit status: 0 when the policy passes,
@@ -53,6 +56,46 @@ DANGER_ALL = "autogroup:danger-all"
 
 class Unresolvable(Exception):
     """A destination the check cannot resolve to addresses of the file."""
+
+
+class _Object(dict):
+    """A JSON object that remembers the keys written more than once in it."""
+
+    duplicates = ()
+
+
+def _object_pairs(pairs):
+    """Build a JSON object, recording each key written twice in it once.
+
+    json.loads keeps the last value of a duplicated key, so the check would
+    read one value and ignore the other; which one Tailscale keeps is not
+    verified, so the key is ambiguous.
+    """
+    obj = _Object()
+    duplicates = []
+    for key, value in pairs:
+        if key in obj and key not in duplicates:
+            duplicates.append(key)
+        obj[key] = value
+    obj.duplicates = duplicates
+    return obj
+
+
+def _check_duplicate_keys(node, path=""):
+    """Violations for every object, at any level, with a key written twice."""
+    violations = []
+    if isinstance(node, dict):
+        for key in getattr(node, "duplicates", ()):
+            violations.append(
+                f'{path or "the policy"}: key "{key}" appears more than once;'
+                " it fails closed on ambiguous keys"
+            )
+        for key, value in node.items():
+            violations.extend(_check_duplicate_keys(value, f"{path}.{key}" if path else key))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            violations.extend(_check_duplicate_keys(value, f"{path}[{index}]"))
+    return violations
 
 
 def _case_conflicts(mapping, read_keys, path):
@@ -365,7 +408,8 @@ def _check_auto_approvers(policy):
 
 def check(policy):
     """The violations of the policy: an empty list when it passes."""
-    violations = _case_conflicts(
+    violations = _check_duplicate_keys(policy)
+    violations += _case_conflicts(
         policy,
         ("grants", "acls", "tagOwners", "autoApprovers", "hosts", "ipsets"),
         "the policy",
@@ -398,7 +442,7 @@ def main(argv):
         print(f"cannot read {path}: {error}", file=sys.stderr)
         return 2
     try:
-        policy = json.loads(text)
+        policy = json.loads(text, object_pairs_hook=_object_pairs)
     except json.JSONDecodeError as error:
         print(
             f"{path}: not valid JSON (plain JSON only; HuJSON with comments or"
