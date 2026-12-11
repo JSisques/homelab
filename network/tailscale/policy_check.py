@@ -20,11 +20,11 @@ advertises. This check fails the CI when that stops being true. It fails when:
 - autogroup:danger-all appears anywhere in the file;
 - tagOwners["tag:subnet-router"] is not exactly ["autogroup:owner"];
 - autoApprovers.routes["192.168.0.0/24"] is not exactly ["tag:subnet-router"];
-- any other autoApprovers.routes key that parses as a CIDR or IP and overlaps
-  192.168.0.0/24 — an IPv4-mapped IPv6 key counts as the IPv4 range it maps,
-  so ::ffff:192.168.0.0/120 is 192.168.0.0/24 — is not exactly
-  ["tag:subnet-router"], or that does not parse as a route at all: the check
-  fails closed rather than guess;
+- any other autoApprovers.routes key that parses as a CIDR or IP and can
+  reach 192.168.0.0/24, IPv6 keys mapping to it included as for a
+  destination (::/0, ::ffff:0:0/95, ::ffff:192.168.0.0/120, a 4via6 prefix of
+  the LAN), is not exactly ["tag:subnet-router"], or that does not parse as a
+  route at all: the check fails closed rather than guess;
 - autoApprovers.exitNode is anything but absent or an empty list: ADR-0082
   allows no exit node;
 - a key spelled in another case than the key the check reads, at the top
@@ -218,14 +218,9 @@ def _resolve(entry, policy, allow_ports):
     return _hosts_networks(entry, policy)
 
 
-def _reaches_lan(networks):
-    """True when a resolved destination reaches the LAN: "*", or a network
-    that overlaps it."""
-    return networks is None or any(net.version == 4 and net.overlaps(LAN) for net in networks)
-
-
 def _maps_to_lan(network):
-    """True when a destination network can reach the LAN, IPv6 included.
+    """True when a destination or an auto-approved route can reach the LAN,
+    IPv6 included.
 
     An IPv6 network reaches it through the two prefixes that embed an IPv4
     address in their last 32 bits: IPv4-mapped (::ffff:0:0/96) and 4via6
@@ -323,20 +318,6 @@ def _check_tag_owners(policy):
     return violations
 
 
-def _as_ipv4(network):
-    """The IPv4 network an autoApprovers route key maps to, or itself.
-
-    A key inside ::ffff:0:0/96 is the IPv4 range it maps
-    (::ffff:192.168.0.0/120 is 192.168.0.0/24); any other IPv6 network is
-    not IPv4 and never overlaps the LAN.
-    """
-    if network.version == 6 and network.subnet_of(MAPPED_V4):
-        return ipaddress.ip_network(
-            f"{network.network_address.ipv4_mapped}/{network.prefixlen - 96}"
-        )
-    return network
-
-
 def _check_auto_approvers(policy):
     auto_approvers = policy.get("autoApprovers")
     if not isinstance(auto_approvers, dict):
@@ -374,7 +355,7 @@ def _check_auto_approvers(policy):
             # Whether the key overlaps the LAN cannot be decided from it, so
             # the check fails closed on it.
             violations.append(f'autoApprovers.routes["{key}"] is not a valid route')
-        elif _reaches_lan([_as_ipv4(net) for net in networks]) and value != [ROUTE_TAG]:
+        elif any(_maps_to_lan(net) for net in networks) and value != [ROUTE_TAG]:
             violations.append(
                 f'autoApprovers.routes["{key}"] overlaps {LAN} and is'
                 f' {json.dumps(value)}, not exactly ["tag:subnet-router"]'

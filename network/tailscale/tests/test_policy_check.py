@@ -159,6 +159,10 @@ def test_auto_approvers_other_than_the_tag_fails():
         ("auto-approvers-subroute-tag.json", "192.168.0.0/25", '["tag:other"]'),
         ("auto-approvers-subroute-group.json", "192.168.0.0/25", '["group:family"]'),
         ("auto-approvers-supernet.json", "192.168.0.0/16", '["tag:other"]'),
+        # IPv6 keys that can map to the LAN (#268).
+        ("auto-approvers-ipv6-any.json", "::/0", '["tag:other"]'),
+        ("auto-approvers-ipv4-mapped-supernet.json", "::ffff:0:0/95", '["tag:other"]'),
+        ("auto-approvers-4via6.json", "fd7a:115c:a1e0:b1a:0:7:c0a8:0/120", '["tag:other"]'),
     ],
 )
 def test_an_overlapping_route_auto_approved_for_anyone_but_the_tag_fails(fixture, route, value):
@@ -235,7 +239,8 @@ def test_an_auto_approved_route_key_that_is_not_a_route_fails_closed():
 
 def test_lan_subroutes_for_the_tag_and_non_overlapping_keys_pass():
     # A LAN subroute for exactly the tag passes; a non-overlapping IPv4 key
-    # for another tag and an IPv6 key (A2: never overlapping) pass too.
+    # for another tag and an IPv6 key outside the IPv4-mapped and 4via6
+    # prefixes pass too.
     result = run_check(FIXTURES / "auto-approvers-pass.json")
     assert result.returncode == 0, result.stderr
     assert "OK" in result.stdout
@@ -345,6 +350,10 @@ def test_a_case_variant_routes_key_reports_the_variant_and_the_missing_routes(tm
         "::FFFF:192.168.0.128/121",
         "192.168.0.5/24",
         "0.0.0.0/0",
+        "::/1",
+        "fd7a:115c:a1e0:b1a::/64",
+        "fd7a:115c:a1e0:b1a:0:ffff:c0a8:80/121",
+        "fd7a:115c:a1e0::/48",
     ],
 )
 def test_more_lan_key_spellings_for_another_tag_fail(tmp_path, key):
@@ -355,7 +364,28 @@ def test_more_lan_key_spellings_for_another_tag_fail(tmp_path, key):
     assert f'autoApprovers.routes["{key}"] overlaps 192.168.0.0/24' in result.stderr
 
 
-@pytest.mark.parametrize("key", ["::ffff:10.0.0.0/104", "fd7a:115c:a1e0::/48", "192.168.1.0/24"])
+def test_an_ipv6_key_mapping_to_the_lan_for_exactly_the_tag_passes(tmp_path):
+    path = tmp_path / "p.json"
+    path.write_text(json.dumps(_exit_policy({"routes": {**ROUTES, "::/0": ["tag:subnet-router"]}})))
+    result = run_check(path)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "::ffff:10.0.0.0/104",
+        # Next to the 4via6 /64, not in it.
+        "fd7a:115c:a1e0::/96",
+        "fd7a:115c:a1e0:b1b::/64",
+        # 4via6 site 7, 10.0.0.0/8.
+        "fd7a:115c:a1e0:b1a:0:7:a00:0/104",
+        # 4via6 site 7, 192.168.1.0/24: just outside the LAN.
+        "fd7a:115c:a1e0:b1a:0:7:c0a8:100/120",
+        "::ffff:192.168.1.0/120",
+        "192.168.1.0/24",
+    ],
+)
 def test_non_lan_keys_for_another_tag_pass(tmp_path, key):
     path = tmp_path / "p.json"
     path.write_text(json.dumps(_exit_policy({"routes": {**ROUTES, key: ["tag:other"]}})))
