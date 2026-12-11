@@ -419,7 +419,8 @@ jobs:
             for port in 5301 5302; do
               answer=$(dig @127.0.0.1 -p "$port" +short "$name")
               if [ "$answer" != "$TRAEFIK_IP" ]; then
-                echo "::error file=network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2::the replica on port $port resolves $name to '$answer', not $TRAEFIK_IP"
+                source=network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2
+                echo "::error file=$source::the replica on port $port resolves $name to '$answer', not $TRAEFIK_IP"
                 status=1
               fi
             done
@@ -526,7 +527,8 @@ jobs:
           # and a resolver there would request a certificate for its name.
           own_tls=$(yq '.http.routers // {} | to_entries | .[] | select(.value | has("tls")) | .key' "$dynamic")
           if [ -n "$own_tls" ]; then
-            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::these routers set a tls of their own instead of the wildcard of websecure: $(xargs <<<"$own_tls")"
+            template=network/traefik/traefik/dynamic.yaml.j2
+            echo "::error file=$template::these routers set a tls of their own instead of the wildcard of websecure: $(xargs <<<"$own_tls")"
             status=1
           fi
           exit "$status"
@@ -609,19 +611,20 @@ jobs:
       - name: Check every route is routed
         run: |
           status=0
+          template=network/traefik/traefik/dynamic.yaml.j2
           routed=$(yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml)
           own=$(yq '.all.hosts.traefik.routes[] | select(.own_traefik == true) | .name' network/lxc.yaml)
           for name in $routed; do
             code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$name:443:127.0.0.1" "https://$name/")
             if [ "$code" != 502 ]; then
-              echo "::error file=network/traefik/traefik/dynamic.yaml.j2::https://$name/ answered HTTP $code, not the 502 of its unreachable backend: the route has no router"
+              echo "::error file=$template::https://$name/ answered HTTP $code, not the 502 of its unreachable backend: the route has no router"
               status=1
             fi
           done
           for name in $own; do
             code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$name:443:127.0.0.1" "https://$name/")
             if [ "$code" != 404 ]; then
-              echo "::error file=network/traefik/traefik/dynamic.yaml.j2::https://$name/ answered HTTP $code: the shared Traefik routes a name served by its own Traefik"
+              echo "::error file=$template::https://$name/ answered HTTP $code: the shared Traefik routes a name served by its own Traefik"
               status=1
             fi
           done
