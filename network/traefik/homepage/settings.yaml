@@ -2,3 +2,8 @@
 # UI (ADR-0084). The status of each service is the dot of its siteMonitor.
 title: homelab
 statusStyle: "dot"
+# The page shows names and status only: the header of the single group of the
+# list stays hidden.
+layout:
+  Services:
+    header: false

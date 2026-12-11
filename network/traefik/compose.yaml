@@ -1,11 +1,14 @@
 # The services of the traefik LXC: the shared Traefik of the network domain
-# (ADR-0084), and homepage later (#214). Deployed to /opt/services/ by
-# platform/services.yaml (ADR-0048). Traefik publishes only 80, which
-# redirects to HTTPS, and 443. Its configuration comes from Git through the
-# file provider: no Docker labels and no Docker socket, since the backends
-# live in other LXC containers. The limits leave room for homepage inside the
-# 1 core and 1024 MiB of the LXC (ADR-0002), and every service restarts unless
-# stopped (ADR-0052). See docs/domains/network.md#traefik.
+# (ADR-0084), and homepage (#214), which Traefik serves at
+# homelab.jsisques.net. Deployed to /opt/services/ by platform/services.yaml
+# (ADR-0048). Traefik publishes only 80, which redirects to HTTPS, and 443;
+# homepage publishes none, and Traefik reaches it as http://homepage:3000 on
+# the project network. Their configuration comes from Git, Traefik through the
+# file provider and homepage from a read-only mount: no Docker labels and no
+# Docker socket, since the routed backends live in other LXC containers. The
+# limits of the two fit the 1 core and 1024 MiB of the LXC (ADR-0002), and
+# every service restarts unless stopped (ADR-0052). See
+# docs/domains/network.md#traefik.
 services:
   traefik:
     image: traefik:v3.8.0
@@ -46,6 +49,24 @@ services:
         limits:
           cpus: "0.5"
           memory: 256M
+
+  # The dashboard of the LXC, served by Traefik at homelab.jsisques.net. The
+  # image carries its own health check, so none is defined here.
+  homepage:
+    image: ghcr.io/gethomepage/homepage:v2.10.0
+    restart: unless-stopped
+    environment:
+      # The only name it answers to; logs to stdout alone, no log files.
+      HOMEPAGE_ALLOWED_HOSTS: homelab.jsisques.net
+      LOG_TARGETS: stdout
+    volumes:
+      # Read-only, so nothing done in its UI survives a recreate (ADR-0084).
+      - ./homepage:/app/config:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384M
 
 volumes:
   traefik-acme:
