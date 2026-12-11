@@ -1,0 +1,3 @@
+# The widgets of the homepage (#214), managed from Git only (ADR-0084). None
+# for now (#214): no widgets that need API keys or tokens.
+[]

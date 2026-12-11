@@ -171,18 +171,25 @@ all:
       routes:
         - name: grafana.homelab.jsisques.net
           backend: {scheme: http, address: 192.168.0.202, port: 3000}
+          homepage: true
         - name: prometheus.homelab.jsisques.net
           backend: {scheme: http, address: 192.168.0.202, port: 9090}
+          homepage: true
         - name: alertmanager.homelab.jsisques.net
           backend: {scheme: http, address: 192.168.0.202, port: 9093}
+          homepage: true
         - name: adguard-home-1.homelab.jsisques.net
           backend: {scheme: http, address: 192.168.0.203, port: 80}
+          homepage: true
         - name: adguard-home-2.homelab.jsisques.net
           backend: {scheme: http, address: 192.168.0.204, port: 80}
+          homepage: true
         # Its certificate is the self-signed one of the Proxmox host.
         - name: proxmox.homelab.jsisques.net
           backend: {scheme: https, address: 192.168.0.200, port: 8006, insecure_skip_verify: true}
+          homepage: true
         # Behind its own Traefik, with its rewrite to 192.168.0.205 written in
         # the primary's AdGuard Home file (ADR-0057).
         - name: engram.homelab.jsisques.net
           own_traefik: true
+          homepage: true
