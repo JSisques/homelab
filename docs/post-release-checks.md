@@ -70,6 +70,8 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-wi
 - [ ] `vpn.jsisques.net` resolves to the home's public IP.
 - [ ] With the record set by hand to another address, the next run of the timer restores it, and the update is in Loki.
 - [ ] A run with an unchanged IP makes no write to Cloudflare.
+- [ ] `wireguard_ddns_last_success_timestamp_seconds` of the `wireguard` instance is in Prometheus and under 6 minutes old, and `WireGuardDdnsStale` is inactive ([#211](https://github.com/JSisques/homelab/issues/211)).
+- [ ] With `CLOUDFLARE_DDNS_API_TOKEN` made invalid in the LXC, `WireGuardDdnsStale` fires on Telegram about 35 minutes after the last success, and the right token resolves it.
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-dynamic-dns-acceptance-criteria).
 
