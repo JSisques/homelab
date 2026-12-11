@@ -16,8 +16,9 @@ Home rewrite per name, so the check fails when:
 - a name is not one label under homelab.jsisques.net: the wildcard
   certificate covers that level only;
 - a backend skips TLS verification without `insecure_skip_verify: true` on its
-  route: a service of DYNAMIC.json whose servers transport skips it, unless it
-  is named after a marked route, or STATIC.json skipping it for every backend.
+  route: an HTTP or TCP service of DYNAMIC.json whose servers transport skips
+  it, unless it is named after a marked route, or STATIC.json skipping it for
+  every HTTP or TCP backend.
 
 Exit status: 0 when the routes pass, 1 on any of the above, every one
 reported, 2 on a usage, read or format error: a list that is missing or is
@@ -113,19 +114,24 @@ def label_of(name):
 
 
 def skipping_services(dynamic):
-    """The services of the dynamic configuration that skip TLS verification."""
-    http = dynamic.get("http") or {}
-    transports = http.get("serversTransports") or {}
-    insecure = {
-        name
-        for name, transport in transports.items()
-        if (transport or {}).get("insecureSkipVerify")
-    }
+    """The services of the dynamic configuration that skip TLS verification.
+
+    HTTP transports set insecureSkipVerify at their root, TCP ones under tls.
+    """
     found = []
-    for name, service in (http.get("services") or {}).items():
-        transport = ((service or {}).get("loadBalancer") or {}).get("serversTransport")
-        if isinstance(transport, str) and transport.split("@", 1)[0] in insecure:
-            found.append(name)
+    for protocol in ("http", "tcp"):
+        section = dynamic.get(protocol) or {}
+        transports = section.get("serversTransports") or {}
+        insecure = {
+            name
+            for name, transport in transports.items()
+            if (transport or {}).get("insecureSkipVerify")
+            or ((transport or {}).get("tls") or {}).get("insecureSkipVerify")
+        }
+        for name, service in (section.get("services") or {}).items():
+            transport = ((service or {}).get("loadBalancer") or {}).get("serversTransport")
+            if isinstance(transport, str) and transport.split("@", 1)[0] in insecure:
+                found.append(name)
     return found
 
 
@@ -159,6 +165,11 @@ def violations(routes, dynamic, static):
         found.append(
             "traefik.yaml sets serversTransport.insecureSkipVerify: every backend skips TLS "
             "verification"
+        )
+    if ((static.get("tcpServersTransport") or {}).get("tls") or {}).get("insecureSkipVerify"):
+        found.append(
+            "traefik.yaml sets tcpServersTransport.tls.insecureSkipVerify: every TCP backend "
+            "skips TLS verification"
         )
     return found
 
