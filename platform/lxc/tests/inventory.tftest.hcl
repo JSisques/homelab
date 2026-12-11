@@ -300,7 +300,7 @@ run "traefik_lxc" {
   }
 
   assert {
-    condition     = contains(keys(output.hosts), "traefik")
+    condition     = contains(keys(output.hosts), "traefik") && output.hosts["traefik"].domain == "network"
     error_message = "network/lxc.yaml must define the traefik LXC."
   }
 

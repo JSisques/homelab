@@ -447,9 +447,11 @@ jobs:
       NAME: anything.homelab.jsisques.net
     steps:
       - uses: actions/checkout@v7.0.1
-      # The configuration comes from Git through the file provider: no Docker
-      # labels, no Docker socket, and no route to Engram, which stays behind
-      # its own Traefik (ADR-0057, ADR-0084).
+      # The configuration comes from Git through the file provider alone: no
+      # Docker labels, no Docker socket, no other provider, and no route to
+      # Engram, which stays behind its own Traefik (ADR-0057, ADR-0084). The
+      # routes take the wildcard from their entry point, so no name gets a
+      # certificate of its own in Certificate Transparency (ADR-0056).
       - name: Check the configuration comes from Git only
         run: |
           status=0
@@ -458,8 +460,19 @@ jobs:
             echo "::error file=network/traefik/compose.yaml::a service of the traefik LXC has Docker labels or mounts the Docker socket"
             status=1
           fi
-          if yq '.http.services[].loadBalancer.servers[].url' network/traefik/traefik/dynamic.yaml | grep -qiE 'engram|192\.168\.0\.205'; then
+          providers=$(yq '.providers | keys | join(" ")' network/traefik/traefik/traefik.yaml)
+          if [ "$providers" != file ]; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::the providers are '$providers', not only the file provider"
+            status=1
+          fi
+          if yq '[.http, .tcp, .udp][] | .services[]?.loadBalancer.servers[]? | (.url // .address)' network/traefik/traefik/dynamic.yaml \
+            | grep -qiE 'engram|192\.168\.0\.205'; then
             echo "::error file=network/traefik/traefik/dynamic.yaml::the shared Traefik routes to Engram, which keeps its own Traefik (ADR-0057)"
+            status=1
+          fi
+          domains=$(yq -o=json -I0 '.entryPoints.websecure.http.tls.domains' network/traefik/traefik/traefik.yaml)
+          if [ "$domains" != '[{"main":"*.homelab.jsisques.net","sans":["homelab.jsisques.net"]}]' ]; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::the routes of websecure take the domains '$domains', not the wildcard and homelab.jsisques.net"
             status=1
           fi
           exit "$status"
