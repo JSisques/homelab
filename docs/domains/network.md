@@ -1,6 +1,6 @@
 # Network
 
-DNS for the LAN, the reverse proxy, the VPNs and the egress proxy. Release 3 builds only the pieces `ai` needs ([ADR-0059](../decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). This document covers what is built so far: the two AdGuard Home replicas, which resolve the names under `homelab.jsisques.net` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)), the [egress proxy](#egress-proxy), smith's only way out to the internet ([ADR-0032](../decisions/0032-hermes-network-egress.md)), the tailnet policy and the split DNS of the Tailscale subnet router ([Tailscale](#tailscale), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)), and the admin WireGuard VPN ([WireGuard](#wireguard), [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md)).
+DNS for the LAN, the reverse proxy, the VPNs and the egress proxy. Release 3 builds only the pieces `ai` needs ([ADR-0059](../decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). This document covers what is built so far: the two AdGuard Home replicas, which resolve the names under `homelab.jsisques.net` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)), the [egress proxy](#egress-proxy), smith's only way out to the internet ([ADR-0032](../decisions/0032-hermes-network-egress.md)), the tailnet policy and the split DNS of the Tailscale subnet router ([Tailscale](#tailscale), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)), the admin WireGuard VPN ([WireGuard](#wireguard), [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md)), and the shared reverse proxy ([Traefik](#traefik), [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)).
 
 ## AdGuard Home LXC containers
 
@@ -441,6 +441,56 @@ After the release that adds it ([#210](https://github.com/JSisques/homelab/issue
   ssh root@192.168.0.200 'pct exec 209 -- sed -i "s/^CLOUDFLARE_DDNS_API_TOKEN=invalid/CLOUDFLARE_DDNS_API_TOKEN=/" /opt/services/.secrets'
   ssh root@192.168.0.200 'pct exec 209 -- systemctl start wireguard-ddns.service'
   # Telegram: the resolution, within 5 minutes
+  ```
+
+## Traefik
+
+The shared reverse proxy: one place that terminates TLS for the services under `homelab.jsisques.net`, so they are reached by name, never by IP and port ([ADR-0022](../decisions/0022-ip-addressing-plan.md), [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md); [#212](https://github.com/JSisques/homelab/issues/212)). It runs in its own LXC, `traefik`, defined in [`network/lxc.yaml`](../../network/lxc.yaml), whose Compose project, [`network/traefik/compose.yaml`](../../network/traefik/compose.yaml), the deploy agent deploys like every domain's services ([Domain services](platform.md#domain-services)). homepage will share it ([#214](https://github.com/JSisques/homelab/issues/214)). Engram is never routed here: it stays behind [its own Traefik](ai.md#traefik) ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)).
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Address, VMID | `192.168.0.210`, CT `210` | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
+| CPU, memory, disk | 1 core, 1 GiB, 8 GB. Traefik is limited to 0.5 cores and 256 MiB, which leaves room for homepage | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md), [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
+| Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
+| Image | `traefik`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
+| Entry points | `443` with TLS. `80` only redirects to `https://` with the same name and path. No dashboard and no API | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
+| Certificate | One wildcard from Let's Encrypt, `*.homelab.jsisques.net` with `homelab.jsisques.net`, which the wildcard does not cover, for homepage. DNS-01 challenge on Cloudflare, as [Engram's Traefik](ai.md#traefik) does, without the local propagation check ([ADR-0075](../decisions/0075-dns-01-without-a-local-propagation-check.md)). Certificate Transparency publishes only these two names. It is also the default certificate: a request without a name, such as `https://192.168.0.210/`, or for a name with no route, gets it too, never Traefik's self-signed one. Kept in the named volume `services_traefik-acme`, so a restart does not request a new one | [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
+| Secrets | `CLOUDFLARE_DNS_API_TOKEN`, the same token and key as the `engram` LXC's ([Secrets](ai.md#secrets)), which Traefik reads as `CF_DNS_API_TOKEN` | [ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md) |
+| Configuration | The file provider, from Git: [`traefik.yaml`](../../network/traefik/traefik/traefik.yaml), the entry points and the certificate resolver, and [`dynamic.yaml`](../../network/traefik/traefik/dynamic.yaml), the default certificate and, from [#213](https://github.com/JSisques/homelab/issues/213), the routes. No Docker labels and no Docker socket: the backends live in other LXC containers. Until #213, every name gets a `404` over TLS | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
+| Exposure | No port forward on the router. The Proxmox firewall of the LXC accepts only `80` and `443` from `192.168.0.0/24`, where both VPNs arrive masqueraded, as `192.168.0.208` and `192.168.0.209`, besides Alloy's `12345` from Prometheus, which the [LXC base module](platform.md#lxc-base-module) adds. Its outbound stays open, for Let's Encrypt and the backends | [ADR-0010](../decisions/0010-vpn-only-access.md), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Health | `healthy` once Traefik answers its ping, on `127.0.0.1:8082` inside the container, so the [health check](control.md#health-check) of a deploy waits for it | |
+
+The `traefik_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 1024 MiB and 8 GB, if any other LXC takes CT `210` or `192.168.0.210`, if its secrets are not `CLOUDFLARE_DNS_API_TOKEN` alone, or if its firewall accepts anything but `80` and `443` from the LAN ([ADR-0023](../decisions/0023-ci-checks.md)).
+
+The `Traefik config` CI check fails if a service of the Compose project has Docker labels or mounts the Docker socket, if Traefik has any provider but `file`, if a backend of `dynamic.yaml` is Engram, or if the routes of `websecure` would not take the wildcard, because the entry point lacks it or a router sets a `tls` of its own, which would publish its name in Certificate Transparency. It then runs Traefik with its configuration from Git and no network, and fails if Traefik does not ask its resolver for `*.homelab.jsisques.net` and `homelab.jsisques.net`. Last, it starts the Compose project as it is deployed, with a self-signed wildcard in place of Let's Encrypt's, and fails if it publishes any port but `80` and `443`, if `http://` does not redirect permanently to `https://` with the same name and path, or if a name with no route does not get a `404` over TLS.
+
+### Check the Traefik acceptance criteria
+
+After the release that adds it. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked. From any machine on the LAN or the VPN:
+
+- `https://192.168.0.210/` with `Host: anything.homelab.jsisques.net` presents a valid Let's Encrypt certificate for `*.homelab.jsisques.net`. curl verifies it, so no `-k`, and the `404` is Traefik's: no route has that name.
+
+  ```bash
+  curl -sv --resolve anything.homelab.jsisques.net:443:192.168.0.210 https://anything.homelab.jsisques.net/ -o /dev/null 2>&1 \
+    | grep -E 'subject:|issuer:|SSL certificate verify|< HTTP'
+  # subject: CN=*.homelab.jsisques.net, issuer: C=US; O=Let's Encrypt; ..., SSL certificate verify ok, < HTTP/2 404
+  echo | openssl s_client -connect 192.168.0.210:443 2>/dev/null | openssl x509 -noout -issuer -ext subjectAltName
+  # without a name too: issuer=C=US, O=Let's Encrypt, ..., DNS:*.homelab.jsisques.net, DNS:homelab.jsisques.net
+  ```
+
+- `http://` is redirected to `https://`:
+
+  ```bash
+  curl -sI -H 'Host: anything.homelab.jsisques.net' http://192.168.0.210/path | grep -iE '^(HTTP|location)'
+  # HTTP/1.1 301 Moved Permanently, Location: https://anything.homelab.jsisques.net/path
+  ```
+
+- Ports other than `80` and `443` of `192.168.0.210` are closed. From a machine of the LAN other than Prometheus (`192.168.0.202`), which alone reaches Alloy's `12345`:
+
+  ```bash
+  nmap -Pn -p- 192.168.0.210 | grep -E '^[0-9]+/'
+  # 80/tcp open http, 443/tcp open https, nothing else
   ```
 
 ## Egress proxy

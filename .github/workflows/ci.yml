@@ -439,6 +439,123 @@ jobs:
           fi
           exit "$status"
 
+  traefik:
+    name: Traefik config
+    runs-on: ubuntu-latest
+    env:
+      # Any name under the domain: none has a route yet (#213).
+      NAME: anything.homelab.jsisques.net
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # The configuration comes from Git through the file provider alone: no
+      # Docker labels, no Docker socket, no other provider, and no route to
+      # Engram, which stays behind its own Traefik (ADR-0057, ADR-0084). The
+      # routes take the wildcard from their entry point, so no name gets a
+      # certificate of its own in Certificate Transparency (ADR-0056).
+      - name: Check the configuration comes from Git only
+        run: |
+          status=0
+          if [ -n "$(yq '.services[] | select(has("labels")) | key' network/traefik/compose.yaml)" ] \
+            || yq '.services[].volumes[]' network/traefik/compose.yaml | grep -q 'docker\.sock'; then
+            echo "::error file=network/traefik/compose.yaml::a service of the traefik LXC has Docker labels or mounts the Docker socket"
+            status=1
+          fi
+          providers=$(yq '.providers | keys | join(" ")' network/traefik/traefik/traefik.yaml)
+          if [ "$providers" != file ]; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::the providers are '$providers', not only the file provider"
+            status=1
+          fi
+          if yq '[.http, .tcp, .udp][] | .services[]?.loadBalancer.servers[]? | (.url // .address)' network/traefik/traefik/dynamic.yaml \
+            | grep -qiE 'engram|192\.168\.0\.205'; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml::the shared Traefik routes to Engram, which keeps its own Traefik (ADR-0057)"
+            status=1
+          fi
+          static=network/traefik/traefik/traefik.yaml
+          dynamic=network/traefik/traefik/dynamic.yaml
+          domains=$(yq -o=json -I0 '.entryPoints.websecure.http.tls.domains' "$static")
+          if [ "$domains" != '[{"main":"*.homelab.jsisques.net","sans":["homelab.jsisques.net"]}]' ]; then
+            echo "::error file=$static::the routes of websecure take the domains '$domains', not the wildcard and homelab.jsisques.net"
+            status=1
+          fi
+          # A router's own `tls`, even `tls: {}`, replaces its entry point's,
+          # and a resolver there would request a certificate for its name.
+          own_tls=$(yq '.http.routers // {} | to_entries | .[] | select(.value | has("tls")) | .key' "$dynamic")
+          if [ -n "$own_tls" ]; then
+            echo "::error file=$dynamic::these routers set a tls of their own instead of the wildcard of websecure: $(xargs <<<"$own_tls")"
+            status=1
+          fi
+          exit "$status"
+      # Traefik, with the configuration from Git and no network, asks its
+      # resolver for the wildcard certificate, the bare name included
+      # (ADR-0084). The request itself fails offline; the log line before it
+      # is what counts.
+      - name: Check Traefik requests the wildcard certificate
+        run: |
+          cp -r network/traefik/traefik "$RUNNER_TEMP/traefik-acme"
+          yq -i '.log.level = "DEBUG"' "$RUNNER_TEMP/traefik-acme/traefik.yaml"
+          docker run -d --name traefik-acme --network none --tmpfs /acme -e CF_DNS_API_TOKEN=none \
+            -v "$RUNNER_TEMP/traefik-acme:/etc/traefik:ro" "$(yq '.services.traefik.image' network/traefik/compose.yaml)" >/dev/null
+          requested=
+          for _ in $(seq 30); do
+            if docker logs traefik-acme 2>&1 | grep -qF 'Loading ACME certificates [*.homelab.jsisques.net homelab.jsisques.net]'; then
+              requested=yes
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$requested" ]; then
+            docker logs traefik-acme 2>&1 | tail -n 30
+          fi
+          docker rm -f traefik-acme >/dev/null
+          if [ -z "$requested" ]; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml::Traefik does not ask its resolver for *.homelab.jsisques.net and homelab.jsisques.net"
+            exit 1
+          fi
+      # The Compose project as it is deployed, with the image and
+      # configuration from Git and a .secrets file as platform/services.yaml
+      # writes it. Only the certificate changes: CI has no Cloudflare token, so
+      # Traefik serves a self-signed wildcard made for this run instead of
+      # requesting one from Let's Encrypt.
+      - name: Start Traefik
+        run: |
+          dir=$RUNNER_TEMP/traefik
+          cp -r network/traefik "$dir"
+          echo CLOUDFLARE_DNS_API_TOKEN=none > "$dir/.secrets"
+          yq -i 'del(.certificatesResolvers) | del(.entryPoints.websecure.http.tls.certResolver)' "$dir/traefik/traefik.yaml"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj '/CN=*.homelab.jsisques.net' \
+            -addext 'subjectAltName=DNS:*.homelab.jsisques.net,DNS:homelab.jsisques.net' \
+            -keyout "$dir/traefik/ci.key" -out "$dir/traefik/ci.crt" 2>/dev/null
+          cert='{"certFile": "/etc/traefik/ci.crt", "keyFile": "/etc/traefik/ci.key"}'
+          yq -i "del(.tls.stores.default.defaultGeneratedCert) | .tls.stores.default.defaultCertificate = $cert" "$dir/traefik/dynamic.yaml"
+          if ! docker compose --project-directory "$dir" -p traefik up -d --wait --wait-timeout 120; then
+            docker compose -p traefik logs
+            echo "::error file=network/traefik/compose.yaml::a service of the traefik LXC did not become healthy in 2 minutes"
+            exit 1
+          fi
+      # Traefik publishes 80 and 443 and nothing else, 80 only redirects to
+      # HTTPS, and 443 answers over TLS (issue #212).
+      - name: Check what is reachable from outside the project
+        run: |
+          status=0
+          published=$(docker compose -p traefik ps --format json \
+            | jq -rs '[.[] | .Service as $s | .Publishers[]? | select(.PublishedPort > 0) | "\($s):\(.PublishedPort)"] | unique | join(" ")')
+          if [ "$published" != "traefik:443 traefik:80" ]; then
+            echo "::error file=network/traefik/compose.yaml::the published ports are '$published', not only traefik:80 and traefik:443"
+            status=1
+          fi
+          # 301 or 308: Traefik picks by the method of the request.
+          redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $NAME" http://127.0.0.1/path)
+          if [ "$redirect" != "301 https://$NAME/path" ] && [ "$redirect" != "308 https://$NAME/path" ]; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://$NAME/path answered '$redirect', not a permanent redirect to https://$NAME/path"
+            status=1
+          fi
+          code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$NAME:443:127.0.0.1" "https://$NAME/")
+          if [ "$code" != 404 ]; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml::https://$NAME/ answered HTTP $code, not the 404 of a name with no route"
+            status=1
+          fi
+          exit "$status"
+
   squid:
     name: Squid config
     needs: changes

@@ -286,6 +286,58 @@ run "wireguard_lxc" {
   }
 }
 
+# The shared Traefik, at the address and size issue #212 gives it
+# (ADR-0084). CT 210 and 192.168.0.210 stay reserved for it.
+run "traefik_lxc" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "traefik") && output.hosts["traefik"].domain == "network"
+    error_message = "network/lxc.yaml must define the traefik LXC."
+  }
+
+  assert {
+    condition     = output.hosts["traefik"].vmid == 210 && output.hosts["traefik"].ip == "192.168.0.210"
+    error_message = "The traefik LXC must be VMID 210 at 192.168.0.210 (ADR-0084)."
+  }
+
+  assert {
+    condition     = output.hosts["traefik"].cores == 1 && output.hosts["traefik"].memory == 1024 && output.hosts["traefik"].disk == 8
+    error_message = "The traefik LXC must have 1 core, 1024 MiB of memory and 8 GB of disk (ADR-0084)."
+  }
+
+  assert {
+    condition     = alltrue([for name, host in output.hosts : name == "traefik" || (host.vmid != 210 && host.ip != "192.168.0.210")])
+    error_message = "CT 210 and 192.168.0.210 belong to the traefik LXC alone (issue #212)."
+  }
+
+  # The token of the DNS-01 challenge for the wildcard certificate, and no
+  # other key (ADR-0034, ADR-0084).
+  assert {
+    condition     = output.secrets["traefik"] == ["CLOUDFLARE_DNS_API_TOKEN"]
+    error_message = "The traefik LXC must declare CLOUDFLARE_DNS_API_TOKEN, the token of the wildcard certificate, and no other key (ADR-0084)."
+  }
+
+  # Only 80 and 443 from the LAN, where both VPNs arrive masqueraded; the
+  # LXC module adds Alloy's port for Prometheus. Its outbound stays open,
+  # for Let's Encrypt and the backends (issue #212, ADR-0065).
+  assert {
+    condition = (
+      [for rule in output.hosts["traefik"].firewall.inbound : "${rule.source}:${rule.port}"] == ["192.168.0.0/24:80", "192.168.0.0/24:443"] &&
+      output.hosts["traefik"].firewall.outbound == null
+    )
+    error_message = "The traefik LXC must accept only 80 and 443 from the LAN, and keep its outbound open (issue #212)."
+  }
+}
+
 # The engram LXC, at the address AdGuard Home resolves engram.homelab.jsisques.net
 # to (ADR-0060), and the size ADR-0063 gives it.
 run "engram_lxc" {

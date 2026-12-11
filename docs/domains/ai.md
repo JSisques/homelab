@@ -36,7 +36,7 @@ Declared only by `engram` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to 
 | `ENGRAM_JWT_SECRET` | Engram Cloud | Signs dashboard sessions: `openssl rand -hex 32` |
 | `ENGRAM_CLOUD_TOKEN_PEPPER` | Engram Cloud | Hashes managed tokens. Different from the JWT secret: `openssl rand -hex 32` |
 | `ENGRAM_POSTGRES_PASSWORD` | Postgres, and Engram Cloud's database URL | `openssl rand -hex 32`. Hex only, since it goes into a URL. Postgres reads it only when it creates its database, so changing it later also needs `ALTER USER engram PASSWORD` |
-| `CLOUDFLARE_DNS_API_TOKEN` | Traefik, as `CF_DNS_API_TOKEN` | A Cloudflare API token with **Zone / DNS / Edit** on the `jsisques.net` zone only ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
+| `CLOUDFLARE_DNS_API_TOKEN` | Traefik, as `CF_DNS_API_TOKEN` | A Cloudflare API token with **Zone / DNS / Edit** on the `jsisques.net` zone only ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)). The one key of this table the [shared Traefik](network.md#traefik) also declares, with the same token ([ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md)) |
 | `ENGRAM_BACKUP_AWS_ACCESS_KEY_ID`, `ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY` | `engram-backup`, outside Compose | The access key of the `homelab-engram-backup` IAM user ([Create the backup bucket](#create-the-backup-bucket)). Never the state bucket's |
 
 Changing `ENGRAM_CLOUD_TOKEN_PEPPER` invalidates every managed token.

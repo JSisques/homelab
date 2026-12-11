@@ -75,6 +75,14 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-wi
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-dynamic-dns-acceptance-criteria).
 
+### Shared Traefik ([#212](https://github.com/JSisques/homelab/issues/212))
+
+- [ ] `https://192.168.0.210/` with `Host: anything.homelab.jsisques.net` presents a valid Let's Encrypt certificate for `*.homelab.jsisques.net`, and a request without a name gets it too.
+- [ ] `http://` is redirected to `https://`.
+- [ ] Ports other than `80` and `443` of `192.168.0.210` are closed.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-traefik-acceptance-criteria).
+
 ### Tailscale alert ([#207](https://github.com/JSisques/homelab/issues/207))
 
 Stopping `tailscaled` cuts the Tailscale path while the check runs, so run it from a machine on the LAN, not through Tailscale.

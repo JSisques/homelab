@@ -1,0 +1,15 @@
+# Dynamic configuration of the shared Traefik, read by its file provider from
+# Git (ADR-0084). No route yet: the list of routes comes with #213. Engram is
+# never routed here: it stays behind its own Traefik (ADR-0057).
+tls:
+  stores:
+    default:
+      # The wildcard is also the default certificate, served to a request
+      # without a name, such as https://192.168.0.210/, and to a name with no
+      # route, so no request ever gets Traefik's self-signed certificate.
+      defaultGeneratedCert:
+        resolver: letsencrypt
+        domain:
+          main: "*.homelab.jsisques.net"
+          sans:
+            - homelab.jsisques.net
