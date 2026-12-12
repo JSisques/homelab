@@ -469,16 +469,17 @@ The shared reverse proxy: one place that terminates TLS for the services under `
 | Certificate | One wildcard from Let's Encrypt, `*.homelab.jsisques.net` with `homelab.jsisques.net`, which the wildcard does not cover, for homepage. DNS-01 challenge on Cloudflare, as [Engram's Traefik](ai.md#traefik) does, without the local propagation check ([ADR-0075](../decisions/0075-dns-01-without-a-local-propagation-check.md)). Certificate Transparency publishes only these two names. It is also the default certificate: a request without a name, such as `https://192.168.0.210/`, or for a name with no route, gets it too, never Traefik's self-signed one. Kept in the named volume `services_traefik-acme`, so a restart does not request a new one | [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
 | Secrets | `CLOUDFLARE_DNS_API_TOKEN`, the same token and key as the `engram` LXC's ([Secrets](ai.md#secrets)), which Traefik reads as `CF_DNS_API_TOKEN` | [ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md) |
 | Configuration | The file provider, from Git: [`traefik.yaml`](../../network/traefik/traefik/traefik.yaml), the entry points and the certificate resolver, and [`dynamic.yaml.j2`](../../network/traefik/traefik/dynamic.yaml.j2), the default certificate, one router and service per [route](#routes), and the static router and service of [homepage](#homepage), rendered by the deploy. No Docker labels and no Docker socket: the backends live in other LXC containers. A name with no route gets a `404` over TLS | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
-| Exposure | No port forward on the router. The Proxmox firewall of the LXC accepts only `80` and `443` from `192.168.0.0/24`, where both VPNs arrive masqueraded, as `192.168.0.208` and `192.168.0.209`, besides Alloy's `12345` from Prometheus, which the [LXC base module](platform.md#lxc-base-module) adds. Its outbound stays open, for Let's Encrypt and the backends | [ADR-0010](../decisions/0010-vpn-only-access.md), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Exposure | No port forward on the router. The Proxmox firewall of the LXC accepts only `80` and `443` from `192.168.0.0/24`, where both VPNs arrive masqueraded, as `192.168.0.208` and `192.168.0.209`, and `8080` from Prometheus (`192.168.0.202`) alone, for Traefik's metrics ([#215](https://github.com/JSisques/homelab/issues/215)), besides Alloy's `12345` from Prometheus, which the [LXC base module](platform.md#lxc-base-module) adds. Its outbound stays open, for Let's Encrypt and the backends | [ADR-0010](../decisions/0010-vpn-only-access.md), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Metrics | Prometheus metrics on the entry point `metrics`, port `8080`, scraped by [Prometheus](monitoring.md) ([#215](https://github.com/JSisques/homelab/issues/215)) | [ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Health | `healthy` once Traefik answers its ping, on `127.0.0.1:8082` inside the container, so the [health check](control.md#health-check) of a deploy waits for it | |
 
-The `traefik_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 1024 MiB and 8 GB, if any other LXC takes CT `210` or `192.168.0.210`, if its secrets are not `CLOUDFLARE_DNS_API_TOKEN` alone, or if its firewall accepts anything but `80` and `443` from the LAN ([ADR-0023](../decisions/0023-ci-checks.md)).
+The `traefik_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 1024 MiB and 8 GB, if any other LXC takes CT `210` or `192.168.0.210`, if its secrets are not `CLOUDFLARE_DNS_API_TOKEN` alone, or if its firewall accepts anything but `80` and `443` from the LAN and `8080` from Prometheus ([ADR-0023](../decisions/0023-ci-checks.md)).
 
-The `Traefik config` CI check renders `dynamic.yaml.j2` as the deploy does, and runs the [route check](#routes) on the list and the rendered files. It fails if a service of the Compose project has Docker labels or mounts the Docker socket, if [homepage](#homepage) does not mount its configuration read-only or publishes ports of its own, if Traefik has any provider but `file`, if a backend of `dynamic.yaml` is Engram, or if the routes of `websecure` would not take the wildcard, because the entry point lacks it or a router sets a `tls` of its own, which would publish its name in Certificate Transparency. It then runs Traefik with its configuration from Git and no network, and fails if Traefik does not ask its resolver for `*.homelab.jsisques.net` and `homelab.jsisques.net`. Last, it starts the Compose project as it is deployed, with a self-signed wildcard in place of Let's Encrypt's, every route's backend pointed at a closed port and homepage reachable, and fails if it publishes any port but `80` and `443`, if `http://` does not redirect permanently to `https://` with the same name and path, if a name with no route does not get a `404` over TLS, if a route does not get the `502` of its unreachable backend, which proves it has a router, if a name served by its own Traefik gets anything but `404`, if `https://homelab.jsisques.net/` does not answer `200` from homepage, or if the list homepage serves is not exactly the routes of `network/lxc.yaml` with `homepage: true`.
+The `Traefik config` CI check renders `dynamic.yaml.j2` as the deploy does, and runs the [route check](#routes) on the list and the rendered files. It fails if a service of the Compose project has Docker labels or mounts the Docker socket, if [homepage](#homepage) does not mount its configuration read-only or publishes ports of its own, if Traefik has any provider but `file`, if a backend of `dynamic.yaml` is Engram, or if the routes of `websecure` would not take the wildcard, because the entry point lacks it or a router sets a `tls` of its own, which would publish its name in Certificate Transparency. It then runs Traefik with its configuration from Git and no network, and fails if Traefik does not ask its resolver for `*.homelab.jsisques.net` and `homelab.jsisques.net`. Last, it starts the Compose project as it is deployed, with a self-signed wildcard in place of Let's Encrypt's, every route's backend pointed at a closed port and homepage reachable, and fails if it publishes any port but `80`, `443` and `8080`, if `8080` does not serve Traefik's Prometheus metrics or serves anything else, if `http://` does not redirect permanently to `https://` with the same name and path, if a name with no route does not get a `404` over TLS, if a route does not get the `502` of its unreachable backend, which proves it has a router, if a name served by its own Traefik gets anything but `404`, if `https://homelab.jsisques.net/` does not answer `200` from homepage, or if the list homepage serves is not exactly the routes of `network/lxc.yaml` with `homepage: true`.
 
 ### Routes
 
-One list in Git holds every name behind the shared Traefik ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md); [#213](https://github.com/JSisques/homelab/issues/213)): `routes` of the `traefik` LXC in [`network/lxc.yaml`](../../network/lxc.yaml). The deploy renders from it the router and service of each route in [`dynamic.yaml.j2`](../../network/traefik/traefik/dynamic.yaml.j2), named after the first label of the name, and the rewrite of each name to `192.168.0.210` in the [primary's AdGuard Home file](#configuration), which [sync](#replica) copies to the replica. homepage ([#214](https://github.com/JSisques/homelab/issues/214)) and the blackbox probes ([#215](https://github.com/JSisques/homelab/issues/215)) read the same list, as `hostvars['traefik'].routes` in a template.
+One list in Git holds every name behind the shared Traefik ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md); [#213](https://github.com/JSisques/homelab/issues/213)): `routes` of the `traefik` LXC in [`network/lxc.yaml`](../../network/lxc.yaml). The deploy renders from it the router and service of each route in [`dynamic.yaml.j2`](../../network/traefik/traefik/dynamic.yaml.j2), named after the first label of the name, and the rewrite of each name to `192.168.0.210` in the [primary's AdGuard Home file](#configuration), which [sync](#replica) copies to the replica. homepage ([#214](https://github.com/JSisques/homelab/issues/214)) and the blackbox probes ([#215](https://github.com/JSisques/homelab/issues/215)) read the same list, as `hostvars['traefik'].routes` in [`services.yaml.j2`](../../network/traefik/homepage/services.yaml.j2) and [`prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2).
 
 | Key | Meaning |
 |-----|---------|
@@ -615,6 +616,51 @@ After the release that adds it. They are also listed in [post-release-checks.md]
   ```bash
   nmap -Pn -p- 192.168.0.210 | grep -E '^[0-9]+/'
   # 80/tcp open http, 443/tcp open https, nothing else
+  ```
+
+### Check the probes acceptance criteria
+
+After the release that adds them ([#215](https://github.com/JSisques/homelab/issues/215)). They are also listed in [post-release-checks.md](../post-release-checks.md) until checked. From any machine on the LAN or the VPN, other than Prometheus (`192.168.0.202`) for the last one:
+
+- Every probe is up: one per [route](#routes) of the list without `own_traefik`, and one for the homepage. Each answers `1`:
+
+  ```bash
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=probe_success{job="blackbox", instance=~"https://([a-z0-9-]+\\.)?homelab\\.jsisques\\.net/"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # https://adguard-home-1.homelab.jsisques.net/ 1, https://adguard-home-2.homelab.jsisques.net/ 1,
+  # https://alertmanager.homelab.jsisques.net/ 1, https://grafana.homelab.jsisques.net/ 1,
+  # https://homelab.jsisques.net/ 1, https://prometheus.homelab.jsisques.net/ 1,
+  # https://proxmox.homelab.jsisques.net/ 1: the six routes without own_traefik and the homepage
+  ```
+
+- The Traefik metrics are in Prometheus, scraped from the `metrics` entry point of `8080`:
+
+  ```bash
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=up{job="traefik"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # traefik 1
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=traefik_config_reloads_total{job="traefik"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # traefik <a number>: Traefik answers its metrics
+  ```
+
+- The certificate of those probes has more than 14 days left, so `CertificateExpiringSoon` stays inactive:
+
+  ```bash
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=(probe_ssl_earliest_cert_expiry{instance=~"https://([a-z0-9-]+\\.)?homelab\\.jsisques\\.net/"} - time()) / 86400' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # one line per probe of the first check, each a number of days above 14
+  ```
+
+- A route added to the list is probed after one deploy, and nothing else is edited ([Add a route](#add-a-route)):
+
+  ```bash
+  # Add an entry to routes in network/lxc.yaml, merge and deploy
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=probe_success{instance="https://<new>.homelab.jsisques.net/"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # https://<new>.homelab.jsisques.net/ 1: the probe the deploy generated from the list
+  ```
+
+- `8080` of `192.168.0.210` is closed from any machine but Prometheus, which scrapes it in the second check:
+
+  ```bash
+  curl -m 5 http://192.168.0.210:8080/metrics
+  # times out: the firewall of the LXC opens 8080 to Prometheus (192.168.0.202) alone
   ```
 
 ## Egress proxy

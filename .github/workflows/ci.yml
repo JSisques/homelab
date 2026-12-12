@@ -173,6 +173,44 @@ jobs:
           image=$(yq '.services.prometheus.image' monitoring/monitoring/compose.yaml)
           docker run --rm -v "$RUNNER_TEMP/rendered:/rendered:ro" --entrypoint promtool "$image" \
             check config /rendered/monitoring/prometheus/prometheus.yaml
+      # Every route of the shared Traefik is probed, one per route of
+      # network/lxc.yaml but those with own_traefik, plus the homepage
+      # (#215, ADR-0084): a missing target means the template lost a route,
+      # an extra one a probe of a target that is not one. Engram's /health
+      # is its own check, not a route target.
+      - name: Check every route of the shared Traefik is probed
+        run: |
+          status=0
+          rendered="$RUNNER_TEMP/rendered/monitoring/prometheus/prometheus.yaml"
+          # The file the annotations below point to: the template, not the render.
+          template=monitoring/monitoring/prometheus/prometheus.yaml.j2
+          # A grep with no match exits 1, which under pipefail would abort the
+          # step before the annotations below, so it is absorbed here.
+          probed=$(
+            yq '.scrape_configs[] | select(.job_name == "blackbox") | .static_configs[] | select(.labels.module == "http_2xx") | .targets[]' "$rendered" \
+              | grep -E '^https://([a-z0-9-]+\.)?homelab\.jsisques\.net/$' \
+              | sort || true
+          )
+          expected=$(
+            {
+              yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml | sed 's|^|https://|; s|$|/|'
+              echo 'https://homelab.jsisques.net/'
+            } | sort
+          )
+          for name in $(yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml) homelab.jsisques.net; do
+            target="https://$name/"
+            if ! printf '%s\n' "$probed" | grep -qxF "$target"; then
+              echo "::error file=$template::the blackbox job does not probe $target"
+              status=1
+            fi
+          done
+          for target in $probed; do
+            if ! printf '%s\n' "$expected" | grep -qxF "$target"; then
+              echo "::error file=$template::the blackbox job probes $target, which is not a route of the shared Traefik nor the homepage"
+              status=1
+            fi
+          done
+          exit "$status"
       # The unit tests of the alert rules, with the same promtool.
       - name: Test the alert rules
         run: |
@@ -606,15 +644,16 @@ jobs:
             echo "::error file=network/traefik/compose.yaml::a service of the traefik LXC did not become healthy in 2 minutes"
             exit 1
           fi
-      # Traefik publishes 80 and 443 and nothing else, 80 only redirects to
-      # HTTPS, and 443 answers over TLS (issue #212).
+      # Traefik publishes 80, 443 and 8080 and nothing else, 80 only redirects
+      # to HTTPS, 443 answers over TLS (issue #212), and 8080 serves its
+      # metrics (#215).
       - name: Check what is reachable from outside the project
         run: |
           status=0
           published=$(docker compose -p traefik ps --format json \
             | jq -rs '[.[] | .Service as $s | .Publishers[]? | select(.PublishedPort > 0) | "\($s):\(.PublishedPort)"] | unique | join(" ")')
-          if [ "$published" != "traefik:443 traefik:80" ]; then
-            echo "::error file=network/traefik/compose.yaml::the published ports are '$published', not only traefik:80 and traefik:443"
+          if [ "$published" != "traefik:443 traefik:80 traefik:8080" ]; then
+            echo "::error file=network/traefik/compose.yaml::the published ports are '$published', not only traefik:80, traefik:443 and traefik:8080"
             status=1
           fi
           # 301 or 308: Traefik picks by the method of the request.
@@ -626,6 +665,37 @@ jobs:
           code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$NAME:443:127.0.0.1" "https://$NAME/")
           if [ "$code" != 404 ]; then
             echo "::error file=network/traefik/traefik/dynamic.yaml.j2::https://$NAME/ answered HTTP $code, not the 404 of a name with no route"
+            status=1
+          fi
+          exit "$status"
+      # Traefik serves its Prometheus metrics on 8080, which the CT 210
+      # firewall opens to Prometheus alone (#215): the answer carries
+      # traefik_config_reloads_total from the moment Traefik starts.
+      - name: Check Traefik serves its metrics
+        run: |
+          metrics=$(curl -fsS http://127.0.0.1:8080/metrics) || {
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://127.0.0.1:8080/metrics does not answer"
+            exit 1
+          }
+          if ! grep -q '^traefik_config_reloads_total' <<<"$metrics"; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://127.0.0.1:8080/metrics answers, but carries no traefik_config_reloads_total"
+            exit 1
+          fi
+      # The metrics entry point serves nothing but /metrics: a router would
+      # attach to it too unless it pins websecure alone, and while no router
+      # serves on it, http://127.0.0.1:8080/ answers 404 (#215).
+      - name: Check 8080 serves only the metrics
+        run: |
+          status=0
+          unpinned=$(yq '.http.routers // {} | to_entries | .[] | select((.value.entryPoints | length) != 1 or .value.entryPoints[0] != "websecure") | .key' \
+            "$DYNAMIC")
+          if [ -n "$unpinned" ]; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::these routers are not pinned to websecure alone: $(xargs <<<"$unpinned")"
+            status=1
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
+          if [ "$code" != 404 ]; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://127.0.0.1:8080/ answered HTTP $code, not the 404 of a path with no router"
             status=1
           fi
           exit "$status"
