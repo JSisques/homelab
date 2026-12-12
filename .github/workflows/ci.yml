@@ -182,7 +182,9 @@ jobs:
         run: |
           status=0
           rendered="$RUNNER_TEMP/rendered/monitoring/prometheus/prometheus.yaml"
-          probed=$(yq '.scrape_configs[] | select(.job_name == "blackbox") | .static_configs[] | select(.labels.module == "http_2xx") | .targets[]' "$rendered" | grep -E '^https://([a-z0-9-]+\.)?homelab\.jsisques\.net/$' | sort)
+          # A grep with no match exits 1, which under pipefail would abort the
+          # step before the annotations below, so it is absorbed here.
+          probed=$(yq '.scrape_configs[] | select(.job_name == "blackbox") | .static_configs[] | select(.labels.module == "http_2xx") | .targets[]' "$rendered" | grep -E '^https://([a-z0-9-]+\.)?homelab\.jsisques\.net/$' | sort || true)
           expected=$(
             {
               yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml | sed 's|^|https://|; s|$|/|'
