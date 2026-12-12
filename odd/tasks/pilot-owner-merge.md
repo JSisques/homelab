@@ -1,0 +1,38 @@
+# Owner merges pilot pull requests without bypass (#235)
+
+Objective: implement Option B of ADR-0086 for the pilot repositories (`skills`, `portfolio`, `agent-radar`). Branch: `feat/pilot-owner-merge` (from `origin/main`). Delivery: `ask-on-risk`. Test runners: pytest + ruff (Python 3.13, via `python:3.13` Docker locally), `promtool test rules` (Prometheus image of `monitoring/monitoring/compose.yaml`).
+
+## Specs
+
+- S1: "`ai/pilot-repositories/main-ruleset.json` has no `update` rule and `required_approving_review_count: 0`. `deletion`, `non_fast_forward` and \"pull request required\" stay."
+- S2: "The ruleset is updated in place in the three pilot repositories (`PUT repos/JSisques/<repo>/rulesets/<id>`). Their other rulesets and branch protection are left as they are."
+- S3: "The owner squash-merges a smith pull request in a pilot repository without the bypass checkbox showing up."
+- S4: "A direct push to `main` is still rejected, for the owner and for the work App."
+- S5: "Every merge to `main` of a pilot repository whose merger is not the owner sends a Telegram notification. The check runs neither in the smith LXC nor with smith's credentials."
+- S6: "`docs/domains/ai.md` (\"Protect main of the pilot repositories\" and the credentials acceptance checks) and `docs/post-release-checks.md` describe the new ruleset."
+- Out of scope: "Tags and releases the work App can create, still pending since ADR-0066."
+
+Design decisions (user chose the homelab exporter, L2):
+
+- S5 mechanism: a stdlib-only Python script in the monitoring LXC (192.168.0.202), run by a systemd timer every 5 minutes, reads the public GitHub Events API without a token (the three repositories are public, L3), and writes a textfile metric to `/var/lib/alloy/textfile`. A `PushEvent` on `refs/heads/main` whose `actor.login` is not `JSisques` is a merge (or push) by someone else; a smith merge shows as `jsisques-smith[bot]` (L3). A Prometheus rule fires and the existing Alertmanager `telegram` receiver delivers it.
+- Assumption A1: the merge alert keeps firing while the latest non-owner update of `main` is less than 7 days old; the owner acknowledges it with an Alertmanager silence.
+- Assumption A2: a stale or failing check alerts too (`PilotMergeCheckStale`), so the detection cannot fail silently.
+- S2 and S3 act on GitHub and need the owner: S2 runs only with explicit authorization of the remote `PUT`; S3 is a manual check of the owner after S2.
+
+## Tasks
+
+| ID | Specs | Files | Route | Risk | Status | Commit |
+| --- | --- | --- | --- | --- | --- | --- |
+| T1 | S1, S2 (docs), S6 | `ai/pilot-repositories/main-ruleset.json`, `docs/domains/ai.md` (Protect main section) | delegated (full delegation) | item 2 (permissions of `main`) | pending | |
+| T2 | S4, S6 | `docs/domains/ai.md` (credentials acceptance checks), `docs/post-release-checks.md` | delegated | none (docs) | pending | |
+| T3 | S5 | `platform/roles/pilot_merges/files/pilot-merges-metrics.py`, `monitoring/pilot-merges/{pyproject.toml,requirements-dev.txt,tests/test_metrics.py}`, `.github/workflows/ci.yml` (PROJECTS), `docs/repository.md` (Python row) | delegated | item 5 (CI list) | pending | |
+| T4 | S5 | `monitoring/monitoring/prometheus/rules/pilot-merges.yaml`, `monitoring/tests/pilot-merges.yaml`, `docs/domains/monitoring.md` | delegated | none | pending | |
+| T5 | S5 | `platform/roles/pilot_merges/{tasks/main.yaml,files/pilot-merges-metrics.service,files/pilot-merges-metrics.timer}`, `monitoring/lxc.yaml` | delegated | item 5 (deploy) | pending | |
+| T6 | S2, S3 | GitHub rulesets of the three repositories | owner / authorized remote | item 2 | pending authorization | |
+
+## Log
+
+- L1 (2026-12-12): input: full delegation of https://github.com/JSisques/homelab/issues/235. Issue body quoted in Specs.
+- L2: user answered "Homelab exporter (Recommended)" for where the merge alert runs.
+- L3: `gh api repos/JSisques/<repo>` → all three `public`. Events API on the three repositories: every `PushEvent` on `refs/heads/main` in the window has actor `JSisques`; smith appears as `jsisques-smith[bot]`.
+- L4: exploration: the ruleset is applied manually (only `docs/domains/ai.md:379-388`), no test covers it. Template for script + timer: `platform/roles/tailscale` (files/, tasks/main.yaml:177-208) with tests in `network/tailscale/tests`. Monitoring LXC has no `lxc_roles`, runs Alloy, has no proxy nor firewall.
