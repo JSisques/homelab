@@ -173,6 +173,36 @@ jobs:
           image=$(yq '.services.prometheus.image' monitoring/monitoring/compose.yaml)
           docker run --rm -v "$RUNNER_TEMP/rendered:/rendered:ro" --entrypoint promtool "$image" \
             check config /rendered/monitoring/prometheus/prometheus.yaml
+      # Every route of the shared Traefik is probed, one per route of
+      # network/lxc.yaml but those with own_traefik, plus the homepage
+      # (#215, ADR-0084): a missing target means the template lost a route,
+      # an extra one a probe of a target that is not one. Engram's /health
+      # is its own check, not a route target.
+      - name: Check every route of the shared Traefik is probed
+        run: |
+          status=0
+          rendered="$RUNNER_TEMP/rendered/monitoring/prometheus/prometheus.yaml"
+          probed=$(yq '.scrape_configs[] | select(.job_name == "blackbox") | .static_configs[] | select(.labels.module == "http_2xx") | .targets[]' "$rendered" | grep -E '^https://([a-z0-9-]+\.)?homelab\.jsisques\.net/$' | sort)
+          expected=$(
+            {
+              yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml | sed 's|^|https://|; s|$|/|'
+              echo 'https://homelab.jsisques.net/'
+            } | sort
+          )
+          for name in $(yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml) homelab.jsisques.net; do
+            target="https://$name/"
+            if ! printf '%s\n' "$probed" | grep -qxF "$target"; then
+              echo "::error file=monitoring/monitoring/prometheus/prometheus.yaml.j2::the blackbox job does not probe $target"
+              status=1
+            fi
+          done
+          for target in $probed; do
+            if ! printf '%s\n' "$expected" | grep -qxF "$target"; then
+              echo "::error file=monitoring/monitoring/prometheus/prometheus.yaml.j2::the blackbox job probes $target, which is not a route of the shared Traefik nor the homepage"
+              status=1
+            fi
+          done
+          exit "$status"
       # The unit tests of the alert rules, with the same promtool.
       - name: Test the alert rules
         run: |

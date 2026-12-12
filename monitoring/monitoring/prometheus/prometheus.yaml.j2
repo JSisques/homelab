@@ -64,6 +64,23 @@ scrape_configs:
         labels:
           module: http_2xx
           service: Engram Cloud
+      # Through the shared Traefik, one per route of network/lxc.yaml
+      # (ADR-0084, #215), generated from the list, so a new route is probed
+      # after one deploy; its certificate is the wildcard, verified, so
+      # CertificateExpiringSoon covers it. The routes with own_traefik are
+      # not behind it and keep their own probe.
+{% for route in hostvars['traefik'].routes if not (route.own_traefik | default(false)) %}
+      - targets: ["https://{{ route.name }}/"]
+        labels:
+          module: http_2xx
+          service: {{ route.name }}
+{% endfor %}
+      # The homepage, through the same Traefik (#214). Not a route of the
+      # list, but answered by it.
+      - targets: ["https://homelab.jsisques.net/"]
+        labels:
+          module: http_2xx
+          service: homelab.jsisques.net
       # The web interface, with the host's self-signed certificate.
       - targets: ["https://192.168.0.200:8006/"]
         labels:
