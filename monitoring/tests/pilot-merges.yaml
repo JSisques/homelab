@@ -1,0 +1,117 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/pilot-merges.yaml, run
+# by the Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+#
+# time() starts at 0 in every test and equals the evaluation time, so a push
+# timestamp of 0 means "the push happened when the test began". 7 days are
+# 604800 seconds, 10080 minutes; 8 days are 691200 seconds; 30 minutes are
+# 1800 seconds.
+rule_files:
+  - ../monitoring/prometheus/rules/pilot-merges.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A push to main by a non-owner an hour ago fires at once, naming the
+  # repository and the actor.
+  - interval: 1m
+    input_series:
+      - series: 'pilot_merges_non_owner_push_timestamp_seconds{job="alloy", instance="monitoring", repository="skills", actor="jsisques-smith[bot]"}'
+        values: "0x70"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PilotMainMergedByNonOwner
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: monitoring
+              repository: skills
+              actor: jsisques-smith[bot]
+            exp_annotations:
+              severity: critical
+              summary: "The latest push to main of skills is by jsisques-smith[bot], not the owner"
+      - eval_time: 60m
+        alertname: PilotMainMergedByNonOwner
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: monitoring
+              repository: skills
+              actor: jsisques-smith[bot]
+            exp_annotations:
+              severity: critical
+              summary: "The latest push to main of skills is by jsisques-smith[bot], not the owner"
+
+  # A push exactly 7 days old does not fire: the comparison is a strict
+  # `< 7 * 86400`. The Events API keeps about 90 days of events, so the
+  # metric can hold a timestamp older than the alert, and a push 8 days old,
+  # the oldest still readable, does not fire either.
+  - interval: 1m
+    input_series:
+      - series: 'pilot_merges_non_owner_push_timestamp_seconds{job="alloy", instance="monitoring", repository="portfolio", actor="jsisques-smith[bot]"}'
+        values: "0x11521"
+    alert_rule_test:
+      - eval_time: 10080m
+        alertname: PilotMainMergedByNonOwner
+        exp_alerts: []
+      - eval_time: 11520m
+        alertname: PilotMainMergedByNonOwner
+        exp_alerts: []
+
+  # A check that runs every 5 minutes, as the timer does, never fires.
+  - interval: 1m
+    input_series:
+      - series: 'pilot_merges_last_success_timestamp_seconds{job="alloy", instance="monitoring"}'
+        values: "0+300x25"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PilotMergeCheckStale
+        exp_alerts: []
+      - eval_time: 39m
+        alertname: PilotMergeCheckStale
+        exp_alerts: []
+
+  # The last success stuck 1 hour old: it does not fire at 30 minutes of
+  # age, it is pending for the 10 minutes of `for`, and it fires once it has
+  # been over 1800 seconds for 10 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'pilot_merges_last_success_timestamp_seconds{job="alloy", instance="monitoring"}'
+        values: "0x70"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PilotMergeCheckStale
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: PilotMergeCheckStale
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: PilotMergeCheckStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: monitoring
+            exp_annotations:
+              severity: warning
+              summary: "The pilot repositories check has not run successfully for over 30 minutes, or its metric is missing"
+
+  # The metric is missing, as before the first run of the timer or while the
+  # monitoring LXC is not scraped: absent() is true from the first
+  # evaluation, and the 10 minutes of `for` delay the alert.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="alloy", instance="monitoring"}'
+        values: "1x15"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PilotMergeCheckStale
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: PilotMergeCheckStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: monitoring
+            exp_annotations:
+              severity: warning
+              summary: "The pilot repositories check has not run successfully for over 30 minutes, or its metric is missing"
