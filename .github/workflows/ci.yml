@@ -606,15 +606,16 @@ jobs:
             echo "::error file=network/traefik/compose.yaml::a service of the traefik LXC did not become healthy in 2 minutes"
             exit 1
           fi
-      # Traefik publishes 80 and 443 and nothing else, 80 only redirects to
-      # HTTPS, and 443 answers over TLS (issue #212).
+      # Traefik publishes 80, 443 and 8080 and nothing else, 80 only redirects
+      # to HTTPS, 443 answers over TLS (issue #212), and 8080 serves its
+      # metrics (#215).
       - name: Check what is reachable from outside the project
         run: |
           status=0
           published=$(docker compose -p traefik ps --format json \
             | jq -rs '[.[] | .Service as $s | .Publishers[]? | select(.PublishedPort > 0) | "\($s):\(.PublishedPort)"] | unique | join(" ")')
-          if [ "$published" != "traefik:443 traefik:80" ]; then
-            echo "::error file=network/traefik/compose.yaml::the published ports are '$published', not only traefik:80 and traefik:443"
+          if [ "$published" != "traefik:443 traefik:80 traefik:8080" ]; then
+            echo "::error file=network/traefik/compose.yaml::the published ports are '$published', not only traefik:80, traefik:443 and traefik:8080"
             status=1
           fi
           # 301 or 308: Traefik picks by the method of the request.
@@ -629,6 +630,19 @@ jobs:
             status=1
           fi
           exit "$status"
+      # Traefik serves its Prometheus metrics on 8080, which the CT 210
+      # firewall opens to Prometheus alone (#215): the answer carries
+      # traefik_config_reloads_total from the moment Traefik starts.
+      - name: Check Traefik serves its metrics
+        run: |
+          metrics=$(curl -fsS http://127.0.0.1:8080/metrics) || {
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://127.0.0.1:8080/metrics does not answer"
+            exit 1
+          }
+          if ! grep -q '^traefik_config_reloads_total' <<<"$metrics"; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://127.0.0.1:8080/metrics answers, but carries no traefik_config_reloads_total"
+            exit 1
+          fi
       # Every route of network/lxc.yaml reaches its backend: the closed port
       # answers 502, where a name without a router gets 404. A name served by
       # its own Traefik gets no router here (ADR-0057).

@@ -1,10 +1,11 @@
 # The services of the traefik LXC: the shared Traefik of the network domain
 # (ADR-0084), and homepage (#214), which Traefik serves at
 # homelab.jsisques.net. Deployed to /opt/services/ by platform/services.yaml
-# (ADR-0048). Traefik publishes only 80, which redirects to HTTPS, and 443;
-# homepage publishes none, and Traefik reaches it as http://homepage:3000 on
-# the project network. Their configuration comes from Git, Traefik through the
-# file provider and homepage from a read-only mount: no Docker labels and no
+# (ADR-0048). Traefik publishes 80, which redirects to HTTPS, 443, and 8080,
+# which serves only its metrics; homepage publishes none, and Traefik reaches
+# it as http://homepage:3000 on the project network. Their configuration comes
+# from Git, Traefik through the file provider and homepage from a read-only
+# mount: no Docker labels and no
 # Docker socket, since the routed backends live in other LXC containers. The
 # limits of the two fit the 1 core and 1024 MiB of the LXC (ADR-0002), and
 # every service restarts unless stopped (ADR-0052). See
@@ -16,6 +17,9 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      # The CT 210 firewall opens 8080 to Prometheus (192.168.0.202) alone,
+      # which scrapes Traefik's metrics (#215, network/lxc.yaml).
+      - "8080:8080"
     # The secrets of the LXC (ADR-0034): the Cloudflare token, under the name
     # Traefik's DNS-01 provider reads (ADR-0056).
     env_file:

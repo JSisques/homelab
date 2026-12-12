@@ -27,9 +27,21 @@ entryPoints:
   # Read only by the health check inside the container. Not published.
   ping:
     address: "127.0.0.1:8082"
+  # Prometheus metrics, on an entry point of its own: no redirect, no TLS,
+  # and no router attached to it (#215, ADR-0005, ADR-0047).
+  metrics:
+    address: ":8080"
 
 ping:
   entryPoint: ping
+
+# Prometheus scrapes them from the metrics entry point, which the CT 210
+# firewall opens to Prometheus alone (#215, ADR-0047). The per-router labels
+# name the route of every metric; the other defaults.
+metrics:
+  prometheus:
+    entryPoint: metrics
+    addRoutersLabels: true
 
 providers:
   file:
