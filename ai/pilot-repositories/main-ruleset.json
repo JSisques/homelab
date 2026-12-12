@@ -1,5 +1,5 @@
 {
-  "name": "smith: main changes only through pull requests",
+  "name": "smith: only the owner updates main",
   "target": "branch",
   "enforcement": "active",
   "conditions": {
