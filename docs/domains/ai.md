@@ -376,16 +376,20 @@ Done once, by the owner, in the browser: GitHub has no API that creates an App. 
 
 #### Protect main of the pilot repositories
 
-Done once, by the owner, signed in to `gh`, from the repository root. The same ruleset, [`main-ruleset.json`](../../ai/pilot-repositories/main-ruleset.json), in each pilot repository: only the `Repository admin` role updates `main`, and only by merging a pull request; a pull request needs one approving review ([ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md)). Neither App is in its bypass list. The rulesets and branch protection the repositories already have are left as they are.
+Done once, by the owner, signed in to `gh`, from the repository root. The same ruleset, [`main-ruleset.json`](../../ai/pilot-repositories/main-ruleset.json), in each pilot repository: `main` changes only through pull requests, with no required approving review. Deletion is blocked and force pushes are blocked. The `Repository admin` role is the only bypass actor, and only in `pull_request` mode. Neither App is in its bypass list. ([ADR-0086](../decisions/0086-owner-merges-pilot-pull-requests-without-bypass.md))
+
+Update each repository in place: find its ruleset id and PUT the file.
 
 ```bash
 for repo in skills portfolio agent-radar; do
-  gh api -X POST "repos/JSisques/$repo/rulesets" --input ai/pilot-repositories/main-ruleset.json --jq '"\(.name): \(.enforcement)"'
+  id=$(gh api "repos/JSisques/$repo/rulesets" --jq '.[] | select(.name | startswith("smith:")) | .id')
+  gh api -X PUT "repos/JSisques/$repo/rulesets/$id" --input ai/pilot-repositories/main-ruleset.json
 done
-# smith: only the owner updates main: active (three times)
 ```
 
-From then on, every merge to `main` of a pilot repository asks the owner to bypass the rules, smith's pull requests included.
+The very first time there is no ruleset yet: the POST to `repos/JSisques/$repo/rulesets` creates it. The repositories' other rulesets and branch protection are left as they are.
+
+A direct push to `main` stays rejected: a pull request is required, for the owner and for the work App. The owner merges a pull request with "Squash and merge", with no bypass checkbox. A merge to `main` by anyone but the owner is alerted on Telegram by a check in the monitoring LXC (alert `PilotMainMergedByNonOwner`, see [monitoring](monitoring.md)).
 
 #### Other credentials
 
