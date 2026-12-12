@@ -133,6 +133,10 @@ Stopping `tailscaled` cuts the Tailscale path while the check runs, so run it fr
 
 Details: [domains/monitoring.md](domains/monitoring.md#tailscale-alert).
 
+### DNS fallback while the host is down ([#216](https://github.com/JSisques/homelab/issues/216))
+
+- [ ] The runbook was followed once end to end: router to its own DNS, a client resolves `example.com`, router back to the replicas, the client resolves `engram.homelab.jsisques.net` again ([DNS while the host is down](domains/network.md#dns-while-the-host-is-down)).
+
 ## AI
 
 ### Engram LXC ([#147](https://github.com/JSisques/homelab/issues/147))
