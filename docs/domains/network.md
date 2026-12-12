@@ -119,7 +119,40 @@ resolvectl status | grep 'DNS Servers'   # Linux: 192.168.0.203 192.168.0.204
 ipconfig /all | findstr /C:"DNS"         # Windows: 192.168.0.203 and 192.168.0.204
 ```
 
-The Proxmox host keeps the router, `192.168.0.1`, as its DNS server ([Proxmox host installation](platform.md#proxmox-host-installation)), and every LXC inherits it, so they do not resolve names under `homelab.jsisques.net`. Both replicas live on the same host: while it reboots, the LAN has no DNS ([open questions](../open-questions.md)).
+The Proxmox host keeps the router, `192.168.0.1`, as its DNS server ([Proxmox host installation](platform.md#proxmox-host-installation)), and every LXC inherits it, so they do not resolve names under `homelab.jsisques.net`. Both replicas live on the same host: planned reboots leave the LAN without DNS for a few minutes, and an unplanned host failure has the manual [fallback](#dns-while-the-host-is-down) ([ADR-0085](../decisions/0085-dns-while-the-host-is-down.md)).
+
+### DNS while the host is down
+
+What to do when the host does not come back: the [dead man's switch](../decisions/0005-deploy-observability.md) alerts, and the household has no DNS, though the connection itself works. The decision is [ADR-0085](../decisions/0085-dns-while-the-host-is-down.md). A manual step on the router, outside the repository, like [pointing the LAN at the replicas](#point-the-lan-at-the-replicas).
+
+| Device | Setting |
+|--------|---------|
+| Router | DHCP hands out the router itself, `192.168.0.1`, as the DNS server, instead of the AdGuard replicas. Where it has a single DNS field, put `192.168.0.1` in it |
+
+Clients pick the change up when they renew their lease; reconnecting a client to the network renews it at once, or renew it by hand:
+
+```bash
+ipconfig /release && ipconfig /renew                              # Windows
+nmcli connection down <name> && nmcli connection up <name>        # Linux with NetworkManager
+sudo dhclient -r && sudo dhclient                                 # Linux without NetworkManager
+```
+
+Then a name resolves, on that client:
+
+```bash
+dig +short example.com      # an address
+nslookup example.com        # the same check on Windows
+```
+
+While the fallback is in place, the household browses without ad blocking, and names under `homelab.jsisques.net` do not resolve; those services are down with the host anyway.
+
+Once the host is back, undo it: DHCP hands out `192.168.0.203` and `192.168.0.204` again (`192.168.0.203` alone where the router has a single DNS field), renew a client's lease as above, and check the internal names resolve again:
+
+```bash
+dig +short engram.homelab.jsisques.net   # 192.168.0.205
+```
+
+Do not leave the fallback in place: the LAN would keep browsing without AdGuard.
 
 ### Check the DNS acceptance criteria
 
