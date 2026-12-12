@@ -23,11 +23,11 @@ Design decisions (user chose the homelab exporter, L2):
 
 | ID | Specs | Files | Route | Risk | Status | Commit |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | S1, S2 (docs), S6 | `ai/pilot-repositories/main-ruleset.json`, `docs/domains/ai.md` (Protect main section) | delegated (full delegation) | item 2 (permissions of `main`) | pending | |
-| T2 | S4, S6 | `docs/domains/ai.md` (credentials acceptance checks), `docs/post-release-checks.md` | delegated | none (docs) | pending | |
-| T3 | S5 | `platform/roles/pilot_merges/files/pilot-merges-metrics.py`, `monitoring/pilot-merges/{pyproject.toml,requirements-dev.txt,tests/test_metrics.py}`, `.github/workflows/ci.yml` (PROJECTS), `docs/repository.md` (Python row) | delegated | item 5 (CI list) | pending | |
-| T4 | S5 | `monitoring/monitoring/prometheus/rules/pilot-merges.yaml`, `monitoring/tests/pilot-merges.yaml`, `docs/domains/monitoring.md` | delegated | none | pending | |
-| T5 | S5 | `platform/roles/pilot_merges/{tasks/main.yaml,files/pilot-merges-metrics.service,files/pilot-merges-metrics.timer}`, `monitoring/lxc.yaml` | delegated | item 5 (deploy) | pending | |
+| T1 | S1, S2 (docs), S6 | `ai/pilot-repositories/main-ruleset.json`, `docs/domains/ai.md` (Protect main section) | delegated (full delegation) | none (file applied manually; the permission change itself is T6) | done | 7c1fb77 |
+| T2 | S4, S6 | `docs/domains/ai.md` (credentials acceptance checks), `docs/post-release-checks.md` | delegated | none (docs) | done (also restored the ruleset name, L5) | c179b04 |
+| T3 | S5 | `platform/roles/pilot_merges/files/pilot-merges-metrics.py`, `monitoring/pilot-merges/{pyproject.toml,requirements-dev.txt,tests/test_metrics.py}`, `.github/workflows/ci.yml` (PROJECTS), `docs/repository.md` (Python row) | delegated | item 5 (CI list; one project added to the existing loop) | done (RED 3 failed → GREEN 4 passed; real API run exit 0) | 36fac18 |
+| T4 | S5 | `monitoring/monitoring/prometheus/rules/pilot-merges.yaml`, `monitoring/tests/pilot-merges.yaml`, `docs/domains/monitoring.md` | delegated | none | done (RED with broken expressions → GREEN, 11 promtool test files pass) | e79e6b2 |
+| T5 | S5 | `platform/roles/pilot_merges/{tasks/main.yaml,files/pilot-merges-metrics.service,files/pilot-merges-metrics.timer}`, `monitoring/lxc.yaml` | delegated | item 5 (deploy; new role opted in by one LXC) | done (ansible-lint 26.11.1 exit 0; systemd-analyze verify exit 0) | ddb4679 |
 | T6 | S2, S3 | GitHub rulesets of the three repositories | owner / authorized remote | item 2 | pending authorization | |
 
 ## Log
@@ -36,3 +36,4 @@ Design decisions (user chose the homelab exporter, L2):
 - L2: user answered "Homelab exporter (Recommended)" for where the merge alert runs.
 - L3: `gh api repos/JSisques/<repo>` → all three `public`. Events API on the three repositories: every `PushEvent` on `refs/heads/main` in the window has actor `JSisques`; smith appears as `jsisques-smith[bot]`.
 - L4: exploration: the ruleset is applied manually (only `docs/domains/ai.md:379-388`), no test covers it. Template for script + timer: `platform/roles/tailscale` (files/, tasks/main.yaml:177-208) with tests in `network/tailscale/tests`. Monitoring LXC has no `lxc_roles`, runs Alloy, has no proxy nor firewall.
+- L5: T1 renamed the ruleset; ADR-0086:18 says "The ruleset is updated in place, under the same name." T2 restored `smith: only the owner updates main` in the JSON and docs.
