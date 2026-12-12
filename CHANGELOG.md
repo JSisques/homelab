@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.4.0](https://github.com/JSisques/homelab/compare/v0.3.3...v0.4.0) (2026-12-12)
+
+
+### Features
+
+* **ai:** give smith a Playwright MCP server confined to the container's own servers ([#275](https://github.com/JSisques/homelab/issues/275)) ([08ce2ae](https://github.com/JSisques/homelab/commit/08ce2ae28270f474282d60ac5da893d3a3f6999d))
+* **ai:** remove old smith work container images after every run ([#260](https://github.com/JSisques/homelab/issues/260)) ([1e10b7d](https://github.com/JSisques/homelab/commit/1e10b7da9ebf355ed4821728892a622931b72c02))
+* **control:** publish the deploy agent's progress while a release is applied ([#240](https://github.com/JSisques/homelab/issues/240)) ([3dfa086](https://github.com/JSisques/homelab/commit/3dfa08658f9d8a3f790d6f72c470ca1be604a81f))
+* **control:** publish which LXC each playbook of a deploy has finished ([#243](https://github.com/JSisques/homelab/issues/243)) ([366b6ea](https://github.com/JSisques/homelab/commit/366b6ead4575686c0121aa5aaff63bff4e0a481b))
+* **monitoring:** alert when a deploy runs longer than 50 minutes ([#246](https://github.com/JSisques/homelab/issues/246)) ([23695df](https://github.com/JSisques/homelab/commit/23695df67c809b0a1e3dabdbb7cd6cad8a211b11))
+* **monitoring:** alert when Tailscale is not connected ([#259](https://github.com/JSisques/homelab/issues/259)) ([2a123e4](https://github.com/JSisques/homelab/commit/2a123e48878e9b571c728ddeecb739c462f9cbc5))
+* **monitoring:** alert when the dynamic DNS updater keeps failing ([#263](https://github.com/JSisques/homelab/issues/263)) ([981fa75](https://github.com/JSisques/homelab/commit/981fa7512b89cb3bf12a7274c33a726879792220))
+* **monitoring:** give each service its own color and a log scale in the Response time panel ([#239](https://github.com/JSisques/homelab/issues/239)) ([7e93fa6](https://github.com/JSisques/homelab/commit/7e93fa657d4b49710809355ec42f17d6c4f95e14))
+* **monitoring:** name the availability checks after their services ([#233](https://github.com/JSisques/homelab/issues/233)) ([7d9107b](https://github.com/JSisques/homelab/commit/7d9107b71b6044a1d28d9e2f706a04f79c66c0d9))
+* **monitoring:** show availability and downtime per service in a table ([#238](https://github.com/JSisques/homelab/issues/238)) ([67f5b19](https://github.com/JSisques/homelab/commit/67f5b191d0075f14415b43b69c65d67136f42434))
+* **monitoring:** show only the service name in the Checks panel ([#236](https://github.com/JSisques/homelab/issues/236)) ([dc1fa18](https://github.com/JSisques/homelab/commit/dc1fa18ad9dab7d5cea8f07a7277fc4112f56727))
+* **monitoring:** show the deploy agent's log and errors live in the Deploy agent dashboard ([#245](https://github.com/JSisques/homelab/issues/245)) ([b4af81d](https://github.com/JSisques/homelab/commit/b4af81da03da57dba1c56b79b6b2442f4b2eacce))
+* **monitoring:** show the deploy in progress, its steps and its estimated end in the Deploy agent dashboard ([#241](https://github.com/JSisques/homelab/issues/241)) ([74d3952](https://github.com/JSisques/homelab/commit/74d3952f9f278775870c05e7a86a406492923d3c))
+* **network:** check every auto-approved route and exit node in the tailnet policy ([#267](https://github.com/JSisques/homelab/issues/267)) ([1a54543](https://github.com/JSisques/homelab/commit/1a545436938e4e597e963d8fe60b632795a7025a))
+* **network:** fail the tailnet policy check on duplicated JSON keys ([#273](https://github.com/JSisques/homelab/issues/273)) ([fe26478](https://github.com/JSisques/homelab/commit/fe26478f56aa9900d1ca2c1e531c35fb211da4f2))
+* **network:** keep vpn.jsisques.net at the home's public IP ([#262](https://github.com/JSisques/homelab/issues/262)) ([d2b0eaa](https://github.com/JSisques/homelab/commit/d2b0eaabaaea98a6d243058e6e4e94605745d210))
+* **network:** manage the tailnet policy and split DNS with OpenTofu ([#253](https://github.com/JSisques/homelab/issues/253)) ([fd4bd1e](https://github.com/JSisques/homelab/commit/fd4bd1e06fbc43852fceee5f0fb05a82cb79cd30))
+* **network:** probe the shared Traefik's routes and scrape its metrics ([#277](https://github.com/JSisques/homelab/issues/277)) ([b7eca88](https://github.com/JSisques/homelab/commit/b7eca88a2f32371e5e82e18fac71934b0fffe804))
+* **network:** render Traefik routes and AdGuard rewrites from one list ([#266](https://github.com/JSisques/homelab/issues/266)) ([2c873f7](https://github.com/JSisques/homelab/commit/2c873f7b8c26ceea07398897fa8c0d5b291acd1d))
+* **network:** run Tailscale as a subnet router in its own LXC ([#258](https://github.com/JSisques/homelab/issues/258)) ([2175e08](https://github.com/JSisques/homelab/commit/2175e0818191639452cb4153cd0a6419709e2b9f))
+* **network:** run the admin WireGuard VPN in its own LXC ([#261](https://github.com/JSisques/homelab/issues/261)) ([33d4441](https://github.com/JSisques/homelab/commit/33d4441a7a145a5226c1f58d3483d81aa5048f39))
+* **network:** run the shared Traefik with a wildcard certificate ([#264](https://github.com/JSisques/homelab/issues/264)) ([d5be180](https://github.com/JSisques/homelab/commit/d5be1806a59ba8e9cebffdda8db4bf18c51024d6))
+* **network:** serve homepage with every service and its status ([#276](https://github.com/JSisques/homelab/issues/276)) ([276b737](https://github.com/JSisques/homelab/commit/276b7377e43922ae66b33ed142890274e06b1263))
+* **network:** treat IPv6 auto-approved routes that map to the LAN in the tailnet policy check ([#272](https://github.com/JSisques/homelab/issues/272)) ([1a93b5c](https://github.com/JSisques/homelab/commit/1a93b5cd6f2aa48f7c96b969642736c2565255c3))
+* **network:** treat IPv6 destinations that map to the LAN in the tailnet policy check ([#270](https://github.com/JSisques/homelab/issues/270)) ([bc9f86d](https://github.com/JSisques/homelab/commit/bc9f86d1b989afd117e655920c04160f053653b5))
+
+
+### Performance Improvements
+
+* **ai:** build the smith work container's tools in parallel stages ([#252](https://github.com/JSisques/homelab/issues/252)) ([d2208b6](https://github.com/JSisques/homelab/commit/d2208b6266791fb1f8b419d9811372ea3e66394e))
+* **ai:** install only the Linux x64 glibc build of OpenCode in the smith work container ([#248](https://github.com/JSisques/homelab/issues/248)) ([764db70](https://github.com/JSisques/homelab/commit/764db70610f9201fd8946873eb302afe47dead31))
+* **ai:** keep only the grammars CodeGraph loads in the smith work container ([#250](https://github.com/JSisques/homelab/issues/250)) ([4c74f79](https://github.com/JSisques/homelab/commit/4c74f794deb4912c5f354d3cfe1a6d3ecc9c11a3))
+* **ai:** provide pnpm through corepack in the smith work container ([#251](https://github.com/JSisques/homelab/issues/251)) ([b25f59a](https://github.com/JSisques/homelab/commit/b25f59ab72e067bef28f2df3e7e8a51d9258c999))
+* **ci:** skip the slow checks a pull request does not need, and speed up smith's ([#247](https://github.com/JSisques/homelab/issues/247)) ([8f0dfeb](https://github.com/JSisques/homelab/commit/8f0dfeb06a68cf3e130a049cc540b88e80f6ce25))
+
 ## [0.3.3](https://github.com/JSisques/homelab/compare/v0.3.2...v0.3.3) (2026-12-03)
 
 
