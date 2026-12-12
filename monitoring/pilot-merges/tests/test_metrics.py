@@ -144,6 +144,24 @@ def test_a_smith_push_reports_one_sample_with_the_latest_timestamp(tmp_path):
     assert lines == [f'{METRIC}{{repository="skills",actor="jsisques-smith[bot]"}} {LATE_SECONDS}']
 
 
+def test_a_human_collaborator_push_to_main_is_reported(tmp_path):
+    textfile_dir = tmp_path / "textfile"
+    textfile_dir.mkdir()
+    responses = {
+        events_path("skills"): (200, b"[]"),
+        events_path("portfolio"): (200, b"[]"),
+        events_path("agent-radar"): (
+            200,
+            json.dumps([event("PushEvent", "monikaja", "refs/heads/main", LATE)]).encode(),
+        ),
+    }
+    with fake_api(responses) as api:
+        result = run_metrics(api, textfile_dir)
+    assert result.returncode == 0, result.stderr
+    lines = [line for line in samples(textfile_dir) if line.startswith(METRIC)]
+    assert lines == [f'{METRIC}{{repository="agent-radar",actor="monikaja"}} {LATE_SECONDS}']
+
+
 def test_a_repository_failing_with_500_keeps_the_previous_file(tmp_path):
     textfile_dir = tmp_path / "textfile"
     textfile_dir.mkdir()
@@ -153,6 +171,28 @@ def test_a_repository_failing_with_500_keeps_the_previous_file(tmp_path):
     responses = {
         events_path("skills"): (200, b"[]"),
         events_path("portfolio"): (500, b"Server Error"),
+        events_path("agent-radar"): (200, b"[]"),
+    }
+    with fake_api(responses) as api:
+        result = run_metrics(api, textfile_dir)
+    assert result.returncode != 0
+    assert result.stderr.strip()
+    assert output.read_text() == previous
+    assert not (textfile_dir / ".pilot-merges.prom.tmp").exists()
+
+
+def test_a_non_list_answer_fails_and_keeps_the_previous_file(tmp_path):
+    textfile_dir = tmp_path / "textfile"
+    textfile_dir.mkdir()
+    previous = f"{LAST_SUCCESS} 1000\n"
+    output = textfile_dir / "pilot-merges.prom"
+    output.write_text(previous)
+    responses = {
+        events_path("skills"): (
+            200,
+            json.dumps({"message": "API rate limit exceeded"}).encode(),
+        ),
+        events_path("portfolio"): (200, b"[]"),
         events_path("agent-radar"): (200, b"[]"),
     }
     with fake_api(responses) as api:
