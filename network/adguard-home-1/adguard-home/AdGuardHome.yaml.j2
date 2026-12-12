@@ -54,6 +54,11 @@ filtering:
       answer: {{ hostvars['traefik'].ip }}
       enabled: true
 {% endfor %}
+    # The homepage (#214), served by the traefik LXC. It is not a route of the
+    # list, so it gets its own rewrite to the shared Traefik.
+    - domain: homelab.jsisques.net
+      answer: {{ hostvars['traefik'].ip }}
+      enabled: true
 # To the container's output, which Docker sends to the journal and Alloy to
 # Loki (docs/domains/platform.md#grafana-alloy). Without this section
 # AdGuard Home logs an error at every start.

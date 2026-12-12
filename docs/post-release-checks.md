@@ -91,6 +91,14 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-tr
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-routes-acceptance-criteria).
 
+### Homepage ([#214](https://github.com/JSisques/homelab/issues/214))
+
+- [ ] `https://homelab.jsisques.net` opens from the LAN and the VPN with a valid certificate and lists exactly the routes with `homepage: true`, each with a green dot.
+- [ ] A stopped service shows red; started again, green.
+- [ ] Setting `homepage: true` on a route adds it to the page with one deploy; removing it removes it.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-homepage-acceptance-criteria).
+
 ### Tailscale alert ([#207](https://github.com/JSisques/homelab/issues/207))
 
 Stopping `tailscaled` cuts the Tailscale path while the check runs, so run it from a machine on the LAN, not through Tailscale.

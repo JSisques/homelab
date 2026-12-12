@@ -57,7 +57,7 @@ Every name under `homelab.jsisques.net` is a rewrite in `filtering.rewrites` of 
 | `engram.homelab.jsisques.net` | `192.168.0.205` | `engram`, reserved by [ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md) and built by [#147](https://github.com/JSisques/homelab/issues/147), behind its own Traefik |
 | Every name of the [routes](#routes) of the shared Traefik, except those served by their own Traefik | `192.168.0.210` | `traefik`, rendered from the list ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)) |
 
-A service behind the shared Traefik is [a route](#add-a-route), never a rewrite written here. Only a name served by its own LXC, as Engram's, is written in the file, as an entry of that list:
+A service behind the shared Traefik is [a route](#add-a-route), never a rewrite written here. The bare `homelab.jsisques.net` is the one exception: the deploy renders its rewrite too, for [homepage](#homepage), which is not a route. Only a name served by its own LXC, as Engram's, is written in the file, as an entry of that list:
 
 ```yaml
     - domain: <service>.homelab.jsisques.net
@@ -456,25 +456,25 @@ After the release that adds it ([#210](https://github.com/JSisques/homelab/issue
 
 ## Traefik
 
-The shared reverse proxy: one place that terminates TLS for the services under `homelab.jsisques.net`, so they are reached by name, never by IP and port ([ADR-0022](../decisions/0022-ip-addressing-plan.md), [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md); [#212](https://github.com/JSisques/homelab/issues/212)). It runs in its own LXC, `traefik`, defined in [`network/lxc.yaml`](../../network/lxc.yaml), whose Compose project, [`network/traefik/compose.yaml`](../../network/traefik/compose.yaml), the deploy agent deploys like every domain's services ([Domain services](platform.md#domain-services)). homepage will share it ([#214](https://github.com/JSisques/homelab/issues/214)). Engram is never routed here: it stays behind [its own Traefik](ai.md#traefik) ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)).
+The shared reverse proxy: one place that terminates TLS for the services under `homelab.jsisques.net`, so they are reached by name, never by IP and port ([ADR-0022](../decisions/0022-ip-addressing-plan.md), [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md); [#212](https://github.com/JSisques/homelab/issues/212)). It runs in its own LXC, `traefik`, defined in [`network/lxc.yaml`](../../network/lxc.yaml), whose Compose project, [`network/traefik/compose.yaml`](../../network/traefik/compose.yaml), the deploy agent deploys like every domain's services ([Domain services](platform.md#domain-services)). Its second service is [homepage](#homepage), the dashboard of the homelab at `https://homelab.jsisques.net` ([#214](https://github.com/JSisques/homelab/issues/214)). Engram is never routed here: it stays behind [its own Traefik](ai.md#traefik) ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
 | Address, VMID | `192.168.0.210`, CT `210` | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
-| CPU, memory, disk | 1 core, 1 GiB, 8 GB. Traefik is limited to 0.5 cores and 256 MiB, which leaves room for homepage | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md), [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
+| CPU, memory, disk | 1 core, 1 GiB, 8 GB. Traefik is limited to 0.5 cores and 256 MiB, and [homepage](#homepage) to 0.5 cores and 384 MiB | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md), [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
-| Image | `traefik`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Image | `traefik` and `ghcr.io/gethomepage/homepage`, both pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
 | Entry points | `443` with TLS. `80` only redirects to `https://` with the same name and path. No dashboard and no API | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
 | Certificate | One wildcard from Let's Encrypt, `*.homelab.jsisques.net` with `homelab.jsisques.net`, which the wildcard does not cover, for homepage. DNS-01 challenge on Cloudflare, as [Engram's Traefik](ai.md#traefik) does, without the local propagation check ([ADR-0075](../decisions/0075-dns-01-without-a-local-propagation-check.md)). Certificate Transparency publishes only these two names. It is also the default certificate: a request without a name, such as `https://192.168.0.210/`, or for a name with no route, gets it too, never Traefik's self-signed one. Kept in the named volume `services_traefik-acme`, so a restart does not request a new one | [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
 | Secrets | `CLOUDFLARE_DNS_API_TOKEN`, the same token and key as the `engram` LXC's ([Secrets](ai.md#secrets)), which Traefik reads as `CF_DNS_API_TOKEN` | [ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md) |
-| Configuration | The file provider, from Git: [`traefik.yaml`](../../network/traefik/traefik/traefik.yaml), the entry points and the certificate resolver, and [`dynamic.yaml.j2`](../../network/traefik/traefik/dynamic.yaml.j2), the default certificate and one router and service per [route](#routes), rendered by the deploy. No Docker labels and no Docker socket: the backends live in other LXC containers. A name with no route gets a `404` over TLS | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
+| Configuration | The file provider, from Git: [`traefik.yaml`](../../network/traefik/traefik/traefik.yaml), the entry points and the certificate resolver, and [`dynamic.yaml.j2`](../../network/traefik/traefik/dynamic.yaml.j2), the default certificate, one router and service per [route](#routes), and the static router and service of [homepage](#homepage), rendered by the deploy. No Docker labels and no Docker socket: the backends live in other LXC containers. A name with no route gets a `404` over TLS | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
 | Exposure | No port forward on the router. The Proxmox firewall of the LXC accepts only `80` and `443` from `192.168.0.0/24`, where both VPNs arrive masqueraded, as `192.168.0.208` and `192.168.0.209`, besides Alloy's `12345` from Prometheus, which the [LXC base module](platform.md#lxc-base-module) adds. Its outbound stays open, for Let's Encrypt and the backends | [ADR-0010](../decisions/0010-vpn-only-access.md), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Health | `healthy` once Traefik answers its ping, on `127.0.0.1:8082` inside the container, so the [health check](control.md#health-check) of a deploy waits for it | |
 
 The `traefik_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 1024 MiB and 8 GB, if any other LXC takes CT `210` or `192.168.0.210`, if its secrets are not `CLOUDFLARE_DNS_API_TOKEN` alone, or if its firewall accepts anything but `80` and `443` from the LAN ([ADR-0023](../decisions/0023-ci-checks.md)).
 
-The `Traefik config` CI check renders `dynamic.yaml.j2` as the deploy does, and runs the [route check](#routes) on the list and the rendered files. It fails if a service of the Compose project has Docker labels or mounts the Docker socket, if Traefik has any provider but `file`, if a backend of `dynamic.yaml` is Engram, or if the routes of `websecure` would not take the wildcard, because the entry point lacks it or a router sets a `tls` of its own, which would publish its name in Certificate Transparency. It then runs Traefik with its configuration from Git and no network, and fails if Traefik does not ask its resolver for `*.homelab.jsisques.net` and `homelab.jsisques.net`. Last, it starts the Compose project as it is deployed, with a self-signed wildcard in place of Let's Encrypt's and every backend pointed at a closed port, and fails if it publishes any port but `80` and `443`, if `http://` does not redirect permanently to `https://` with the same name and path, if a name with no route does not get a `404` over TLS, if a route does not get the `502` of its unreachable backend, which proves it has a router, or if a name served by its own Traefik gets anything but `404`.
+The `Traefik config` CI check renders `dynamic.yaml.j2` as the deploy does, and runs the [route check](#routes) on the list and the rendered files. It fails if a service of the Compose project has Docker labels or mounts the Docker socket, if [homepage](#homepage) does not mount its configuration read-only or publishes ports of its own, if Traefik has any provider but `file`, if a backend of `dynamic.yaml` is Engram, or if the routes of `websecure` would not take the wildcard, because the entry point lacks it or a router sets a `tls` of its own, which would publish its name in Certificate Transparency. It then runs Traefik with its configuration from Git and no network, and fails if Traefik does not ask its resolver for `*.homelab.jsisques.net` and `homelab.jsisques.net`. Last, it starts the Compose project as it is deployed, with a self-signed wildcard in place of Let's Encrypt's, every route's backend pointed at a closed port and homepage reachable, and fails if it publishes any port but `80` and `443`, if `http://` does not redirect permanently to `https://` with the same name and path, if a name with no route does not get a `404` over TLS, if a route does not get the `502` of its unreachable backend, which proves it has a router, if a name served by its own Traefik gets anything but `404`, if `https://homelab.jsisques.net/` does not answer `200` from homepage, or if the list homepage serves is not exactly the routes of `network/lxc.yaml` with `homepage: true`.
 
 ### Routes
 
@@ -514,6 +514,26 @@ The `Python` CI check runs the tests of [`routes_check.py`](../../network/routes
 
 The backend must accept connections from `192.168.0.210`: an LXC with a Proxmox firewall needs an inbound rule for it.
 
+### Homepage
+
+The dashboard of the homelab, served by Traefik at `https://homelab.jsisques.net`, the bare name of the LXC ([#214](https://github.com/JSisques/homelab/issues/214), [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)). It is the second service of the Compose project, and Traefik its only entry point: it publishes no port, and Traefik reaches it as `http://homepage:3000` on the project network. The bare name is not a [route](#routes), so it gets its own AdGuard rewrite to `192.168.0.210`, rendered with the routes and [synced](#replica) like theirs.
+
+It shows one entry per route with `homepage: true`, named after the first label of its name, linking to its name and watching it with its `siteMonitor`, the same name over HTTPS: a green dot when the service answers, red when it does not. The status travels through the Traefik that serves the route, so the certificate is valid for every backend, Proxmox included, and Engram needs no backend of its own. Its DNS servers are the two AdGuard replicas, `192.168.0.203` and `192.168.0.204`, set in [`compose.yaml`](../../network/traefik/compose.yaml): the LXC resolves through the router, which does not know names under `homelab.jsisques.net`, and only the replicas hold their records, so without them the `siteMonitor` would stay red; the `Traefik config` check keeps the two in sync with `network/lxc.yaml`. All seven routes carry the flag today. The group header is hidden and there are no widgets that need API keys or tokens, so the page shows names and status only.
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Image | `ghcr.io/gethomepage/homepage`, pinned in [`compose.yaml`](../../network/traefik/compose.yaml), where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| CPU, memory | Up to 0.5 cores and 384 MiB, out of the 1 GiB of the LXC, next to Traefik's 256 MiB | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
+| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
+| Configuration | [`network/traefik/homepage/`](../../network/traefik/homepage/), mounted read-only at `/app/config`. The deploy renders `services.yaml` from the [routes](#routes); the rest is committed as it is | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
+| Logs | To stdout only, `LOG_TARGETS=stdout`, in the journal like every container | |
+| Allowed host | Answers only to `homelab.jsisques.net`, `HOMEPAGE_ALLOWED_HOSTS` in `compose.yaml` | |
+| Health | `healthy` once it answers, by the check the image ships, so the [health check](control.md#health-check) of a deploy waits for it | |
+
+**Git wins.** The mount is read-only and the container has no Docker socket, so nothing done in its UI survives a recreate: the next deploy restores the files from Git. To change the page, change the [routes](#routes) or the files of that folder, and deploy.
+
+Showing a service on the page is opt-in: add `homepage: true` to its [route](#add-a-route) and deploy. The one deploy re-renders `services.yaml` and recreates homepage, and the entry appears; removing the flag removes it. A service with no web interface worth opening, such as smith, never gets the flag, and never appears.
+
 ### Check the routes acceptance criteria
 
 After the release that adds them. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked. From any machine on the LAN, then on each VPN:
@@ -537,6 +557,37 @@ After the release that adds them. They are also listed in [post-release-checks.m
   ```
 
   Then open each one in a browser: no certificate warning, and the service's own page.
+
+### Check the homepage acceptance criteria
+
+After the release that adds it. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked. From any machine on the LAN, then on each VPN:
+
+- `https://homelab.jsisques.net` opens with a valid certificate and lists exactly the routes with `homepage: true`. curl verifies the certificate, so no `-k`:
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code} %{ssl_verify_result}\n' https://homelab.jsisques.net/
+  # 200 0: homepage answers, the certificate verified
+  curl -s https://homelab.jsisques.net/api/services | jq -r '.[].services[].name' | sort
+  # adguard-home-1, adguard-home-2, alertmanager, engram, grafana, prometheus, proxmox: the seven flagged routes, and nothing else
+  ```
+
+  Then open it in a browser: the seven names, each with a green dot.
+
+- A stopped service shows red, and started again shows green. The page watches every entry every 30 seconds: stop the Grafana service, watch its entry, and start it again:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 202 -- docker stop services-grafana-1'
+  # the grafana entry turns red within 30 seconds: Traefik answers it 502 while its backend is closed
+  ssh root@192.168.0.200 'pct exec 202 -- docker start services-grafana-1'
+  # green again within 30 seconds
+  ```
+
+- Setting `homepage: true` on a route adds it to the page with one deploy, and removing it removes it. Remove the flag of one route in `network/lxc.yaml`, deploy, and its entry is gone from the page; add it back, deploy, and it is there again. Each deploy re-renders `services.yaml` and recreates homepage, and nothing else is edited:
+
+  ```bash
+  curl -s https://homelab.jsisques.net/api/services | jq -r '.[].services[].name' | sort
+  # after each deploy: the list without, then with, that name
+  ```
 
 ### Check the Traefik acceptance criteria
 

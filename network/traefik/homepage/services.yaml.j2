@@ -1,0 +1,20 @@
+# The services shown on the homepage (#214), rendered from the routes of the
+# traefik LXC in network/lxc.yaml (ADR-0084): one entry per route with
+# homepage: true, named after the first label of its name, linking to its name
+# and monitoring it through the Traefik that serves it. A route without the
+# flag never appears here, and with no flagged route the file is an empty
+# list. Managed from Git only (ADR-0084).
+{% set ns = namespace(routes=[]) %}
+{% for route in hostvars['traefik'].routes if route.homepage | default(false) %}
+{% set ns.routes = ns.routes + [route] %}
+{% endfor %}
+{% if ns.routes %}
+- Services:
+{% for route in ns.routes %}
+    - {{ route.name.split('.')[0] }}:
+        href: https://{{ route.name }}
+        siteMonitor: https://{{ route.name }}
+{% endfor %}
+{% else %}
+[]
+{% endif %}
