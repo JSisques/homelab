@@ -49,7 +49,7 @@ Collects the metrics of every LXC and of the Proxmox host by scraping their Graf
 
 ### Scrape targets
 
-Two jobs: `alloy`, below, and `blackbox`, the [availability checks](#blackbox-exporter). The `alloy` job has the path of the Alloy endpoint, `/api/v0/component/prometheus.exporter.unix.system/metrics`, on port `12345` ([Grafana Alloy](platform.md#grafana-alloy)). Its targets are:
+Three jobs: `alloy`, below, `traefik`, the shared reverse proxy's metrics, and `blackbox`, the [availability checks](#blackbox-exporter). The `alloy` job has the path of the Alloy endpoint, `/api/v0/component/prometheus.exporter.unix.system/metrics`, on port `12345` ([Grafana Alloy](platform.md#grafana-alloy)). Its targets are:
 
 | Target | `instance` label |
 |--------|------------------|
@@ -57,6 +57,12 @@ Two jobs: `alloy`, below, and `blackbox`, the [availability checks](#blackbox-ex
 | `<ip>:12345` of every LXC in every `<domain>/lxc.yaml` | The LXC's name, such as `control` or `monitoring` |
 
 A new LXC needs no change here: the next deploy renders the template with its inventory, and Prometheus scrapes it. The `Prometheus config` CI check renders the template the same way, with the rule files next to it, and fails the pull request if `promtool check config` rejects the result or a unit test of `promtool test rules` fails ([CI checks](../repository.md#ci-checks)). Every metric an LXC or the host writes to its textfile directory is in the same job, such as `deploy_last_exit_code{instance="control"}` ([Metrics](control.md#metrics)) and `host_reboot_required{instance="host"}`.
+
+The `traefik` job scrapes the Prometheus metrics the shared Traefik serves on the `metrics` entry point, port `8080` ([Traefik](network.md#traefik), [#215](https://github.com/JSisques/homelab/issues/215)). Its target is:
+
+| Target | `instance` label |
+|--------|------------------|
+| `192.168.0.210:8080`, the shared Traefik | `traefik` |
 
 ### Check the Prometheus acceptance criteria
 

@@ -31,6 +31,15 @@ scrape_configs:
           instance: {{ lxc }}
 {% endfor %}
 
+  # The shared Traefik's Prometheus metrics, on the metrics entry point of
+  # port 8080 (docs/domains/network.md#traefik, #215). The instance label is
+  # the LXC's name, as in the alloy job.
+  - job_name: traefik
+    static_configs:
+      - targets: ["{{ hostvars['traefik'].ip }}:8080"]
+        labels:
+          instance: traefik
+
   # Availability checks: the blackbox exporter of the same Compose project
   # probes each target with its module (blackbox/blackbox.yaml). The service
   # label names the check, in the availability dashboard and the ProbeFailed
