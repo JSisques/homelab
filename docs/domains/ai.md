@@ -376,16 +376,26 @@ Done once, by the owner, in the browser: GitHub has no API that creates an App. 
 
 #### Protect main of the pilot repositories
 
-Done once, by the owner, signed in to `gh`, from the repository root. The same ruleset, [`main-ruleset.json`](../../ai/pilot-repositories/main-ruleset.json), in each pilot repository: only the `Repository admin` role updates `main`, and only by merging a pull request; a pull request needs one approving review ([ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md)). Neither App is in its bypass list. The rulesets and branch protection the repositories already have are left as they are.
+Done once, by the owner, signed in to `gh`, from the repository root. The same ruleset, [`main-ruleset.json`](../../ai/pilot-repositories/main-ruleset.json), in each pilot repository: `main` changes only through pull requests, with no required approving review. Deletion is blocked and force pushes are blocked. The `Repository admin` role is the only bypass actor, and only in `pull_request` mode. Neither App is in its bypass list. ([ADR-0086](../decisions/0086-owner-merges-pilot-pull-requests-without-bypass.md))
+
+Apply it to each repository: update the ruleset in place when it exists, create it otherwise.
 
 ```bash
 for repo in skills portfolio agent-radar; do
-  gh api -X POST "repos/JSisques/$repo/rulesets" --input ai/pilot-repositories/main-ruleset.json --jq '"\(.name): \(.enforcement)"'
+  id=$(gh api "repos/JSisques/$repo/rulesets" --jq '.[] | select(.name == "smith: only the owner updates main") | .id')
+  if [ -n "$id" ]; then
+    gh api -X PUT "repos/JSisques/$repo/rulesets/$id" --input ai/pilot-repositories/main-ruleset.json --jq '"\(.name): \(.enforcement)"'
+  else
+    gh api -X POST "repos/JSisques/$repo/rulesets" --input ai/pilot-repositories/main-ruleset.json --jq '"\(.name): \(.enforcement)"'
+  fi
 done
-# smith: only the owner updates main: active (three times)
+# Prints, once per repository:
+# smith: only the owner updates main: active
 ```
 
-From then on, every merge to `main` of a pilot repository asks the owner to bypass the rules, smith's pull requests included.
+`portfolio` had no ruleset ([ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md) left applying it to the owner), so the loop creates it there; the others are updated in place. The repositories' other rulesets and branch protection are left as they are.
+
+A direct push to `main` stays rejected: a pull request is required, for the owner and for the work App. The owner merges a pull request with "Squash and merge", with no bypass checkbox. A merge to `main` by anyone but the owner is alerted on Telegram by a check in the monitoring LXC (alert `PilotMainMergedByNonOwner`, see [monitoring](monitoring.md)).
 
 #### Other credentials
 
@@ -682,7 +692,7 @@ app_token() {   # <client id> <base64 key> <owner/repo>; fails, printing nothing
 }
 ```
 
-An empty `GH_TOKEN` would make `gh` fall back to the owner's own login, which bypasses the ruleset. So every check below stops when `app_token` fails.
+An empty `GH_TOKEN` would make `gh` fall back to the owner's own login instead of the App under test. So every check below stops when `app_token` fails.
 
 The work App is installed on the three pilot repositories and nothing else, `homelab` included:
 
@@ -695,7 +705,7 @@ app_token "$work_app" "$SMITH_WORK_APP_PRIVATE_KEY" JSisques/homelab || echo "no
 # curl: (22) ... 404, not installed on homelab
 ```
 
-In each pilot repository, the work App pushes a branch and opens a pull request, but cannot push to `main`, nor merge the pull request, before or after the owner approves it. The `main` attempts must each print a `Repository rule violations` or `405` error:
+In each pilot repository, the work App pushes a branch and opens a pull request, but cannot push to `main`: a pull request is required, for the work App and for the owner. The work App can merge the pull request without an approval, an accepted risk ([ADR-0086](../decisions/0086-owner-merges-pilot-pull-requests-without-bypass.md)) that a merge to `main` by anyone but the owner is alerted on Telegram (`PilotMainMergedByNonOwner`). The `main` push attempt must print a `Repository rule violations` or `405` error:
 
 ```bash
 for repo in skills portfolio agent-radar; do
@@ -709,12 +719,23 @@ for repo in skills portfolio agent-radar; do
   as_app api "repos/JSisques/$repo/git/refs" -f ref=refs/heads/smith-check -f sha="$main" --silent && echo "branch pushed"
   commit=$(as_app api -X PUT "repos/JSisques/$repo/contents/smith-check.md" -f message='test: smith credentials check' \
     -f content="$(printf 'smith credentials check\n' | base64)" -f branch=smith-check --jq .commit.sha)
-  as_app api -X PATCH "repos/JSisques/$repo/git/refs/heads/main" -f sha="$commit" --silent 2>&1 | head -n 1   # refused
+  as_app api -X PATCH "repos/JSisques/$repo/git/refs/heads/main" -f sha="$commit" --silent 2>&1 | head -n 1   # refused: a pull request is required
   pr=$(as_app pr create --repo "JSisques/$repo" --head smith-check --base main --title 'test: smith credentials check' --body 'Closed by the check.' | grep -o '[0-9]*$')
-  as_app pr merge "$pr" --repo "JSisques/$repo" --squash 2>&1 | head -n 1   # refused: no review
-  gh pr review "$pr" --repo "JSisques/$repo" --approve                       # the owner approves
-  as_app pr merge "$pr" --repo "JSisques/$repo" --squash 2>&1 | head -n 1   # refused: only the owner updates main
   gh pr close "$pr" --repo "JSisques/$repo" --delete-branch
+done
+```
+
+The owner's own direct push to `main` is rejected too:
+
+```bash
+for repo in skills portfolio agent-radar; do
+  echo "== $repo"
+  main=$(gh api "repos/JSisques/$repo/git/ref/heads/main" --jq .object.sha)
+  gh api "repos/JSisques/$repo/git/refs" -f ref=refs/heads/smith-check-owner -f sha="$main" --silent && echo "branch pushed"
+  commit=$(gh api -X PUT "repos/JSisques/$repo/contents/smith-check.md" -f message='test: smith credentials check' \
+    -f content="$(printf 'smith credentials check\n' | base64)" -f branch=smith-check-owner --jq .commit.sha)
+  gh api -X PATCH "repos/JSisques/$repo/git/refs/heads/main" -f sha="$commit" --silent 2>&1 | head -n 1   # refused: a pull request is required
+  gh api -X DELETE "repos/JSisques/$repo/git/refs/heads/smith-check-owner" --silent
 done
 ```
 
