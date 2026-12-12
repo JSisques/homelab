@@ -378,7 +378,7 @@ Done once, by the owner, in the browser: GitHub has no API that creates an App. 
 
 Done once, by the owner, signed in to `gh`, from the repository root. The same ruleset, [`main-ruleset.json`](../../ai/pilot-repositories/main-ruleset.json), in each pilot repository: `main` changes only through pull requests, with no required approving review. Deletion is blocked and force pushes are blocked. The `Repository admin` role is the only bypass actor, and only in `pull_request` mode. Neither App is in its bypass list. ([ADR-0086](../decisions/0086-owner-merges-pilot-pull-requests-without-bypass.md))
 
-Update each repository in place: find its ruleset id and PUT the file.
+Apply it to each repository: update the ruleset in place when it exists, create it otherwise.
 
 ```bash
 for repo in skills portfolio agent-radar; do
