@@ -1,7 +1,8 @@
 # Certificate alerts (ADR-0047), from the http_2xx checks of the blackbox job
 # in prometheus.yaml.j2, whose certificates are verified, such as Engram's
-# (ADR-0057). Tested by monitoring/tests/certificates.yaml. See
-# docs/domains/monitoring.md.
+# (ADR-0057) and the wildcard the shared Traefik serves on the probes of its
+# routes and of the homepage (#215). Tested by
+# monitoring/tests/certificates.yaml. See docs/domains/monitoring.md.
 groups:
   - name: certificates
     rules:

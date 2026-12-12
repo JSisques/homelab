@@ -610,7 +610,7 @@ Its unit tests, [`monitoring/tests/backup.yaml`](../../monitoring/tests/backup.y
 
 ## Certificate alert
 
-Prometheus alerts when a certificate the [blackbox exporter](#checks) verifies is about to expire, such as Engram's ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)), from the expiry each `http_2xx` check reads. The rule is in [`rules/certificates.yaml`](../../monitoring/monitoring/prometheus/rules/certificates.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the URL, and `module`.
+Prometheus alerts when a certificate the [blackbox exporter](#checks) verifies is about to expire, such as Engram's ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)), from the expiry each `http_2xx` check reads. It also covers the wildcard the [shared Traefik](network.md#traefik) serves: the probes of its routes and of the homepage ([#215](https://github.com/JSisques/homelab/issues/215)) verify that certificate. The rule is in [`rules/certificates.yaml`](../../monitoring/monitoring/prometheus/rules/certificates.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the URL, `module`, and `service`, the probed host.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
@@ -618,7 +618,7 @@ Prometheus alerts when a certificate the [blackbox exporter](#checks) verifies i
 
 The self-signed certificate of the Proxmox web interface, checked with `http_2xx_self_signed`, is left out. While a check fails there is no certificate to read, and [`ProbeFailed`](#availability-alert) reports it instead.
 
-Its unit tests, [`monitoring/tests/certificates.yaml`](../../monitoring/tests/certificates.yaml), cover a certificate with 13 days left, firing only after 10 minutes, ones with exactly 14 and with 60 days left that never fire, a renewal that resolves it, and a self-signed certificate left out.
+Its unit tests, [`monitoring/tests/certificates.yaml`](../../monitoring/tests/certificates.yaml), cover a certificate with 13 days left, firing only after 10 minutes, ones with exactly 14 and with 60 days left that never fire, the wildcard the shared Traefik serves on its route probes and on the homepage, with 13 days left firing on both only after 10 minutes and with 60 days left never firing, a renewal that resolves it, and a self-signed certificate left out.
 
 ## smith alert
 
