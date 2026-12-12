@@ -643,6 +643,24 @@ jobs:
             echo "::error file=network/traefik/traefik/traefik.yaml::http://127.0.0.1:8080/metrics answers, but carries no traefik_config_reloads_total"
             exit 1
           fi
+      # The metrics entry point serves nothing but /metrics: a router would
+      # attach to it too unless it pins websecure alone, and while no router
+      # serves on it, http://127.0.0.1:8080/ answers 404 (#215).
+      - name: Check 8080 serves only the metrics
+        run: |
+          status=0
+          unpinned=$(yq '.http.routers // {} | to_entries | .[] | select((.value.entryPoints | length) != 1 or .value.entryPoints[0] != "websecure") | .key' \
+            "$DYNAMIC")
+          if [ -n "$unpinned" ]; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::these routers are not pinned to websecure alone: $(xargs <<<"$unpinned")"
+            status=1
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
+          if [ "$code" != 404 ]; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://127.0.0.1:8080/ answered HTTP $code, not the 404 of a path with no router"
+            status=1
+          fi
+          exit "$status"
       # Every route of network/lxc.yaml reaches its backend: the closed port
       # answers 502, where a name without a router gets 404. A name served by
       # its own Traefik gets no router here (ADR-0057).
