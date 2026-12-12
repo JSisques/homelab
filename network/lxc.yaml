@@ -1,8 +1,9 @@
 # The LXC containers of the network domain built so far: the two AdGuard Home
 # replicas, each in its own LXC so one can fail without the other
-# (ADR-0002), the egress proxy, the Tailscale subnet router, and the WireGuard
-# VPN server. Addresses, VMIDs and sizes are fixed by ADR-0060, ADR-0061,
-# ADR-0082 and ADR-0083. See docs/domains/network.md.
+# (ADR-0002), the egress proxy, the Tailscale subnet router, the WireGuard
+# VPN server, and the shared Traefik. Addresses, VMIDs and sizes are fixed by
+# ADR-0060, ADR-0061, ADR-0082, ADR-0083 and ADR-0084. See
+# docs/domains/network.md.
 all:
   hosts:
     # The primary: its configuration comes from Git on every start.
@@ -111,10 +112,13 @@ all:
       # UI, whose rules would live outside Git (ADR-0010).
       lxc_roles:
         - wireguard
-      # The server's WireGuard private key, generated with `wg genkey`. Only
-      # this LXC holds it (ADR-0034, ADR-0083).
+      # The server's WireGuard private key, generated with `wg genkey`, and
+      # the Cloudflare token that keeps vpn.jsisques.net at the home's public
+      # IP (#210), not the certificates' CLOUDFLARE_DNS_API_TOKEN. Only this
+      # LXC holds them (ADR-0034, ADR-0083).
       secrets:
         - WIREGUARD_PRIVATE_KEY
+        - CLOUDFLARE_DDNS_API_TOKEN
       # The connected devices, each an entry {name, public_key, address}: the
       # address a free 10.10.0.N/32 inside 10.10.0.0/24, 10.10.0.1 being the
       # server. network/wireguard/new_client.py generates the key pair and
@@ -122,3 +126,74 @@ all:
       # repository (ADR-0083). No two peers may share a key or an address: the
       # CI checks it (network/wireguard/peers_check.py).
       peers: []
+    # The shared Traefik, which terminates TLS for the services under
+    # homelab.jsisques.net with one wildcard certificate (ADR-0084, #212).
+    # Its Compose project is network/traefik/.
+    traefik:
+      vmid: 210
+      ip: 192.168.0.210
+      cores: 1
+      memory: 1024
+      disk: 8
+      # Read by Traefik, for the DNS-01 challenge of the wildcard certificate
+      # (ADR-0056). The same key as the engram LXC's (ADR-0063).
+      secrets:
+        - CLOUDFLARE_DNS_API_TOKEN
+      # The Proxmox firewall (ADR-0065): only 80 and 443 from the LAN, where
+      # both VPNs arrive masqueraded (ADR-0010), and 8080 from Prometheus
+      # alone, for Traefik's metrics (#215), besides Alloy's 12345, which
+      # the LXC module adds. Its outbound stays open, for Let's Encrypt and
+      # the backends in other LXC containers.
+      firewall:
+        inbound:
+          - source: 192.168.0.0/24
+            port: 80
+            comment: HTTP, redirected to HTTPS, from the LAN (#212)
+          - source: 192.168.0.0/24
+            port: 443
+            comment: The shared Traefik, from the LAN (#212)
+          - source: 192.168.0.202
+            port: 8080
+            comment: Traefik's metrics, from Prometheus alone (#215)
+      # The routes under homelab.jsisques.net (ADR-0084, #213). Adding a
+      # service is one entry here and one deploy: Traefik's routers
+      # (network/traefik/traefik/dynamic.yaml.j2) and the AdGuard Home
+      # rewrites to this LXC (network/adguard-home-1/adguard-home/
+      # AdGuardHome.yaml.j2) are rendered from it, and homepage (#214) and the
+      # blackbox probes (#215) read it. Each entry:
+      #   name: one label under homelab.jsisques.net, which the wildcard
+      #     certificate covers
+      #   backend: {scheme: http or https, address, port}, plus
+      #     insecure_skip_verify: true for an https backend whose certificate
+      #     is not verified, for that backend only
+      #   homepage: true to show it on homepage; absent means it is not shown
+      #   own_traefik: true for a name served by its own Traefik, with no
+      #     backend: no router and no rewrite is rendered for it
+      # The CI fails on two routes with one name, a name outside the domain, or
+      # a backend that skips TLS verification without the mark
+      # (network/routes/routes_check.py). See docs/domains/network.md#routes.
+      routes:
+        - name: grafana.homelab.jsisques.net
+          backend: {scheme: http, address: 192.168.0.202, port: 3000}
+          homepage: true
+        - name: prometheus.homelab.jsisques.net
+          backend: {scheme: http, address: 192.168.0.202, port: 9090}
+          homepage: true
+        - name: alertmanager.homelab.jsisques.net
+          backend: {scheme: http, address: 192.168.0.202, port: 9093}
+          homepage: true
+        - name: adguard-home-1.homelab.jsisques.net
+          backend: {scheme: http, address: 192.168.0.203, port: 80}
+          homepage: true
+        - name: adguard-home-2.homelab.jsisques.net
+          backend: {scheme: http, address: 192.168.0.204, port: 80}
+          homepage: true
+        # Its certificate is the self-signed one of the Proxmox host.
+        - name: proxmox.homelab.jsisques.net
+          backend: {scheme: https, address: 192.168.0.200, port: 8006, insecure_skip_verify: true}
+          homepage: true
+        # Behind its own Traefik, with its rewrite to 192.168.0.205 written in
+        # the primary's AdGuard Home file (ADR-0057).
+        - name: engram.homelab.jsisques.net
+          own_traefik: true
+          homepage: true

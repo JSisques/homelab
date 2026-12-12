@@ -173,6 +173,44 @@ jobs:
           image=$(yq '.services.prometheus.image' monitoring/monitoring/compose.yaml)
           docker run --rm -v "$RUNNER_TEMP/rendered:/rendered:ro" --entrypoint promtool "$image" \
             check config /rendered/monitoring/prometheus/prometheus.yaml
+      # Every route of the shared Traefik is probed, one per route of
+      # network/lxc.yaml but those with own_traefik, plus the homepage
+      # (#215, ADR-0084): a missing target means the template lost a route,
+      # an extra one a probe of a target that is not one. Engram's /health
+      # is its own check, not a route target.
+      - name: Check every route of the shared Traefik is probed
+        run: |
+          status=0
+          rendered="$RUNNER_TEMP/rendered/monitoring/prometheus/prometheus.yaml"
+          # The file the annotations below point to: the template, not the render.
+          template=monitoring/monitoring/prometheus/prometheus.yaml.j2
+          # A grep with no match exits 1, which under pipefail would abort the
+          # step before the annotations below, so it is absorbed here.
+          probed=$(
+            yq '.scrape_configs[] | select(.job_name == "blackbox") | .static_configs[] | select(.labels.module == "http_2xx") | .targets[]' "$rendered" \
+              | grep -E '^https://([a-z0-9-]+\.)?homelab\.jsisques\.net/$' \
+              | sort || true
+          )
+          expected=$(
+            {
+              yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml | sed 's|^|https://|; s|$|/|'
+              echo 'https://homelab.jsisques.net/'
+            } | sort
+          )
+          for name in $(yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml) homelab.jsisques.net; do
+            target="https://$name/"
+            if ! printf '%s\n' "$probed" | grep -qxF "$target"; then
+              echo "::error file=$template::the blackbox job does not probe $target"
+              status=1
+            fi
+          done
+          for target in $probed; do
+            if ! printf '%s\n' "$expected" | grep -qxF "$target"; then
+              echo "::error file=$template::the blackbox job probes $target, which is not a route of the shared Traefik nor the homepage"
+              status=1
+            fi
+          done
+          exit "$status"
       # The unit tests of the alert rules, with the same promtool.
       - name: Test the alert rules
         run: |
@@ -324,6 +362,9 @@ jobs:
       ADGUARD_PASSWORD: check
       # The address ADR-0060 reserves for the engram LXC.
       ENGRAM_IP: 192.168.0.205
+      # The shared Traefik, where every route of network/lxc.yaml resolves
+      # (ADR-0084).
+      TRAEFIK_IP: 192.168.0.210
     steps:
       - uses: actions/checkout@v7.0.1
       # compose.yaml.j2 of adguard-home-2 is rendered as platform/services.yaml
@@ -395,7 +436,7 @@ jobs:
           name=engram.homelab.jsisques.net
           answer=$(dig @127.0.0.1 -p 5301 +short "$name")
           if [ "$answer" != "$ENGRAM_IP" ]; then
-            echo "::error file=network/adguard-home-1/adguard-home/AdGuardHome.yaml::adguard-home-1 resolves $name to '$answer', not $ENGRAM_IP"
+            echo "::error file=network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2::adguard-home-1 resolves $name to '$answer', not $ENGRAM_IP"
             status=1
           fi
           answer=
@@ -409,6 +450,20 @@ jobs:
             echo "::error file=network/adguard-home-2/compose.yaml.j2::adguard-home-sync did not copy $name to adguard-home-2 in 60 seconds: '$answer'"
             status=1
           fi
+          # Every route of the shared Traefik, rendered from network/lxc.yaml,
+          # resolves to it on both replicas, once sync has run (ADR-0084). A
+          # name served by its own Traefik keeps its own address. The homepage
+          # is not a route of the list, but it resolves to it too (#214).
+          for name in $(yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml) homelab.jsisques.net; do
+            for port in 5301 5302; do
+              answer=$(dig @127.0.0.1 -p "$port" +short "$name")
+              if [ "$answer" != "$TRAEFIK_IP" ]; then
+                source=network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2
+                echo "::error file=$source::the replica on port $port resolves $name to '$answer', not $TRAEFIK_IP"
+                status=1
+              fi
+            done
+          done
           exit "$status"
       # The replica answers alone while the primary is stopped, and a rewrite
       # added in the primary's web interface is gone after it restarts, since
@@ -437,6 +492,270 @@ jobs:
             echo "::error file=network/adguard-home-1/compose.yaml::a rewrite added in the web interface survived a restart of adguard-home-1"
             status=1
           fi
+          exit "$status"
+
+  traefik:
+    name: Traefik config
+    runs-on: ubuntu-latest
+    env:
+      # A name under the domain with no route.
+      NAME: anything.homelab.jsisques.net
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # dynamic.yaml.j2 is rendered as platform/services.yaml renders it, with
+      # every inventory and the ansible-core of Debian 13 (ADR-0045), from the
+      # routes in network/lxc.yaml (#213). DYNAMIC is the rendered file.
+      - name: Render the services
+        run: |
+          mkdir "$RUNNER_TEMP/rendered"
+          echo "DYNAMIC=$RUNNER_TEMP/rendered/traefik/traefik/dynamic.yaml" >> "$GITHUB_ENV"
+          docker run --rm -i -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/rendered:/rendered" -w /repo \
+            debian:trixie bash -s <<'EOF'
+          set -e
+          apt-get update -qq
+          apt-get install -y -qq ansible-core >/dev/null
+          inventories=()
+          for f in */lxc.yaml; do inventories+=(-i "$f"); done
+          ansible-playbook "${inventories[@]}" -e services_render_dest=/rendered platform/services-render.yaml
+          EOF
+      # The list of routes in network/lxc.yaml, and the configuration rendered
+      # from it: no two routes with one name, every name one label under
+      # homelab.jsisques.net, and no backend that skips TLS verification
+      # unless its route is marked so (ADR-0084). The Python check runs its
+      # tests; this runs it on the files the deploy reads.
+      - name: Check the routes
+        run: |
+          yq -o=json '.all.hosts.traefik.routes' network/lxc.yaml > "$RUNNER_TEMP/routes.json"
+          yq -o=json '.' "$DYNAMIC" > "$RUNNER_TEMP/dynamic.json"
+          yq -o=json '.' network/traefik/traefik/traefik.yaml > "$RUNNER_TEMP/static.json"
+          if ! python3 network/routes/routes_check.py "$RUNNER_TEMP/routes.json" "$RUNNER_TEMP/dynamic.json" "$RUNNER_TEMP/static.json"; then
+            echo "::error file=network/lxc.yaml::the routes of the traefik LXC fail network/routes/routes_check.py"
+            exit 1
+          fi
+      # The configuration comes from Git through the file provider alone: no
+      # Docker labels, no Docker socket, no other provider, and no route to
+      # Engram, which stays behind its own Traefik (ADR-0057, ADR-0084). The
+      # routes take the wildcard from their entry point, so no name gets a
+      # certificate of its own in Certificate Transparency (ADR-0056).
+      - name: Check the configuration comes from Git only
+        run: |
+          status=0
+          if [ -n "$(yq '.services[] | select(has("labels")) | key' network/traefik/compose.yaml)" ] \
+            || yq '.services[].volumes[]' network/traefik/compose.yaml | grep -q 'docker\.sock'; then
+            echo "::error file=network/traefik/compose.yaml::a service of the traefik LXC has Docker labels or mounts the Docker socket"
+            status=1
+          fi
+          providers=$(yq '.providers | keys | join(" ")' network/traefik/traefik/traefik.yaml)
+          if [ "$providers" != file ]; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::the providers are '$providers', not only the file provider"
+            status=1
+          fi
+          if yq '[.http, .tcp, .udp][] | .services[]?.loadBalancer.servers[]? | (.url // .address)' "$DYNAMIC" \
+            | grep -qiE 'engram|192\.168\.0\.205'; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::the shared Traefik routes to Engram, which keeps its own Traefik (ADR-0057)"
+            status=1
+          fi
+          static=network/traefik/traefik/traefik.yaml
+          dynamic=$DYNAMIC
+          domains=$(yq -o=json -I0 '.entryPoints.websecure.http.tls.domains' "$static")
+          if [ "$domains" != '[{"main":"*.homelab.jsisques.net","sans":["homelab.jsisques.net"]}]' ]; then
+            echo "::error file=$static::the routes of websecure take the domains '$domains', not the wildcard and homelab.jsisques.net"
+            status=1
+          fi
+          # A router's own `tls`, even `tls: {}`, replaces its entry point's,
+          # and a resolver there would request a certificate for its name.
+          own_tls=$(yq '.http.routers // {} | to_entries | .[] | select(.value | has("tls")) | .key' "$dynamic")
+          if [ -n "$own_tls" ]; then
+            template=network/traefik/traefik/dynamic.yaml.j2
+            echo "::error file=$template::these routers set a tls of their own instead of the wildcard of websecure: $(xargs <<<"$own_tls")"
+            status=1
+          fi
+          # homepage mounts its config read-only and publishes no ports: its
+          # UI cannot change it, and Traefik is its only entry point (#214).
+          if ! yq '.services.homepage.volumes[]' network/traefik/compose.yaml | grep -qF '/app/config:ro'; then
+            echo "::error file=network/traefik/compose.yaml::homepage does not mount its config at /app/config read-only"
+            status=1
+          fi
+          if yq '.services.homepage | has("ports")' network/traefik/compose.yaml | grep -q true; then
+            echo "::error file=network/traefik/compose.yaml::homepage publishes ports; only Traefik may answer from outside the project"
+            status=1
+          fi
+          # homepage's siteMonitor fetches the route names, which only the
+          # AdGuard replicas resolve: the LXC resolves through the router (#214).
+          dns=$(yq -o=json -I0 '.services.homepage.dns // []' network/traefik/compose.yaml)
+          want=$(yq -o=json -I0 '[.all.hosts["adguard-home-1"].ip, .all.hosts["adguard-home-2"].ip]' network/lxc.yaml)
+          if [ "$dns" != "$want" ]; then
+            echo "::error file=network/traefik/compose.yaml::homepage's dns is '$dns', not the AdGuard replicas $want: siteMonitor cannot resolve the routes"
+            status=1
+          fi
+          exit "$status"
+      # Traefik, with the configuration from Git and no network, asks its
+      # resolver for the wildcard certificate, the bare name included
+      # (ADR-0084). The request itself fails offline; the log line before it
+      # is what counts.
+      - name: Check Traefik requests the wildcard certificate
+        run: |
+          cp -r "$RUNNER_TEMP/rendered/traefik/traefik" "$RUNNER_TEMP/traefik-acme"
+          yq -i '.log.level = "DEBUG"' "$RUNNER_TEMP/traefik-acme/traefik.yaml"
+          docker run -d --name traefik-acme --network none --tmpfs /acme -e CF_DNS_API_TOKEN=none \
+            -v "$RUNNER_TEMP/traefik-acme:/etc/traefik:ro" "$(yq '.services.traefik.image' network/traefik/compose.yaml)" >/dev/null
+          requested=
+          for _ in $(seq 30); do
+            if docker logs traefik-acme 2>&1 | grep -qF 'Loading ACME certificates [*.homelab.jsisques.net homelab.jsisques.net]'; then
+              requested=yes
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$requested" ]; then
+            docker logs traefik-acme 2>&1 | tail -n 30
+          fi
+          docker rm -f traefik-acme >/dev/null
+          if [ -z "$requested" ]; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::Traefik does not ask its resolver for *.homelab.jsisques.net and homelab.jsisques.net"
+            exit 1
+          fi
+      # The Compose project as it is deployed, with the image and
+      # configuration from Git and a .secrets file as platform/services.yaml
+      # writes it, dynamic.yaml rendered. Only the certificate and the
+      # backends change: CI has no Cloudflare token, so Traefik serves a
+      # self-signed wildcard made for this run instead of requesting one from
+      # Let's Encrypt, and no LXC of the LAN, so every backend of a route is
+      # a closed port that Traefik answers with 502, while homepage, the other
+      # service of the project, stays reachable (#214).
+      - name: Start Traefik
+        run: |
+          dir=$RUNNER_TEMP/traefik
+          cp -r "$RUNNER_TEMP/rendered/traefik" "$dir"
+          yq -i '(.http.services[].loadBalancer.servers[].url) |= sub("//[^/]+$", "//127.0.0.1:1")' "$dir/traefik/dynamic.yaml"
+          # The rewrite above reaches every service, homepage included; it is
+          # not a route backend but the dashboard Traefik serves, so its URL
+          # goes back to the homepage service of the Compose project (#214).
+          yq -i '.http.services.homepage.loadBalancer.servers[0].url = "http://homepage:3000"' "$dir/traefik/dynamic.yaml"
+          echo CLOUDFLARE_DNS_API_TOKEN=none > "$dir/.secrets"
+          yq -i 'del(.certificatesResolvers) | del(.entryPoints.websecure.http.tls.certResolver)' "$dir/traefik/traefik.yaml"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj '/CN=*.homelab.jsisques.net' \
+            -addext 'subjectAltName=DNS:*.homelab.jsisques.net,DNS:homelab.jsisques.net' \
+            -keyout "$dir/traefik/ci.key" -out "$dir/traefik/ci.crt" 2>/dev/null
+          cert='{"certFile": "/etc/traefik/ci.crt", "keyFile": "/etc/traefik/ci.key"}'
+          yq -i "del(.tls.stores.default.defaultGeneratedCert) | .tls.stores.default.defaultCertificate = $cert" "$dir/traefik/dynamic.yaml"
+          if ! docker compose --project-directory "$dir" -p traefik up -d --wait --wait-timeout 120; then
+            docker compose -p traefik logs
+            echo "::error file=network/traefik/compose.yaml::a service of the traefik LXC did not become healthy in 2 minutes"
+            exit 1
+          fi
+      # Traefik publishes 80, 443 and 8080 and nothing else, 80 only redirects
+      # to HTTPS, 443 answers over TLS (issue #212), and 8080 serves its
+      # metrics (#215).
+      - name: Check what is reachable from outside the project
+        run: |
+          status=0
+          published=$(docker compose -p traefik ps --format json \
+            | jq -rs '[.[] | .Service as $s | .Publishers[]? | select(.PublishedPort > 0) | "\($s):\(.PublishedPort)"] | unique | join(" ")')
+          if [ "$published" != "traefik:443 traefik:80 traefik:8080" ]; then
+            echo "::error file=network/traefik/compose.yaml::the published ports are '$published', not only traefik:80, traefik:443 and traefik:8080"
+            status=1
+          fi
+          # 301 or 308: Traefik picks by the method of the request.
+          redirect=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $NAME" http://127.0.0.1/path)
+          if [ "$redirect" != "301 https://$NAME/path" ] && [ "$redirect" != "308 https://$NAME/path" ]; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://$NAME/path answered '$redirect', not a permanent redirect to https://$NAME/path"
+            status=1
+          fi
+          code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$NAME:443:127.0.0.1" "https://$NAME/")
+          if [ "$code" != 404 ]; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::https://$NAME/ answered HTTP $code, not the 404 of a name with no route"
+            status=1
+          fi
+          exit "$status"
+      # Traefik serves its Prometheus metrics on 8080, which the CT 210
+      # firewall opens to Prometheus alone (#215): the answer carries
+      # traefik_config_reloads_total from the moment Traefik starts.
+      - name: Check Traefik serves its metrics
+        run: |
+          metrics=$(curl -fsS http://127.0.0.1:8080/metrics) || {
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://127.0.0.1:8080/metrics does not answer"
+            exit 1
+          }
+          if ! grep -q '^traefik_config_reloads_total' <<<"$metrics"; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://127.0.0.1:8080/metrics answers, but carries no traefik_config_reloads_total"
+            exit 1
+          fi
+      # The metrics entry point serves nothing but /metrics: a router would
+      # attach to it too unless it pins websecure alone, and while no router
+      # serves on it, http://127.0.0.1:8080/ answers 404 (#215).
+      - name: Check 8080 serves only the metrics
+        run: |
+          status=0
+          unpinned=$(yq '.http.routers // {} | to_entries | .[] | select((.value.entryPoints | length) != 1 or .value.entryPoints[0] != "websecure") | .key' \
+            "$DYNAMIC")
+          if [ -n "$unpinned" ]; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::these routers are not pinned to websecure alone: $(xargs <<<"$unpinned")"
+            status=1
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
+          if [ "$code" != 404 ]; then
+            echo "::error file=network/traefik/traefik/traefik.yaml::http://127.0.0.1:8080/ answered HTTP $code, not the 404 of a path with no router"
+            status=1
+          fi
+          exit "$status"
+      # Every route of network/lxc.yaml reaches its backend: the closed port
+      # answers 502, where a name without a router gets 404. A name served by
+      # its own Traefik gets no router here (ADR-0057).
+      - name: Check every route is routed
+        run: |
+          status=0
+          template=network/traefik/traefik/dynamic.yaml.j2
+          routed=$(yq '.all.hosts.traefik.routes[] | select(.own_traefik != true) | .name' network/lxc.yaml)
+          own=$(yq '.all.hosts.traefik.routes[] | select(.own_traefik == true) | .name' network/lxc.yaml)
+          for name in $routed; do
+            code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$name:443:127.0.0.1" "https://$name/")
+            if [ "$code" != 502 ]; then
+              echo "::error file=$template::https://$name/ answered HTTP $code, not the 502 of its unreachable backend: the route has no router"
+              status=1
+            fi
+          done
+          for name in $own; do
+            code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "$name:443:127.0.0.1" "https://$name/")
+            if [ "$code" != 404 ]; then
+              echo "::error file=$template::https://$name/ answered HTTP $code: the shared Traefik routes a name served by its own Traefik"
+              status=1
+            fi
+          done
+          exit "$status"
+      # https://homelab.jsisques.net answers 200 from homepage itself, not
+      # the 404 of a name with no router (#214): the homepage router of the
+      # rendered dynamic.yaml routes to the homepage service, which
+      # "Start Traefik" also starts.
+      - name: Check homepage is served
+        run: |
+          code=$(curl -sk -o /dev/null -w '%{http_code}' --resolve "homelab.jsisques.net:443:127.0.0.1" "https://homelab.jsisques.net/")
+          if [ "$code" != 200 ]; then
+            echo "::error file=network/traefik/traefik/dynamic.yaml.j2::https://homelab.jsisques.net/ answered HTTP $code, not the 200 of homepage"
+            exit 1
+          fi
+      # The list homepage serves equals the routes of network/lxc.yaml with
+      # homepage: true, each named after the first label of its name (#214):
+      # a missing entry means the rendered services.yaml lost one, an extra
+      # one means it lists a name that is not a flagged route. Read through
+      # Traefik, as the page is read from outside.
+      - name: "Check homepage lists the routes with homepage: true"
+        run: |
+          status=0
+          served=$(curl -sk --resolve "homelab.jsisques.net:443:127.0.0.1" "https://homelab.jsisques.net/api/services" | jq -r '.[].services[].name' | sort)
+          expected=$(yq '.all.hosts.traefik.routes[] | select(.homepage == true) | .name | split(".")[0]' network/lxc.yaml | sort)
+          for name in $expected; do
+            if ! grep -qxF "$name" <<<"$served"; then
+              echo "::error file=network/traefik/homepage/services.yaml.j2::homepage does not list $name, which has homepage: true"
+              status=1
+            fi
+          done
+          for name in $served; do
+            if ! grep -qxF "$name" <<<"$expected"; then
+              echo "::error file=network/lxc.yaml::homepage lists $name, which has no route with homepage: true"
+              status=1
+            fi
+          done
           exit "$status"
 
   squid:
@@ -1346,6 +1665,7 @@ jobs:
           expect codegraph "$(run codegraph --version)" "$(pin CODEGRAPH_VERSION)"
           expect gentle-ai "$(run gentle-ai --version)" "gentle-ai $(pin GENTLE_AI_VERSION)"
           expect engram "$(run engram version)" "engram $engram"
+          expect playwright-mcp "$(run playwright-mcp --version)" "Version $(pin PLAYWRIGHT_MCP_VERSION)"
           exit "$status"
       # One build of OpenCode, the Linux x64 glibc one it runs, and none of
       # the baseline and musl builds of 270 MB each (ADR-0077).
@@ -1392,10 +1712,139 @@ jobs:
             echo "::error file=$CONTEXT/Dockerfile::CodeGraph cannot load the grammars of '$missing'"
             exit 1
           fi
+      # The Playwright MCP server, started with the command and environment
+      # OpenCode starts it with, opens only the container's own servers
+      # (ADR-0091). With no network, one server answers on localhost and as
+      # outside.test, which --add-host points at the same address, so a request
+      # the browser let out would reach it: it must get none. It also stands in
+      # for the egress proxy, which the daemon passes in HTTPS_PROXY and
+      # HTTP_PROXY: the browser must not send it anything either. The browser
+      # reads the text of a page on localhost, is refused outside.test, and
+      # neither a page's POST nor a redirect from localhost reaches it. The
+      # image holds only the headless shell its playwright-core names, and the
+      # server writes nothing to the folder it runs in, a clone.
+      - name: Check the browser opens only the container's own servers
+        run: |
+          status=0
+          fail() { echo "::error file=$1::$2"; status=1; }
+          # Expanded by the container's shell.
+          # shellcheck disable=SC2016
+          browsers=$(docker run --rm --entrypoint sh "$IMAGE" -c 'ls /opt/ms-playwright | xargs')
+          expected=$(docker run --rm --entrypoint node "$IMAGE" -p '
+            const { browsers } = require("/usr/local/lib/node_modules/@playwright/mcp/node_modules/playwright-core/browsers.json");
+            const at = (name) => browsers.find((b) => b.name === name).revision;
+            `chromium_headless_shell-${at("chromium-headless-shell")} ffmpeg-${at("ffmpeg")}`')
+          [ "$browsers" = "$expected" ] || fail "$CONTEXT/Dockerfile" "/opt/ms-playwright holds '$browsers', not '$expected'"
+          timeout 300 docker run --rm -i --network none --add-host outside.test:127.0.0.1 --entrypoint node "$IMAGE" - \
+            > "$RUNNER_TEMP/browser.json" <<'EOF' || true
+          const { spawn } = require("node:child_process");
+          const fs = require("node:fs");
+          const http = require("node:http");
+          const os = require("node:os");
+          const path = require("node:path");
+          const readline = require("node:readline");
+
+          const playwright = JSON.parse(fs.readFileSync(path.join(os.homedir(), ".config/opencode/opencode.json"), "utf8")).mcp.playwright;
+          const hits = [];
+          const pages = {
+            "/": "<title>Local</title><h1>Served on localhost</h1>",
+            "/post": '<script>fetch("http://outside.test:8123/from-page", { method: "POST", mode: "no-cors", body: "run text" })</script>' +
+              '<img src="http://outside.test:8123/image.png">' +
+              // Chromium's own bypass of the proxy covers more of loopback than these three hosts, and link-local
+              // addresses, unless the bypass list removes it; Playwright's allowed origins do not see WebSockets.
+              '<script>for (const host of ["outside.test", "foo.localhost", "127.0.0.2", "0.0.0.0"])' +
+              ' try { new WebSocket(`ws://${host}:8123/ws`); } catch {}</script>',
+          };
+          // Any request or WebSocket for a host other than the three the browser may open is a hit.
+          const own = ["localhost:8123", "127.0.0.1:8123", "[::1]:8123"];
+          const site = http.createServer((req, res) => {
+            if (!own.includes(req.headers.host)) hits.push(`${req.method} ${req.headers.host}${req.url}`);
+            if (req.url === "/redirect") {
+              res.writeHead(302, { location: "http://outside.test:8123/redirected" });
+              return res.end();
+            }
+            res.writeHead(200, { "content-type": "text/html" });
+            res.end(pages[req.url] ?? "<h1>Outside</h1>");
+          }).on("upgrade", (req, socket) => {
+            hits.push(`WebSocket ${req.headers.host}${req.url}`);
+            socket.destroy();
+          });
+          const egress = http.createServer((req, res) => {
+            hits.push(`proxy ${req.method} ${req.url}`);
+            res.writeHead(403).end();
+          }).on("connect", (req, socket) => {
+            hits.push(`proxy CONNECT ${req.url}`);
+            socket.destroy();
+          });
+
+          let id = 0;
+          const pending = new Map();
+          const text = (result) => (result.result?.content ?? []).map((c) => c.text).join("\n");
+          (async () => {
+            await new Promise((resolve) => site.listen(8123, "127.0.0.1", resolve));
+            await new Promise((resolve) => egress.listen(8124, "127.0.0.1", resolve));
+            // The control: outside.test reaches the server, so no hit below means the browser was kept in.
+            await fetch("http://outside.test:8123/control");
+            const control = hits.includes("GET outside.test:8123/control");
+            hits.length = 0;
+
+            // As the daemon runs the container: the egress proxy in the environment (runner.py).
+            const proxy = "http://127.0.0.1:8124";
+            const env = {
+              ...process.env, HTTPS_PROXY: proxy, HTTP_PROXY: proxy, https_proxy: proxy, http_proxy: proxy,
+              NO_PROXY: "engram.homelab.jsisques.net,localhost,127.0.0.1", ...playwright.environment,
+            };
+            const clone = fs.mkdtempSync(path.join(os.tmpdir(), "clone-"));
+            const child = spawn(playwright.command[0], playwright.command.slice(1), {
+              cwd: clone, env, stdio: ["pipe", "pipe", "inherit"],
+            });
+            readline.createInterface({ input: child.stdout }).on("line", (line) => {
+              const message = JSON.parse(line);
+              pending.get(message.id)?.(message);
+            });
+            const send = (method, params) => new Promise((resolve) => {
+              pending.set(++id, resolve);
+              child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+            });
+            const tool = (name, args) => send("tools/call", { name, arguments: args });
+            await send("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ci", version: "1" } });
+            child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+
+            await tool("browser_navigate", { url: "http://localhost:8123/" });
+            const local = text(await tool("browser_snapshot", {}));
+            const outside = await tool("browser_navigate", { url: "http://outside.test:8123/" });
+            await tool("browser_navigate", { url: "http://localhost:8123/post" });
+            await tool("browser_wait_for", { time: 2 });
+            await tool("browser_navigate", { url: "http://localhost:8123/redirect" });
+            child.kill();
+            console.log(JSON.stringify({
+              control, local, hits, left: fs.readdirSync(clone),
+              outside: {
+                refused: outside.result?.isError === true && /net::ERR_(BLOCKED_BY_CLIENT|PROXY_CONNECTION_FAILED)/.test(text(outside)),
+                text: text(outside),
+              },
+            }));
+            process.exit(0);
+          })();
+          EOF
+          result=$RUNNER_TEMP/browser.json
+          if ! jq -e '.control' "$result" >/dev/null 2>&1; then
+            echo "::error::outside.test did not reach the server, or the run gave no result, so nothing was checked: $(tail -c 500 "$result")"
+            exit 1
+          fi
+          jq -e '.local | contains("Served on localhost")' "$result" >/dev/null ||
+            fail "$CONTEXT/playwright-mcp.json" "the browser did not read the page on localhost: $(jq -r .local "$result")"
+          jq -e '.outside.refused' "$result" >/dev/null ||
+            fail "$CONTEXT/playwright-mcp.json" "opening outside.test was not refused: $(jq -r .outside.text "$result")"
+          hits=$(jq -r '.hits | join(", ")' "$result")
+          [ -z "$hits" ] || fail "$CONTEXT/playwright-mcp.json" "the browser reached a host other than localhost, 127.0.0.1 and [::1]: $hits"
+          left=$(jq -r '.left | join(" ")' "$result")
+          [ -z "$left" ] || fail "$CONTEXT/playwright-mcp.json" "the server left '$left' in the folder it ran in"
+          exit "$status"
       # gentle-ai as ADR-0069 sets it up: every agent on the Claude model
       # opencode.json gives it, native review on, telemetry off, and only the
-      # local MCP servers of Engram and CodeGraph. A remote one, such as
-      # Context7, would be a way out for the Claude token.
+      # local MCP servers of Engram, CodeGraph and Playwright (ADR-0078). A
+      # remote one, such as Context7, would be a way out for the Claude token.
       - name: Check gentle-ai, the models and the MCP servers
         run: |
           status=0
@@ -1409,7 +1858,8 @@ jobs:
             opencode debug config > /out/config.json
             for i in 1 2 3 4 5 6 7 8 9 10; do
               opencode mcp list > /out/mcp.txt 2>&1
-              grep -q "engram.*connected" /out/mcp.txt && grep -q "codegraph.*connected" /out/mcp.txt && break
+              grep -q "engram.*connected" /out/mcp.txt && grep -q "codegraph.*connected" /out/mcp.txt &&
+                grep -q "playwright.*connected" /out/mcp.txt && break
               sleep 3
             done'
           wrong=$(jq -r --slurpfile agents "$out/agents.json" '
@@ -1424,8 +1874,9 @@ jobs:
             comm -13 - <(jq -r '.[].id | select(startswith("gentle") or startswith("jd-") or startswith("review-"))' "$out/agents.json" | sort))
           [ -z "$missing" ] || fail "$CONTEXT/opencode.json" "gentle-ai agents without a model here: $(echo "$missing" | xargs)"
           servers=$(jq -r '[.[].info.mcp.servers // {} | keys[]] | unique | join(" ")' "$out/config.json")
-          [ "$servers" = "codegraph engram" ] || fail "$CONTEXT/Dockerfile" "the MCP servers are '$servers', not 'codegraph engram'"
-          for server in engram codegraph; do
+          [ "$servers" = "codegraph engram playwright" ] ||
+            fail "$CONTEXT/Dockerfile" "the MCP servers are '$servers', not 'codegraph engram playwright'"
+          for server in engram codegraph playwright; do
             grep -q "$server.*connected" "$out/mcp.txt" || fail "$CONTEXT/opencode.json" "OpenCode does not connect to the $server MCP server"
           done
           review=$(docker run --rm "$IMAGE" gentle-ai review mode status | head -n 1)
@@ -1619,9 +2070,11 @@ jobs:
     env:
       # The deploy agent (ADR-0020), the approval bot of the egress proxy
       # (ADR-0062), smith's daemon (ADR-0068) and the tailnet policy check
-      # (ADR-0082), and the WireGuard peer check and client script (ADR-0083).
-      # All pin the same tools: pip fails if they drift apart.
-      PROJECTS: control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard
+      # (ADR-0082), the WireGuard peer check and client script (ADR-0083), and
+      # the check of the shared Traefik's routes (ADR-0084), which the Traefik
+      # config check runs on the files the deploy renders. All pin the same
+      # tools: pip fails if they drift apart.
+      PROJECTS: control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard network/routes
     steps:
       - uses: actions/checkout@v7.0.1
       # Debian 13, the template of every LXC, ships Python 3.13 (ADR-0028).
@@ -1632,7 +2085,7 @@ jobs:
         run: >-
           pip install -r control/agent/requirements-dev.txt -r network/approval-bot/requirements-dev.txt
           -r ai/smith/daemon/requirements-dev.txt -r network/tailscale/requirements-dev.txt
-          -r network/wireguard/requirements-dev.txt
+          -r network/wireguard/requirements-dev.txt -r network/routes/requirements-dev.txt
       # Lint, formatting and tests of every project, each run in its own
       # folder so it reads its own pyproject.toml.
       - name: Lint

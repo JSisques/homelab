@@ -31,6 +31,15 @@ scrape_configs:
           instance: {{ lxc }}
 {% endfor %}
 
+  # The shared Traefik's Prometheus metrics, on the metrics entry point of
+  # port 8080 (docs/domains/network.md#traefik, #215). The instance label is
+  # the LXC's name, as in the alloy job.
+  - job_name: traefik
+    static_configs:
+      - targets: ["{{ hostvars['traefik'].ip }}:8080"]
+        labels:
+          instance: traefik
+
   # Availability checks: the blackbox exporter of the same Compose project
   # probes each target with its module (blackbox/blackbox.yaml). The service
   # label names the check, in the availability dashboard and the ProbeFailed
@@ -55,6 +64,23 @@ scrape_configs:
         labels:
           module: http_2xx
           service: Engram Cloud
+      # Through the shared Traefik, one per route of network/lxc.yaml
+      # (ADR-0084, #215), generated from the list, so a new route is probed
+      # after one deploy; its certificate is the wildcard, verified, so
+      # CertificateExpiringSoon covers it. The routes with own_traefik are
+      # not behind it and keep their own probe.
+{% for route in hostvars['traefik'].routes if not (route.own_traefik | default(false)) %}
+      - targets: ["https://{{ route.name }}/"]
+        labels:
+          module: http_2xx
+          service: {{ route.name }}
+{% endfor %}
+      # The homepage, through the same Traefik (#214). Not a route of the
+      # list, but answered by it.
+      - targets: ["https://homelab.jsisques.net/"]
+        labels:
+          module: http_2xx
+          service: homelab.jsisques.net
       # The web interface, with the host's self-signed certificate.
       - targets: ["https://192.168.0.200:8006/"]
         labels:

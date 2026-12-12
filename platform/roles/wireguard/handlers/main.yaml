@@ -14,6 +14,14 @@
   ansible.builtin.command: sysctl -p /etc/sysctl.d/99-wireguard-forwarding.conf
   changed_when: true
 
+# A timer reads its schedule when it starts, so changed units restart it. It
+# does not touch wg0.
+- name: Restart the updater timer
+  ansible.builtin.systemd_service:
+    name: wireguard-ddns.timer
+    state: restarted
+    daemon_reload: true
+
 # Reloads the nftables table atomically (destroy plus definition in one file),
 # without touching wg-quick@wg0, so a rule change drops no connected peer.
 - name: Apply the nftables rules

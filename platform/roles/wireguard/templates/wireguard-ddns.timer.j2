@@ -1,0 +1,17 @@
+# Written by the wireguard role of the homelab repository (ADR-0083, #210).
+# Changes made here are lost on the next deploy.
+#
+# Every 5 minutes: a new public IP reaches vpn.jsisques.net within that time,
+# plus the record's TTL of 60 seconds. Persistent: a run missed while the LXC
+# was off starts at the next boot.
+[Unit]
+Description=Keep vpn.jsisques.net at the home's public IP, every 5 minutes
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/network.md#dynamic-dns
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=wireguard-ddns.service
+
+[Install]
+WantedBy=timers.target

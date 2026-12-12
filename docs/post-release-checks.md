@@ -58,11 +58,56 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-su
 
 ### Admin WireGuard VPN ([#209](https://github.com/JSisques/homelab/issues/209))
 
+- [ ] On the router, forward UDP `51820` from the internet to `192.168.0.209`, port `51820` ([Forward the port on the router](domains/network.md#forward-the-port-on-the-router)). The checks below need it.
 - [ ] From a phone outside the LAN with only WireGuard on: SSH to `192.168.0.200` works, `http://192.168.0.203/` opens, and `engram.homelab.jsisques.net` resolves to `192.168.0.205`.
 - [ ] A peer removed from `network/lxc.yaml` can no longer connect after the deploy.
 - [ ] A redeploy with no change does not drop the tunnel of a connected peer.
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-wireguard-acceptance-criteria).
+
+### WireGuard dynamic DNS ([#210](https://github.com/JSisques/homelab/issues/210))
+
+- [ ] `vpn.jsisques.net` resolves to the home's public IP.
+- [ ] With the record set by hand to another address, the next run of the timer restores it, and the update is in Loki.
+- [ ] A run with an unchanged IP makes no write to Cloudflare.
+- [ ] `wireguard_ddns_last_success_timestamp_seconds` of the `wireguard` instance is in Prometheus and under 6 minutes old, and `WireGuardDdnsStale` is inactive ([#211](https://github.com/JSisques/homelab/issues/211)).
+- [ ] With `CLOUDFLARE_DDNS_API_TOKEN` made invalid in the LXC, `WireGuardDdnsStale` fires on Telegram about 35 minutes after the last success, and the right token resolves it.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-dynamic-dns-acceptance-criteria).
+
+### Shared Traefik ([#212](https://github.com/JSisques/homelab/issues/212))
+
+- [ ] `https://192.168.0.210/` with `Host: anything.homelab.jsisques.net` presents a valid Let's Encrypt certificate for `*.homelab.jsisques.net`, and a request without a name gets it too.
+- [ ] `http://` is redirected to `https://`.
+- [ ] Ports other than `80` and `443` of `192.168.0.210` are closed, from any machine but Prometheus, which reaches `8080` ([#215](https://github.com/JSisques/homelab/issues/215)).
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-traefik-acceptance-criteria).
+
+### Routes of the shared Traefik ([#213](https://github.com/JSisques/homelab/issues/213))
+
+- [ ] Every route opens by name over HTTPS from the LAN and the VPN, with no certificate warning: Grafana, Prometheus, Alertmanager, both AdGuard Home web interfaces and Proxmox.
+- [ ] Each name resolves to `192.168.0.210` on both AdGuard replicas.
+- [ ] A route added to the list reaches Traefik and AdGuard with one deploy, and nothing else is edited.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-routes-acceptance-criteria).
+
+### Homepage ([#214](https://github.com/JSisques/homelab/issues/214))
+
+- [ ] `https://homelab.jsisques.net` opens from the LAN and the VPN with a valid certificate and lists exactly the routes with `homepage: true`, each with a green dot.
+- [ ] A stopped service shows red; started again, green.
+- [ ] Setting `homepage: true` on a route adds it to the page with one deploy; removing it removes it.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-homepage-acceptance-criteria).
+
+### Probes of the shared Traefik ([#215](https://github.com/JSisques/homelab/issues/215))
+
+- [ ] Every probe is up: one per route of the list without `own_traefik`, and one for the homepage, each `1`.
+- [ ] The Traefik metrics are in Prometheus: `up{job="traefik"}` is `1`, and `traefik_config_reloads_total{job="traefik"}` has a value.
+- [ ] The certificate of those probes has more than 14 days left, and `CertificateExpiringSoon` stays inactive.
+- [ ] A route added to the list is probed after one deploy, and nothing else is edited.
+- [ ] Port `8080` of `192.168.0.210` is closed from any machine but Prometheus, which reaches it alone.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-probes-acceptance-criteria).
 
 ### Tailscale alert ([#207](https://github.com/JSisques/homelab/issues/207))
 

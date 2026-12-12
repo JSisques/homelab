@@ -1,4 +1,6 @@
-# The configuration of the primary AdGuard Home (ADR-0060). On every start,
+# The configuration of the primary AdGuard Home (ADR-0060), rendered by
+# platform/services.yaml with the inventories, which give the rewrites of the
+# shared Traefik's routes (#213). On every start,
 # compose.yaml copies it to the writable configuration of the container, with
 # @ADGUARD_ADMIN_PASSWORD_HASH@ replaced by the secret of the same name, so a
 # change made in the web interface lasts only until the next restart: what
@@ -39,9 +41,23 @@ filtering:
   # Names under homelab.jsisques.net exist only here (ADR-0056). Each points
   # at the address of the LXC that serves it (ADR-0022).
   rewrites:
-    # The engram LXC, at the address ADR-0060 reserves for it.
+    # The engram LXC, at the address ADR-0060 reserves for it, behind its own
+    # Traefik (ADR-0057).
     - domain: engram.homelab.jsisques.net
       answer: 192.168.0.205
+      enabled: true
+    # Rendered from the routes of the traefik LXC in network/lxc.yaml
+    # (ADR-0084, #213): each name to the shared Traefik, except the ones
+    # served by their own Traefik.
+{% for route in hostvars['traefik'].routes if not route.own_traefik | default(false) %}
+    - domain: {{ route.name }}
+      answer: {{ hostvars['traefik'].ip }}
+      enabled: true
+{% endfor %}
+    # The homepage (#214), served by the traefik LXC. It is not a route of the
+    # list, so it gets its own rewrite to the shared Traefik.
+    - domain: homelab.jsisques.net
+      answer: {{ hostvars['traefik'].ip }}
       enabled: true
 # To the container's output, which Docker sends to the journal and Alloy to
 # Loki (docs/domains/platform.md#grafana-alloy). Without this section

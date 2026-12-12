@@ -1,0 +1,70 @@
+# Static configuration of the shared Traefik of the network domain, which
+# terminates TLS for the services under homelab.jsisques.net (ADR-0084). One
+# wildcard certificate from Let's Encrypt, from the DNS-01 challenge on
+# Cloudflare (ADR-0056). Port 80 only redirects to 443. No dashboard, no API,
+# no Docker provider: the backends live in other LXC containers. See
+# docs/domains/network.md#traefik.
+entryPoints:
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    address: ":443"
+    # The routes take these TLS settings: the wildcard, never a certificate
+    # per name, which Certificate Transparency would publish (ADR-0084).
+    http:
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: "*.homelab.jsisques.net"
+            sans:
+              - homelab.jsisques.net
+  # Read only by the health check inside the container. Not published.
+  ping:
+    address: "127.0.0.1:8082"
+  # Prometheus metrics, on an entry point of its own: no redirect, no TLS,
+  # and no router attached to it (#215, ADR-0005, ADR-0047).
+  metrics:
+    address: ":8080"
+
+ping:
+  entryPoint: ping
+
+# Prometheus scrapes them from the metrics entry point, which the CT 210
+# firewall opens to Prometheus alone (#215, ADR-0047). The per-router labels
+# name the route of every metric; the other defaults.
+metrics:
+  prometheus:
+    entryPoint: metrics
+    addRoutersLabels: true
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yaml
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      storage: /acme/acme.json
+      dnsChallenge:
+        provider: cloudflare
+        # Public resolvers check the TXT record: AdGuard Home answers for
+        # homelab.jsisques.net from its own records (ADR-0056).
+        resolvers:
+          - 1.1.1.1:53
+          - 9.9.9.9:53
+        # The LAN answers every outgoing DNS query on port 53 itself and never
+        # shows the TXT record, so the local check before validation always
+        # times out. Let's Encrypt checks the record from outside: wait for
+        # Cloudflare to publish it and skip the local check (ADR-0075).
+        propagation:
+          delayBeforeChecks: 30s
+          disableChecks: true
+
+log:
+  level: INFO

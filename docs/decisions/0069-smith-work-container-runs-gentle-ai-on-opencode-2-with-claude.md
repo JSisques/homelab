@@ -1,6 +1,6 @@
 # ADR-0069: The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude
 
-- **Status:** Accepted. Amended by [ADR-0078](0078-tools-of-the-smith-work-container.md): the rule for any tool of the work container, and its language servers and Playwright
+- **Status:** Accepted. Amended by [ADR-0078](0078-tools-of-the-smith-work-container.md): the rule for any tool of the work container, and its language servers and Playwright. Amended by [ADR-0090](0090-smith-checks-types-with-the-repository-commands-not-language-servers.md): no language servers; `AGENTS.md` asks for the repository's typecheck, lint and tests. Amended by [ADR-0091](0091-playwright-in-the-smith-work-container.md): Playwright's MCP server is a third local one, its browser confined to the container's own servers
 - **Date:** 2026-12-02
 - **Amends:** [ADR-0033](0033-hermes-models-and-budget.md), on the models of everything but orchestration and verification; [ADR-0035](0035-hermes-credentials.md) and [ADR-0066](0066-smith-credentials-and-pilot-branch-rulesets.md), which drop the OpenCode Go key; [ADR-0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md), on the OpenCode package and what the image holds
 

@@ -69,3 +69,48 @@ tests:
       - eval_time: 15m
         alertname: CertificateExpiringSoon
         exp_alerts: []
+
+  # The Traefik wildcard on the route and homepage probes, 13 days left (#215).
+  - interval: 1m
+    input_series:
+      - series: "probe_ssl_earliest_cert_expiry{job=\"blackbox\", \
+          instance=\"https://proxmox.homelab.jsisques.net/\", \
+          module=\"http_2xx\", service=\"proxmox.homelab.jsisques.net\"}"
+        values: "1123200x15"
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://homelab.jsisques.net/", module="http_2xx", service="homelab.jsisques.net"}'
+        values: "1123200x15"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: CertificateExpiringSoon
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: CertificateExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              job: blackbox
+              instance: https://proxmox.homelab.jsisques.net/
+              module: http_2xx
+              service: proxmox.homelab.jsisques.net
+            exp_annotations:
+              summary: The certificate of https://proxmox.homelab.jsisques.net/ expires in less than 14 days
+          - exp_labels:
+              job: blackbox
+              instance: https://homelab.jsisques.net/
+              module: http_2xx
+              service: homelab.jsisques.net
+            exp_annotations:
+              summary: The certificate of https://homelab.jsisques.net/ expires in less than 14 days
+
+  # The same wildcard on those probes with 60 days left never fires (#215).
+  - interval: 1m
+    input_series:
+      - series: "probe_ssl_earliest_cert_expiry{job=\"blackbox\", \
+          instance=\"https://proxmox.homelab.jsisques.net/\", \
+          module=\"http_2xx\", service=\"proxmox.homelab.jsisques.net\"}"
+        values: "5184000x15"
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://homelab.jsisques.net/", module="http_2xx", service="homelab.jsisques.net"}'
+        values: "5184000x15"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CertificateExpiringSoon
+        exp_alerts: []

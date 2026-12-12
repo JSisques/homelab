@@ -1,0 +1,8 @@
+{
+  "tagOwners": {"tag:subnet-router": ["autogroup:owner"]},
+  "autoApprovers": {"routes": {"192.168.0.0/24": ["tag:subnet-router"]}},
+  "grants": [
+    {"src": ["autogroup:owner"], "dst": ["192.168.0.0/24"], "ip": ["*"]},
+    {"src": ["autogroup:member"], "dst": ["fd7a:115c:a1e0:b1a:0:7:c0a8:0/120"], "ip": ["*"]}
+  ]
+}

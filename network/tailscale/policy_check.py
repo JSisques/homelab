@@ -9,17 +9,31 @@ advertises. This check fails the CI when that stops being true. It fails when:
 - a grants or acls rule whose destination can reach an address in
   192.168.0.0/24 ("*", an overlapping IP or CIDR, a hosts or ipsets alias
   resolving to one, a port suffix in an acls destination like host:port) has
-  a source other than exactly ["autogroup:owner"];
+  a source other than exactly ["autogroup:owner"]. An IPv6 destination that
+  can map to the LAN counts too: ::/0 or any network covering a whole
+  IPv4-mapped or 4via6 /96, an IPv4-mapped prefix such as
+  ::ffff:192.168.0.0/120, or a 4via6 prefix of fd7a:115c:a1e0:b1a::/64 whose
+  last 32 bits map into 192.168.0.0/24, whatever its site ID;
 - a destination or alias it cannot resolve: a tag, group, autogroup or user
   destination, an unknown alias, an "add"/"remove" ipset directive or a
   malformed entry. The check fails closed rather than guess;
 - autogroup:danger-all appears anywhere in the file;
 - tagOwners["tag:subnet-router"] is not exactly ["autogroup:owner"];
 - autoApprovers.routes["192.168.0.0/24"] is not exactly ["tag:subnet-router"];
+- any other autoApprovers.routes key that parses as a CIDR or IP and can
+  reach 192.168.0.0/24, IPv6 keys mapping to it included as for a
+  destination (::/0, ::ffff:0:0/95, ::ffff:192.168.0.0/120, a 4via6 prefix of
+  the LAN), is not exactly ["tag:subnet-router"], or that does not parse as a
+  route at all: the check fails closed rather than guess;
+- autoApprovers.exitNode is anything but absent or an empty list: ADR-0082
+  allows no exit node;
 - a key spelled in another case than the key the check reads, at the top
   level, in a rule or in a container it reads, or a key duplicated in
   another case: Tailscale decodes policy keys case-insensitively, so such
-  keys are ambiguous.
+  keys are ambiguous;
+- a key written twice in the same object, at any level of the file: JSON
+  parsing keeps only the last value, and which one Tailscale keeps is not
+  verified, so such a key is ambiguous too.
 
 The file is plain JSON: a HuJSON file (comments, trailing commas) is rejected
 with a clear message instead of parsed. Exit status: 0 when the policy passes,
@@ -32,6 +46,8 @@ import sys
 from pathlib import Path
 
 LAN = ipaddress.ip_network("192.168.0.0/24")
+MAPPED_V4 = ipaddress.ip_network("::ffff:0:0/96")
+VIA_6 = ipaddress.ip_network("fd7a:115c:a1e0:b1a::/64")
 OWNER = ["autogroup:owner"]
 ROUTE = "192.168.0.0/24"
 ROUTE_TAG = "tag:subnet-router"
@@ -40,6 +56,46 @@ DANGER_ALL = "autogroup:danger-all"
 
 class Unresolvable(Exception):
     """A destination the check cannot resolve to addresses of the file."""
+
+
+class _Object(dict):
+    """A JSON object that remembers the keys written more than once in it."""
+
+    duplicates = ()
+
+
+def _object_pairs(pairs):
+    """Build a JSON object, recording each key written twice in it once.
+
+    json.loads keeps the last value of a duplicated key, so the check would
+    read one value and ignore the other; which one Tailscale keeps is not
+    verified, so the key is ambiguous.
+    """
+    obj = _Object()
+    duplicates = []
+    for key, value in pairs:
+        if key in obj and key not in duplicates:
+            duplicates.append(key)
+        obj[key] = value
+    obj.duplicates = duplicates
+    return obj
+
+
+def _check_duplicate_keys(node, path=""):
+    """Violations for every object, at any level, with a key written twice."""
+    violations = []
+    if isinstance(node, dict):
+        for key in getattr(node, "duplicates", ()):
+            violations.append(
+                f'{path or "the policy"}: key "{key}" appears more than once;'
+                " it fails closed on ambiguous keys"
+            )
+        for key, value in node.items():
+            violations.extend(_check_duplicate_keys(value, f"{path}.{key}" if path else key))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            violations.extend(_check_duplicate_keys(value, f"{path}[{index}]"))
+    return violations
 
 
 def _case_conflicts(mapping, read_keys, path):
@@ -205,10 +261,33 @@ def _resolve(entry, policy, allow_ports):
     return _hosts_networks(entry, policy)
 
 
-def _reaches_lan(networks):
-    """True when a resolved destination reaches the LAN: "*", or a network
-    that overlaps it."""
-    return networks is None or any(net.version == 4 and net.overlaps(LAN) for net in networks)
+def _maps_to_lan(network):
+    """True when a destination or an auto-approved route can reach the LAN,
+    IPv6 included.
+
+    An IPv6 network reaches it through the two prefixes that embed an IPv4
+    address in their last 32 bits: IPv4-mapped (::ffff:0:0/96) and 4via6
+    (fd7a:115c:a1e0:b1a::/64, a 16-bit site ID then the IPv4 address). A
+    network covering a whole /96 of either, such as ::/0, reaches every IPv4
+    address; a narrower one reaches the IPv4 range its last 32 bits map.
+    """
+    if network.version == 4:
+        return network.overlaps(LAN)
+    for prefix in (MAPPED_V4, VIA_6):
+        if not network.overlaps(prefix):
+            continue
+        if network.prefixlen < 96:
+            return True
+        low_bits = int(network.network_address) & 0xFFFFFFFF
+        if ipaddress.ip_network((low_bits, network.prefixlen - 96)).overlaps(LAN):
+            return True
+    return False
+
+
+def _destination_reaches_lan(networks):
+    """True when a resolved grants or acls destination reaches the LAN: "*",
+    or a network that can map to it."""
+    return networks is None or any(_maps_to_lan(net) for net in networks)
 
 
 def _check_rule(section, index, rule, policy):
@@ -232,7 +311,7 @@ def _check_rule(section, index, rule, policy):
         except Unresolvable:
             unresolvable.append(entry)
             continue
-        if reaching is None and _reaches_lan(networks):
+        if reaching is None and _destination_reaches_lan(networks):
             reaching = entry
     for entry in unresolvable:
         violations.append(
@@ -284,13 +363,26 @@ def _check_tag_owners(policy):
 
 def _check_auto_approvers(policy):
     auto_approvers = policy.get("autoApprovers")
-    routes = auto_approvers.get("routes") if isinstance(auto_approvers, dict) else None
-    if not isinstance(routes, dict):
+    if not isinstance(auto_approvers, dict):
         return [
             "autoApprovers.routes is missing or not an object;"
             ' autoApprovers.routes["192.168.0.0/24"] must be exactly ["tag:subnet-router"]'
         ]
-    violations = _case_conflicts(auto_approvers, ("routes",), "autoApprovers")
+    violations = _case_conflicts(auto_approvers, ("routes", "exitNode"), "autoApprovers")
+    # ADR-0082 allows no exit node: the key must be absent or [], so anything
+    # else it holds approves one and fails the check.
+    if "exitNode" in auto_approvers and auto_approvers["exitNode"] != []:
+        violations.append(
+            f"autoApprovers.exitNode is {json.dumps(auto_approvers['exitNode'])},"
+            " not absent or [] (no exit node, ADR-0082)"
+        )
+    routes = auto_approvers.get("routes")
+    if not isinstance(routes, dict):
+        violations.append(
+            "autoApprovers.routes is missing or not an object;"
+            ' autoApprovers.routes["192.168.0.0/24"] must be exactly ["tag:subnet-router"]'
+        )
+        return violations
     violations.extend(_case_conflicts(routes, (ROUTE,), "autoApprovers.routes"))
     approvers = routes.get(ROUTE)
     if approvers != [ROUTE_TAG]:
@@ -298,12 +390,26 @@ def _check_auto_approvers(policy):
         violations.append(
             f'autoApprovers.routes["{ROUTE}"] is {got}, not exactly ["tag:subnet-router"]'
         )
+    for key, value in routes.items():
+        if key == ROUTE:
+            continue
+        networks = _networks(key)
+        if networks is None:
+            # Whether the key overlaps the LAN cannot be decided from it, so
+            # the check fails closed on it.
+            violations.append(f'autoApprovers.routes["{key}"] is not a valid route')
+        elif any(_maps_to_lan(net) for net in networks) and value != [ROUTE_TAG]:
+            violations.append(
+                f'autoApprovers.routes["{key}"] overlaps {LAN} and is'
+                f' {json.dumps(value)}, not exactly ["tag:subnet-router"]'
+            )
     return violations
 
 
 def check(policy):
     """The violations of the policy: an empty list when it passes."""
-    violations = _case_conflicts(
+    violations = _check_duplicate_keys(policy)
+    violations += _case_conflicts(
         policy,
         ("grants", "acls", "tagOwners", "autoApprovers", "hosts", "ipsets"),
         "the policy",
@@ -336,7 +442,7 @@ def main(argv):
         print(f"cannot read {path}: {error}", file=sys.stderr)
         return 2
     try:
-        policy = json.loads(text)
+        policy = json.loads(text, object_pairs_hook=_object_pairs)
     except json.JSONDecodeError as error:
         print(
             f"{path}: not valid JSON (plain JSON only; HuJSON with comments or"

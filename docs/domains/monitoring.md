@@ -49,7 +49,7 @@ Collects the metrics of every LXC and of the Proxmox host by scraping their Graf
 
 ### Scrape targets
 
-Two jobs: `alloy`, below, and `blackbox`, the [availability checks](#blackbox-exporter). The `alloy` job has the path of the Alloy endpoint, `/api/v0/component/prometheus.exporter.unix.system/metrics`, on port `12345` ([Grafana Alloy](platform.md#grafana-alloy)). Its targets are:
+Three jobs: `alloy`, below, `traefik`, the shared reverse proxy's metrics, and `blackbox`, the [availability checks](#blackbox-exporter). The `alloy` job has the path of the Alloy endpoint, `/api/v0/component/prometheus.exporter.unix.system/metrics`, on port `12345` ([Grafana Alloy](platform.md#grafana-alloy)). Its targets are:
 
 | Target | `instance` label |
 |--------|------------------|
@@ -57,6 +57,12 @@ Two jobs: `alloy`, below, and `blackbox`, the [availability checks](#blackbox-ex
 | `<ip>:12345` of every LXC in every `<domain>/lxc.yaml` | The LXC's name, such as `control` or `monitoring` |
 
 A new LXC needs no change here: the next deploy renders the template with its inventory, and Prometheus scrapes it. The `Prometheus config` CI check renders the template the same way, with the rule files next to it, and fails the pull request if `promtool check config` rejects the result or a unit test of `promtool test rules` fails ([CI checks](../repository.md#ci-checks)). Every metric an LXC or the host writes to its textfile directory is in the same job, such as `deploy_last_exit_code{instance="control"}` ([Metrics](control.md#metrics)) and `host_reboot_required{instance="host"}`.
+
+The `traefik` job scrapes the Prometheus metrics the shared Traefik serves on the `metrics` entry point, port `8080` ([Traefik](network.md#traefik), [#215](https://github.com/JSisques/homelab/issues/215)). Its target is:
+
+| Target | `instance` label |
+|--------|------------------|
+| `192.168.0.210:8080`, the shared Traefik | `traefik` |
 
 ### Check the Prometheus acceptance criteria
 
@@ -451,13 +457,15 @@ The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../..
 | `Grafana` | `http://192.168.0.202:3000/api/health` | `http_2xx` |
 | `Prometheus` | `http://192.168.0.202:9090/-/healthy` | `http_2xx` |
 | `Engram Cloud` | `https://engram.homelab.jsisques.net/health` | `http_2xx`: through Traefik, by the name AdGuard Home resolves, with its Let's Encrypt certificate verified ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)). Its certificate is watched by the [certificate alert](#certificate-alert) |
+| `<name>` of every route of [network/lxc.yaml](../../network/lxc.yaml) but those with their own Traefik | `https://<name>/`, e.g. `https://grafana.homelab.jsisques.net/` | `http_2xx`: through the shared Traefik, with the wildcard certificate verified, so the [certificate alert](#certificate-alert) watches it too ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)) |
+| `homelab.jsisques.net` | `https://homelab.jsisques.net/`, the homepage | `http_2xx`: through the shared Traefik, with the wildcard certificate verified. Not a route of the list, but the [homepage](network.md#homepage) |
 | `Proxmox` | `https://192.168.0.200:8006/`, the web interface | `http_2xx_self_signed`: the host serves a self-signed certificate. Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
 | `AdGuard primary` | `192.168.0.203:53` | `dns_engram`: each replica is its own check, so one that stops answering, or lost the `engram` record, is named ([ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md)) |
 | `AdGuard replica` | `192.168.0.204:53` | `dns_engram` |
 | `Egress proxy` | `192.168.0.206:3128` | `tcp_connect`: Squid refuses every client but smith after the connection, so the check only knows its port is open ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
 | `Egress proxy registry` | `192.168.0.206:3129` | `tcp_connect`: the port smith's Docker daemon pulls images through ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)) |
 
-The targets are the addresses a user reaches, so a check also fails when the published port does. The addresses of AdGuard Home and the egress proxy come from their inventories. With both AdGuard Home replicas down, the Engram check fails too, as it does for the LAN's clients. To add a check, add an entry with its target, its `module` and its `service`, with a new module in `blackbox.yaml` if none fits. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard. A check with no `service` label is named after its target, by a relabel rule of the job, so it still has its own row.
+The targets are the addresses a user reaches, so a check also fails when the published port does. The addresses of AdGuard Home and the egress proxy come from their inventories. The route checks are generated from the [routes list](network.md#routes), one per route of `network/lxc.yaml` but those with their own Traefik, plus the homepage: a new route gets its probe with no other change, after one deploy. With both AdGuard Home replicas down, the Engram check fails too, as it does for the LAN's clients. To add a check, add an entry with its target, its `module` and its `service`, with a new module in `blackbox.yaml` if none fits. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard. A check with no `service` label is named after its target, by a relabel rule of the job, so it still has its own row.
 
 ### Availability alert
 
@@ -602,7 +610,7 @@ Its unit tests, [`monitoring/tests/backup.yaml`](../../monitoring/tests/backup.y
 
 ## Certificate alert
 
-Prometheus alerts when a certificate the [blackbox exporter](#checks) verifies is about to expire, such as Engram's ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)), from the expiry each `http_2xx` check reads. The rule is in [`rules/certificates.yaml`](../../monitoring/monitoring/prometheus/rules/certificates.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the URL, and `module`.
+Prometheus alerts when a certificate the [blackbox exporter](#checks) verifies is about to expire, such as Engram's ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)), from the expiry each `http_2xx` check reads. It also covers the wildcard the [shared Traefik](network.md#traefik) serves: the probes of its routes and of the homepage ([#215](https://github.com/JSisques/homelab/issues/215)) verify that certificate. The rule is in [`rules/certificates.yaml`](../../monitoring/monitoring/prometheus/rules/certificates.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the URL, `module`, and `service`, the probed host.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
@@ -610,7 +618,7 @@ Prometheus alerts when a certificate the [blackbox exporter](#checks) verifies i
 
 The self-signed certificate of the Proxmox web interface, checked with `http_2xx_self_signed`, is left out. While a check fails there is no certificate to read, and [`ProbeFailed`](#availability-alert) reports it instead.
 
-Its unit tests, [`monitoring/tests/certificates.yaml`](../../monitoring/tests/certificates.yaml), cover a certificate with 13 days left, firing only after 10 minutes, ones with exactly 14 and with 60 days left that never fire, a renewal that resolves it, and a self-signed certificate left out.
+Its unit tests, [`monitoring/tests/certificates.yaml`](../../monitoring/tests/certificates.yaml), cover a certificate with 13 days left, firing only after 10 minutes, ones with exactly 14 and with 60 days left that never fire, the wildcard the shared Traefik serves on its route probes and on the homepage, with 13 days left firing on both only after 10 minutes and with 60 days left never firing, a renewal that resolves it, and a self-signed certificate left out.
 
 ## smith alert
 
@@ -635,6 +643,18 @@ Prometheus alerts when the Tailscale node is not connected, from the connection 
 The collector runs every minute, so a healthy node is `Running` with a contact at most a minute old; 15 minutes cover a control plane unreachable for a while, while a node that stops fires at once, with no `for`. When both conditions hold, the `or` keeps one series, so the node gets one alert. A failed scrape, such as an Alloy restart, marks the series stale at once, so a plain `absent()` would page on one missed scrape; `absent_over_time()` waits 10 minutes without a sample. The other two clauses read the last value of the last 10 minutes with `last_over_time()`, so through such a gap a firing alert keeps firing instead of resolving falsely. The age of the contact is the time of its last sample minus its value, not `time()` minus its value, so a gap does not age it and a `Running` node is not paged while it is not scraped. That subquery looks back 11 minutes, one step more than `absent_over_time()`, so a firing alert does not resolve for a moment between the two clauses.
 
 Its unit tests, [`monitoring/tests/tailscale.yaml`](../../monitoring/tests/tailscale.yaml), cover a running node in contact that never fires, a node not `Running` that fires at once, a contact exactly 15 minutes old that does not fire and an older one that does, a contact timestamp of 0 meaning never in contact, a metric that never existed, a short scrape gap that does not fire on a healthy node and does not resolve a firing alert, a gap that does not age a contact 10 minutes old, a firing alert that lasts a gap of about 10 minutes with samples between subquery steps, metrics that stop for good and fire after 10 minutes, the resolution when the node is in contact again, and one alert when both conditions hold.
+
+## WireGuard alert
+
+Prometheus alerts when the [dynamic DNS](network.md#dynamic-dns) of `vpn.jsisques.net` keeps failing ([#211](https://github.com/JSisques/homelab/issues/211)), from the metric `wireguard-ddns` writes in the `wireguard` LXC after every successful run. The rule is in [`rules/wireguard.yaml`](../../monitoring/monitoring/prometheus/rules/wireguard.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `wireguard`.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `WireGuardDdnsStale` | `time() - wireguard_ddns_last_success_timestamp_seconds{job="alloy", instance="wireguard"} > 30 * 60`, or `absent()` of the same series | 5 minutes | No run of the updater has succeeded for over 30 minutes: the timer stopped, or every run fails, such as with a revoked `CLOUDFLARE_DDNS_API_TOKEN`, one without its scope, or a Cloudflare API that keeps failing. Also when the metric is missing, before the first successful run or while the `wireguard` LXC is not scraped. The next successful run resolves it |
+
+A successful run is one that wrote nothing, or whose write succeeded. Runs fail while the record still matches the public IP, so without this alert nothing would show the failures until the IP changes, and then clients outside the LAN cannot connect. The timer runs every 5 minutes, so 30 minutes are 6 failed runs in a row; the 5 minutes of `for` keep a Prometheus restart or one missed scrape from firing it.
+
+Its unit tests, [`monitoring/tests/wireguard.yaml`](../../monitoring/tests/wireguard.yaml), cover runs that keep failing, firing only 5 minutes after the last success is 30 minutes old, a success every 5 minutes and 5 failed runs in a row that never fire, a successful run that resolves it, and a missing metric.
 
 ## Disk alert
 

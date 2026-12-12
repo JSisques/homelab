@@ -1,0 +1,3 @@
+# The Docker integration of the homepage (#214), managed from Git only
+# (ADR-0084). Empty: no Docker API to reach from the traefik LXC.
+{}
