@@ -69,4 +69,5 @@ Assumptions:
 - L4 (2026-12-12, user): "No lances una verificacion por step solo una al final". From here on: no per-task verifier, only the final one over the whole range.
 - L5: Final verify 276b737..1e99c0e: no blockers. S1-S5, S7-S9 met (S3/S5 under A2, mutation of the rule fails the new cases); S6 live-only. L3 blocker confirmed fixed. Advisories: repository.md Prometheus-config clause over-claims; probe-check grep aborts unannotated under pipefail (still fails); duplicates pass (harmless, not fixed). The first two go to a follow-up fix (T8).
 - L6 (2026-12-12, user): "Cuando acabes todo crea la pr".
+- L8: PR #277 CI: `ansible-lint` failed on yamllint line-length (>160) at ci.yml:187,203 and monitoring/tests/certificates.yaml:76,105. Wrapped with identical behavior (ae4ff1a); ansible-lint 26.11.1 exit 0 locally, promtool 10/10.
 - L7: T8 done (51b418e). All tasks committed; S6 and the live part of S7 are post-release checks (docs/post-release-checks.md, #215 entry).
