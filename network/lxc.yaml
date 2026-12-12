@@ -140,7 +140,8 @@ all:
       secrets:
         - CLOUDFLARE_DNS_API_TOKEN
       # The Proxmox firewall (ADR-0065): only 80 and 443 from the LAN, where
-      # both VPNs arrive masqueraded (ADR-0010), besides Prometheus, which
+      # both VPNs arrive masqueraded (ADR-0010), and 8080 from Prometheus
+      # alone, for Traefik's metrics (#215), besides Alloy's 12345, which
       # the LXC module adds. Its outbound stays open, for Let's Encrypt and
       # the backends in other LXC containers.
       firewall:
@@ -151,6 +152,9 @@ all:
           - source: 192.168.0.0/24
             port: 443
             comment: The shared Traefik, from the LAN (#212)
+          - source: 192.168.0.202
+            port: 8080
+            comment: Traefik's metrics, from Prometheus alone (#215)
       # The routes under homelab.jsisques.net (ADR-0084, #213). Adding a
       # service is one entry here and one deploy: Traefik's routers
       # (network/traefik/traefik/dynamic.yaml.j2) and the AdGuard Home

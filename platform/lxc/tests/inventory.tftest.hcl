@@ -326,15 +326,16 @@ run "traefik_lxc" {
     error_message = "The traefik LXC must declare CLOUDFLARE_DNS_API_TOKEN, the token of the wildcard certificate, and no other key (ADR-0084)."
   }
 
-  # Only 80 and 443 from the LAN, where both VPNs arrive masqueraded; the
-  # LXC module adds Alloy's port for Prometheus. Its outbound stays open,
-  # for Let's Encrypt and the backends (issue #212, ADR-0065).
+  # Only 80 and 443 from the LAN, where both VPNs arrive masqueraded, and
+  # 8080 from Prometheus alone, for Traefik's metrics; the LXC module adds
+  # Alloy's port for Prometheus. Its outbound stays open, for Let's Encrypt
+  # and the backends (issue #212, #215, ADR-0065).
   assert {
     condition = (
-      [for rule in output.hosts["traefik"].firewall.inbound : "${rule.source}:${rule.port}"] == ["192.168.0.0/24:80", "192.168.0.0/24:443"] &&
+      [for rule in output.hosts["traefik"].firewall.inbound : "${rule.source}:${rule.port}"] == ["192.168.0.0/24:80", "192.168.0.0/24:443", "192.168.0.202:8080"] &&
       output.hosts["traefik"].firewall.outbound == null
     )
-    error_message = "The traefik LXC must accept only 80 and 443 from the LAN, and keep its outbound open (issue #212)."
+    error_message = "The traefik LXC must accept only 80 and 443 from the LAN and 8080 from Prometheus, and keep its outbound open (issue #212, #215)."
   }
 }
 
