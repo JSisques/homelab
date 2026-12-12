@@ -5,7 +5,7 @@ groups:
   - name: pilot-merges
     rules:
       # A push to main of a pilot repository by anyone but the owner: a merge
-      # the owner did not make himself. The owner reads it on GitHub and
+      # the owner did not make. The owner reads it on GitHub and
       # acknowledges an expected one with an Alertmanager silence (ADR-0086).
       # The Events API keeps about 90 days of events, so the metric can hold
       # a timestamp older than the alert; it fires only while the latest push
