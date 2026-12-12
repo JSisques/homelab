@@ -73,7 +73,9 @@ tests:
   # The Traefik wildcard on the route and homepage probes, 13 days left (#215).
   - interval: 1m
     input_series:
-      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://proxmox.homelab.jsisques.net/", module="http_2xx", service="proxmox.homelab.jsisques.net"}'
+      - series: "probe_ssl_earliest_cert_expiry{job=\"blackbox\", \
+          instance=\"https://proxmox.homelab.jsisques.net/\", \
+          module=\"http_2xx\", service=\"proxmox.homelab.jsisques.net\"}"
         values: "1123200x15"
       - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://homelab.jsisques.net/", module="http_2xx", service="homelab.jsisques.net"}'
         values: "1123200x15"
@@ -102,7 +104,9 @@ tests:
   # The same wildcard on those probes with 60 days left never fires (#215).
   - interval: 1m
     input_series:
-      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://proxmox.homelab.jsisques.net/", module="http_2xx", service="proxmox.homelab.jsisques.net"}'
+      - series: "probe_ssl_earliest_cert_expiry{job=\"blackbox\", \
+          instance=\"https://proxmox.homelab.jsisques.net/\", \
+          module=\"http_2xx\", service=\"proxmox.homelab.jsisques.net\"}"
         values: "5184000x15"
       - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://homelab.jsisques.net/", module="http_2xx", service="homelab.jsisques.net"}'
         values: "5184000x15"
