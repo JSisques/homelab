@@ -382,12 +382,18 @@ Update each repository in place: find its ruleset id and PUT the file.
 
 ```bash
 for repo in skills portfolio agent-radar; do
-  id=$(gh api "repos/JSisques/$repo/rulesets" --jq '.[] | select(.name | startswith("smith:")) | .id')
-  gh api -X PUT "repos/JSisques/$repo/rulesets/$id" --input ai/pilot-repositories/main-ruleset.json
+  id=$(gh api "repos/JSisques/$repo/rulesets" --jq '.[] | select(.name == "smith: only the owner updates main") | .id')
+  if [ -n "$id" ]; then
+    gh api -X PUT "repos/JSisques/$repo/rulesets/$id" --input ai/pilot-repositories/main-ruleset.json --jq '"\(.name): \(.enforcement)"'
+  else
+    gh api -X POST "repos/JSisques/$repo/rulesets" --input ai/pilot-repositories/main-ruleset.json --jq '"\(.name): \(.enforcement)"'
+  fi
 done
+# Prints, once per repository:
+# smith: only the owner updates main: active
 ```
 
-The very first time there is no ruleset yet: the POST to `repos/JSisques/$repo/rulesets` creates it. The repositories' other rulesets and branch protection are left as they are.
+`portfolio` had no ruleset ([ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md) left applying it to the owner), so the loop creates it there; the others are updated in place. The repositories' other rulesets and branch protection are left as they are.
 
 A direct push to `main` stays rejected: a pull request is required, for the owner and for the work App. The owner merges a pull request with "Squash and merge", with no bypass checkbox. A merge to `main` by anyone but the owner is alerted on Telegram by a check in the monitoring LXC (alert `PilotMainMergedByNonOwner`, see [monitoring](monitoring.md)).
 
