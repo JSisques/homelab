@@ -55,6 +55,12 @@ services:
   homepage:
     image: ghcr.io/gethomepage/homepage:v2.10.0
     restart: unless-stopped
+    # The LXC resolves through the router, which does not know the names under
+    # homelab.jsisques.net: only the AdGuard replicas do. Both replicas, for
+    # failover; the CI keeps them in sync with network/lxc.yaml (#214).
+    dns:
+      - 192.168.0.203
+      - 192.168.0.204
     environment:
       # The only name it answers to; logs to stdout alone, no log files.
       HOMEPAGE_ALLOWED_HOSTS: homelab.jsisques.net

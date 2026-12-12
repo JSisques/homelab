@@ -542,6 +542,14 @@ jobs:
             echo "::error file=network/traefik/compose.yaml::homepage publishes ports; only Traefik may answer from outside the project"
             status=1
           fi
+          # homepage's siteMonitor fetches the route names, which only the
+          # AdGuard replicas resolve: the LXC resolves through the router (#214).
+          dns=$(yq -o=json -I0 '.services.homepage.dns // []' network/traefik/compose.yaml)
+          want=$(yq -o=json -I0 '[.all.hosts["adguard-home-1"].ip, .all.hosts["adguard-home-2"].ip]' network/lxc.yaml)
+          if [ "$dns" != "$want" ]; then
+            echo "::error file=network/traefik/compose.yaml::homepage's dns is '$dns', not the AdGuard replicas $want: siteMonitor cannot resolve the routes"
+            status=1
+          fi
           exit "$status"
       # Traefik, with the configuration from Git and no network, asks its
       # resolver for the wildcard certificate, the bare name included
