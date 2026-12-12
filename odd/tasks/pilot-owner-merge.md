@@ -28,7 +28,7 @@ Design decisions (user chose the homelab exporter, L2):
 | T3 | S5 | `platform/roles/pilot_merges/files/pilot-merges-metrics.py`, `monitoring/pilot-merges/{pyproject.toml,requirements-dev.txt,tests/test_metrics.py}`, `.github/workflows/ci.yml` (PROJECTS), `docs/repository.md` (Python row) | delegated | item 5 (CI list; one project added to the existing loop) | done (RED 3 failed → GREEN 4 passed; real API run exit 0) | 36fac18 |
 | T4 | S5 | `monitoring/monitoring/prometheus/rules/pilot-merges.yaml`, `monitoring/tests/pilot-merges.yaml`, `docs/domains/monitoring.md` | delegated | none | done (RED with broken expressions → GREEN, 11 promtool test files pass) | e79e6b2 |
 | T5 | S5 | `platform/roles/pilot_merges/{tasks/main.yaml,files/pilot-merges-metrics.service,files/pilot-merges-metrics.timer}`, `monitoring/lxc.yaml` | delegated | item 5 (deploy; new role opted in by one LXC) | done (ansible-lint 26.11.1 exit 0; systemd-analyze verify exit 0) | ddb4679 |
-| T6 | S2, S3 | GitHub rulesets of the three repositories | owner / authorized remote | item 2 | pending authorization | |
+| T6 | S2, S3 | GitHub rulesets of the three repositories | owner / authorized remote | item 2 | S2 done (L7); S3 pending owner's manual merge | remote |
 
 ## Log
 
@@ -37,3 +37,6 @@ Design decisions (user chose the homelab exporter, L2):
 - L3: `gh api repos/JSisques/<repo>` → all three `public`. Events API on the three repositories: every `PushEvent` on `refs/heads/main` in the window has actor `JSisques`; smith appears as `jsisques-smith[bot]`.
 - L4: exploration: the ruleset is applied manually (only `docs/domains/ai.md:379-388`), no test covers it. Template for script + timer: `platform/roles/tailscale` (files/, tasks/main.yaml:177-208) with tests in `network/tailscale/tests`. Monitoring LXC has no `lxc_roles`, runs Alloy, has no proxy nor firewall.
 - L5: T1 renamed the ruleset; ADR-0086:18 says "The ruleset is updated in place, under the same name." T2 restored `smith: only the owner updates main` in the JSON and docs.
+- L6: final verify: S1, S4, S5 pass; S2 fail B1 (`portfolio` had no `smith:` ruleset, the documented PUT loop sent an empty id); advisories A1 (`require_extra_approval_for_unattributed_changes` default, check in S3), A2 (one events page), A3 (60 req/h unauthenticated). Regression probes returned for the tests.
+- L7 (2026-12-12): user authorized T6 ("Hazlo si", after T6 and the `portfolio` creation were explained). Backup of the previous rulesets in the session scratchpad. `PUT skills/rulesets/28618475`, `PUT agent-radar/rulesets/28618476`, `POST portfolio/rulesets` → 29362214. Readback: all three `active`, rules `deletion,non_fast_forward,pull_request`, 0 approvals, bypass `RepositoryRole/pull_request`; other rulesets untouched.
+- L8: user asked to open the PR when everything is done ("Cuando tengas todo crea la PR").
