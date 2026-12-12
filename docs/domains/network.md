@@ -479,7 +479,7 @@ The `Traefik config` CI check renders `dynamic.yaml.j2` as the deploy does, and 
 
 ### Routes
 
-One list in Git holds every name behind the shared Traefik ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md); [#213](https://github.com/JSisques/homelab/issues/213)): `routes` of the `traefik` LXC in [`network/lxc.yaml`](../../network/lxc.yaml). The deploy renders from it the router and service of each route in [`dynamic.yaml.j2`](../../network/traefik/traefik/dynamic.yaml.j2), named after the first label of the name, and the rewrite of each name to `192.168.0.210` in the [primary's AdGuard Home file](#configuration), which [sync](#replica) copies to the replica. homepage ([#214](https://github.com/JSisques/homelab/issues/214)) and the blackbox probes ([#215](https://github.com/JSisques/homelab/issues/215)) read the same list, as `hostvars['traefik'].routes` in a template.
+One list in Git holds every name behind the shared Traefik ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md); [#213](https://github.com/JSisques/homelab/issues/213)): `routes` of the `traefik` LXC in [`network/lxc.yaml`](../../network/lxc.yaml). The deploy renders from it the router and service of each route in [`dynamic.yaml.j2`](../../network/traefik/traefik/dynamic.yaml.j2), named after the first label of the name, and the rewrite of each name to `192.168.0.210` in the [primary's AdGuard Home file](#configuration), which [sync](#replica) copies to the replica. homepage ([#214](https://github.com/JSisques/homelab/issues/214)) and the blackbox probes ([#215](https://github.com/JSisques/homelab/issues/215)) read the same list, as `hostvars['traefik'].routes` in [`services.yaml.j2`](../../network/traefik/homepage/services.yaml.j2) and [`prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2).
 
 | Key | Meaning |
 |-----|---------|
@@ -616,6 +616,51 @@ After the release that adds it. They are also listed in [post-release-checks.md]
   ```bash
   nmap -Pn -p- 192.168.0.210 | grep -E '^[0-9]+/'
   # 80/tcp open http, 443/tcp open https, nothing else
+  ```
+
+### Check the probes acceptance criteria
+
+After the release that adds them ([#215](https://github.com/JSisques/homelab/issues/215)). They are also listed in [post-release-checks.md](../post-release-checks.md) until checked. From any machine on the LAN or the VPN, other than Prometheus (`192.168.0.202`) for the last one:
+
+- Every probe is up: one per [route](#routes) of the list without `own_traefik`, and one for the homepage. Each answers `1`:
+
+  ```bash
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=probe_success{job="blackbox", instance=~"https://([a-z0-9-]+\\.)?homelab\\.jsisques\\.net/"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # https://adguard-home-1.homelab.jsisques.net/ 1, https://adguard-home-2.homelab.jsisques.net/ 1,
+  # https://alertmanager.homelab.jsisques.net/ 1, https://grafana.homelab.jsisques.net/ 1,
+  # https://homelab.jsisques.net/ 1, https://prometheus.homelab.jsisques.net/ 1,
+  # https://proxmox.homelab.jsisques.net/ 1: the six routes without own_traefik and the homepage
+  ```
+
+- The Traefik metrics are in Prometheus, scraped from the `metrics` entry point of `8080`:
+
+  ```bash
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=up{job="traefik"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # traefik 1
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=traefik_config_reloads_total{job="traefik"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # traefik <a number>: Traefik answers its metrics
+  ```
+
+- The certificate of those probes has more than 14 days left, so `CertificateExpiringSoon` stays inactive:
+
+  ```bash
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=(probe_ssl_earliest_cert_expiry{instance=~"https://([a-z0-9-]+\\.)?homelab\\.jsisques\\.net/"} - time()) / 86400' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # one line per probe of the first check, each a number of days above 14
+  ```
+
+- A route added to the list is probed after one deploy, and nothing else is edited ([Add a route](#add-a-route)):
+
+  ```bash
+  # Add an entry to routes in network/lxc.yaml, merge and deploy
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=probe_success{instance="https://<new>.homelab.jsisques.net/"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+  # https://<new>.homelab.jsisques.net/ 1: the probe the deploy generated from the list
+  ```
+
+- `8080` of `192.168.0.210` is closed from any machine but Prometheus, which scrapes it in the second check:
+
+  ```bash
+  curl -m 5 http://192.168.0.210:8080/metrics
+  # times out: the firewall of the LXC opens 8080 to Prometheus (192.168.0.202) alone
   ```
 
 ## Egress proxy

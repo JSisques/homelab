@@ -79,7 +79,7 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-dy
 
 - [ ] `https://192.168.0.210/` with `Host: anything.homelab.jsisques.net` presents a valid Let's Encrypt certificate for `*.homelab.jsisques.net`, and a request without a name gets it too.
 - [ ] `http://` is redirected to `https://`.
-- [ ] Ports other than `80` and `443` of `192.168.0.210` are closed.
+- [ ] Ports other than `80` and `443` of `192.168.0.210` are closed, from any machine but Prometheus, which reaches `8080` ([#215](https://github.com/JSisques/homelab/issues/215)).
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-traefik-acceptance-criteria).
 
@@ -98,6 +98,16 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-ro
 - [ ] Setting `homepage: true` on a route adds it to the page with one deploy; removing it removes it.
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-homepage-acceptance-criteria).
+
+### Probes of the shared Traefik ([#215](https://github.com/JSisques/homelab/issues/215))
+
+- [ ] Every probe is up: one per route of the list without `own_traefik`, and one for the homepage, each `1`.
+- [ ] The Traefik metrics are in Prometheus: `up{job="traefik"}` is `1`, and `traefik_config_reloads_total{job="traefik"}` has a value.
+- [ ] The certificate of those probes has more than 14 days left, and `CertificateExpiringSoon` stays inactive.
+- [ ] A route added to the list is probed after one deploy, and nothing else is edited.
+- [ ] Port `8080` of `192.168.0.210` is closed from any machine but Prometheus, which reaches it alone.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-probes-acceptance-criteria).
 
 ### Tailscale alert ([#207](https://github.com/JSisques/homelab/issues/207))
 
