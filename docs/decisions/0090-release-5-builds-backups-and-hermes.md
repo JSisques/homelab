@@ -7,13 +7,15 @@
 
 Release 5 builds Hermes, the personal assistant that [ADR-0058](0058-smith-agent-daemon-and-work-container.md) reserved the name for, and everything Hermes needs before it holds private data: backups of service data, and a backup of the NAS. The pieces are built in this order:
 
-| Order | Piece | Decided by |
-|-------|-------|------------|
-| 1 | The backup policy for service data | [ADR-0091](0091-service-data-backups.md) |
-| 2 | The NAS backup | [ADR-0093](0093-nas-backup-with-snapshots-and-a-usb-copy.md) |
-| 3 | Proxmox Backup Server, and the copy of service data in S3 | [ADR-0092](0092-proxmox-backup-server-vm.md) |
-| 4 | Hermes | [ADR-0094](0094-hermes-personal-assistant.md) |
-| 5 | The gateways that act on Gmail and the NAS for Hermes | [ADR-0095](0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| Order | Piece | Decided by | Issues |
+|-------|-------|------------|--------|
+| 1 | The backup policy for service data | [ADR-0091](0091-service-data-backups.md) | [#286](https://github.com/JSisques/homelab/issues/286), [#294](https://github.com/JSisques/homelab/issues/294) |
+| 2 | The NAS backup | [ADR-0093](0093-nas-backup-with-snapshots-and-a-usb-copy.md) | [#287](https://github.com/JSisques/homelab/issues/287) |
+| 3 | Proxmox Backup Server, and the copy of service data in S3 | [ADR-0092](0092-proxmox-backup-server-vm.md) | [#284](https://github.com/JSisques/homelab/issues/284), [#285](https://github.com/JSisques/homelab/issues/285) |
+| 4 | Hermes | [ADR-0094](0094-hermes-personal-assistant.md) | [#288](https://github.com/JSisques/homelab/issues/288) to [#290](https://github.com/JSisques/homelab/issues/290) |
+| 5 | The gateways that act on Gmail and the NAS for Hermes | [ADR-0095](0095-hermes-gateways-for-gmail-and-the-nas.md) | [#291](https://github.com/JSisques/homelab/issues/291) to [#293](https://github.com/JSisques/homelab/issues/293) |
+
+The backups of service data ([#286](https://github.com/JSisques/homelab/issues/286)) need Proxmox Backup Server ([#284](https://github.com/JSisques/homelab/issues/284), [#285](https://github.com/JSisques/homelab/issues/285)) first, so in practice it is built before them.
 
 Hermes comes last, so it holds no data before its backup exists. The NAS backup comes before Hermes reaches the NAS, as the [open questions](../open-questions.md) required.
 
