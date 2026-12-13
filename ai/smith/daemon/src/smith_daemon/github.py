@@ -391,23 +391,32 @@ class GitHub:
     def issue_branch(self, repo: str, number: int) -> str | None:
         """The branch on GitHub whose name names issue `number`
         (`<type>/<n>-<slug>`, or `smith/<n>` of earlier releases), if any.
-        matching-refs with an empty prefix answers every head, never 404."""
+        matching-refs with an empty prefix answers every head, never 404.
+        The head of a pull request of smith closed without merging is
+        skipped (ADR-0080): the branch of the closed pull request does not
+        block the redo; a push to a name that exists is still refused and
+        blocks."""
         path = f"/repos/{repo}/git/matching-refs/heads/"
         answer, _ = self._send("GET", path, self._auth(repo))
+        candidates: list[str] = []
         for ref in answer or []:
             name = (ref.get("ref") or "").removeprefix("refs/heads/")
             if issue_number(name) == number:
-                return name
-        return None
-
-    def has_smith_pull_request(self, repo: str, number: int) -> bool:
-        """Whether a pull request of smith's app whose head names issue
-        `number` exists, in any state. The owner's own are never smith's."""
+                candidates.append(name)
+        if not candidates:
+            return None
         bot = self.bot_login()
-        return any(
-            _login(item.get("user")) == bot and issue_number(item["head"]["ref"]) == number
-            for item in self._all(f"/repos/{repo}/pulls?state=all&per_page=100", self._auth(repo))
-        )
+        closed = {
+            item["head"]["ref"]
+            for item in self._all(
+                f"/repos/{repo}/pulls?state=closed&per_page=100", self._auth(repo)
+            )
+            if _login(item.get("user")) == bot
+            and item["state"] == "closed"
+            and not item.get("merged_at")
+            and issue_number(item["head"]["ref"]) == number
+        }
+        return next((name for name in candidates if name not in closed), None)
 
     def smith_pull_request(self, repo: str, number: int) -> SmithPullRequest | None:
         """The newest pull request of smith's app whose head names issue

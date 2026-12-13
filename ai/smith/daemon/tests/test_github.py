@@ -361,26 +361,6 @@ def test_smith_pull_requests_carry_what_the_review_queue_reads():
     assert [(c.path, c.line, c.body) for c in pr.review_comments] == [("a.py", 3, "Off by one.")]
 
 
-def test_a_pull_request_of_smith_in_any_state_is_found_by_the_issue_its_head_names():
-    api = installed(FakeAPI())
-    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
-    api.routes[("GET", "/repos/JSisques/skills/pulls?state=all&per_page=100")] = Response(
-        [
-            {"number": 3, "head": {"ref": "feat/8-mine"}, "user": {"login": "JSisques"}},
-            {"number": 4, "head": {"ref": "smith/9"}, "user": {"login": "jsisques-smith[bot]"}},
-        ],
-        link='<https://api.github.com/repos/JSisques/skills/pulls?state=all&page=2>; rel="next"',
-    )
-    api.routes[("GET", "/repos/JSisques/skills/pulls?state=all&page=2")] = [
-        {"number": 5, "head": {"ref": "fix/7-a-bug"}, "user": {"login": "jsisques-smith[bot]"}},
-    ]
-    github = client(api)
-    assert github.has_smith_pull_request("JSisques/skills", 7)
-    assert github.has_smith_pull_request("JSisques/skills", 9)
-    assert not github.has_smith_pull_request("JSisques/skills", 8), "the owner's own"
-    assert not github.has_smith_pull_request("JSisques/skills", 6)
-
-
 def test_an_issue_without_a_pull_request_of_smith_has_none():
     api = installed(FakeAPI())
     api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
@@ -478,16 +458,86 @@ def test_the_newest_pull_request_is_found_across_pages():
 
 def test_the_branch_that_names_an_issue_is_found_among_every_head():
     api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
     api.routes[("GET", "/repos/JSisques/skills/git/matching-refs/heads/")] = [
         {"ref": "refs/heads/main"},
         {"ref": "refs/heads/feature-7"},
         {"ref": "refs/heads/fix/7-a-bug"},
         {"ref": "refs/heads/smith/9"},
     ]
+    api.routes[("GET", "/repos/JSisques/skills/pulls?state=closed&per_page=100")] = []
     github = client(api)
     assert github.issue_branch("JSisques/skills", 7) == "fix/7-a-bug"
     assert github.issue_branch("JSisques/skills", 9) == "smith/9"
     assert github.issue_branch("JSisques/skills", 8) is None
+
+
+def test_the_branch_of_a_pull_request_of_smith_closed_without_merging_is_skipped():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    repo = "/repos/JSisques/skills"
+    api.routes[("GET", f"{repo}/git/matching-refs/heads/")] = [
+        {"ref": "refs/heads/main"},
+        {"ref": "refs/heads/feat/7-closed"},
+        {"ref": "refs/heads/feat/7-kept"},
+    ]
+    api.routes[("GET", f"{repo}/pulls?state=closed&per_page=100")] = [
+        {"number": 4, "state": "closed", "head": {"ref": "feat/7-closed"},
+         "user": {"login": "jsisques-smith[bot]"}},
+    ]
+    assert client(api).issue_branch("JSisques/skills", 7) == "feat/7-kept"
+
+
+def test_the_only_branch_of_an_issue_closed_with_its_pull_request_of_smith_leaves_none():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    repo = "/repos/JSisques/skills"
+    api.routes[("GET", f"{repo}/git/matching-refs/heads/")] = [
+        {"ref": "refs/heads/feat/7-closed"},
+    ]
+    api.routes[("GET", f"{repo}/pulls?state=closed&per_page=100")] = [
+        {"number": 4, "state": "closed", "head": {"ref": "feat/7-closed"},
+         "user": {"login": "jsisques-smith[bot]"}},
+    ]
+    assert client(api).issue_branch("JSisques/skills", 7) is None
+
+
+def test_the_branch_of_a_merged_pull_request_of_smith_still_blocks():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    repo = "/repos/JSisques/skills"
+    api.routes[("GET", f"{repo}/git/matching-refs/heads/")] = [
+        {"ref": "refs/heads/feat/7-live"},
+    ]
+    api.routes[("GET", f"{repo}/pulls?state=closed&per_page=100")] = [
+        {"number": 4, "state": "closed", "merged_at": "2026-12-01T10:00:00Z",
+         "head": {"ref": "feat/7-live"}, "user": {"login": "jsisques-smith[bot]"}},
+    ]
+    assert client(api).issue_branch("JSisques/skills", 7) == "feat/7-live"
+
+
+def test_the_branch_of_a_pull_request_of_the_owner_closed_still_blocks():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    repo = "/repos/JSisques/skills"
+    api.routes[("GET", f"{repo}/git/matching-refs/heads/")] = [
+        {"ref": "refs/heads/feat/7-live"},
+    ]
+    api.routes[("GET", f"{repo}/pulls?state=closed&per_page=100")] = [
+        {"number": 4, "state": "closed", "head": {"ref": "feat/7-live"},
+         "user": {"login": "JSisques"}},
+    ]
+    assert client(api).issue_branch("JSisques/skills", 7) == "feat/7-live"
+
+
+def test_no_pulls_are_read_when_no_branch_names_the_issue():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/repos/JSisques/skills/git/matching-refs/heads/")] = [
+        {"ref": "refs/heads/main"},
+        {"ref": "refs/heads/feature-7"},
+    ]
+    assert client(api).issue_branch("JSisques/skills", 7) is None
+    assert not [s for s in api.seen if "pulls" in s[1]]
 
 
 def test_the_identity_is_the_users_name_and_noreply_email():
