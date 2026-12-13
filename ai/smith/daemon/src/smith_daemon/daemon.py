@@ -17,7 +17,7 @@ from typing import Protocol
 
 from smith_daemon.github import GitHubError
 from smith_daemon.logs import about, fields
-from smith_daemon.model import Comment, Event, Issue
+from smith_daemon.model import Comment, Event, Issue, SmithPullRequest
 from smith_daemon.rules import (
     BLOCKED,
     LABEL,
@@ -25,6 +25,7 @@ from smith_daemon.rules import (
     change_reason,
     judge,
     owner_approved,
+    redo_allowed,
     work_prompt,
 )
 
@@ -49,7 +50,7 @@ class GitHubPort(Protocol):
     def add_label(self, repo: str, number: int, label: str) -> None: ...
     def remove_label(self, repo: str, number: int, label: str) -> None: ...
     def comment(self, repo: str, number: int, body: str) -> None: ...
-    def has_smith_pull_request(self, repo: str, number: int) -> bool: ...
+    def smith_pull_request(self, repo: str, number: int) -> SmithPullRequest | None: ...
 
 
 class Worker(Protocol):
@@ -231,8 +232,10 @@ class Daemon:
             )
             return False
         # The pull request was opened, and a write after it failed: its work
-        # is done, never run again.
-        if self.github.has_smith_pull_request(repo, issue.number):
+        # is done, never run again. A pull request the owner closed and
+        # relabelled is a redo, not done work (ADR-0080).
+        pull_request = self.github.smith_pull_request(repo, issue.number)
+        if pull_request is not None and not redo_allowed(pull_request, events, self.owner):
             self.github.remove_label(repo, issue.number, WORKING)
             log.info("done %s: it has a pull request of smith", _ref(issue))
             return False
@@ -259,7 +262,7 @@ class Daemon:
             issue,
             self.github.issue_events(issue.repo, issue.number),
             self.owner,
-            smith_pull_request=self.github.has_smith_pull_request(issue.repo, issue.number),
+            smith_pull_request=self.github.smith_pull_request(issue.repo, issue.number),
         )
         if verdict.accepted:
             if BLOCKED in issue.labels:
