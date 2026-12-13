@@ -1,0 +1,15 @@
+# Every 5 minutes, so a non-owner merge of the pilot repositories alerts
+# within 5 minutes plus the scrape interval (ADR-0086, #235). AccuracySec is
+# lowered from its default of one minute, as for tailscale-metrics.timer.
+# Installed by the pilot_merges role.
+[Unit]
+Description=Publish the latest non-owner update of the pilot repositories, every 5 minutes
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/monitoring.md#pilot-repositories-alerts
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=1s
+Unit=pilot-merges-metrics.service
+
+[Install]
+WantedBy=timers.target

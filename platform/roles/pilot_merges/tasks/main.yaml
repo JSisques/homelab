@@ -1,0 +1,48 @@
+# The merge check of the pilot repositories (ADR-0086, #235): a stdlib-only
+# script of the monitoring LXC that reads the public GitHub Events API of the
+# three repositories, without a token, and writes the latest non-owner update
+# to the textfile directory of the LXC's Alloy. Applied by platform/base.yaml
+# to the LXC that lists it in lxc_roles. Every task is idempotent: a second
+# run reports no changes.
+#
+# The check runs neither in the smith LXC nor with smith's credentials
+# (ADR-0086): the monitoring LXC has direct outbound internet, no egress
+# proxy, and the script needs no secret.
+
+# The latest non-owner update of the pilot repositories as textfile metrics
+# (ADR-0086, #235), like the tailscale connection state. The script runs as
+# root, like the other collectors, and writes pilot-merges.prom to the
+# textfile directory the base role's Alloy created, so Alloy publishes it
+# with the rest of the LXC's metrics.
+- name: Install the metrics collector
+  ansible.builtin.copy:
+    src: pilot-merges-metrics.py
+    dest: /usr/local/sbin/pilot-merges-metrics
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the metrics units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - pilot-merges-metrics.service
+    - pilot-merges-metrics.timer
+
+# Only the timer is started: it starts the service every 5 minutes.
+- name: Start the metrics timer, now and at every boot
+  ansible.builtin.systemd_service:
+    name: pilot-merges-metrics.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+
+# One run now, as root like the service, so the run fails if the script
+# does. It only rewrites pilot-merges.prom with the current state.
+- name: Check the metrics are published
+  ansible.builtin.command: /usr/local/sbin/pilot-merges-metrics
+  changed_when: false

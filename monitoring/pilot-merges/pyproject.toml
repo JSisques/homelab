@@ -1,0 +1,20 @@
+# The pilot merge check of ADR-0086 (#235): a stdlib-only script that reads
+# the GitHub Events API of the pilot repositories and reports the latest
+# update of main by anyone other than the owner. It adds no dependency.
+[project]
+name = "pilot-merges-check"
+version = "0.0.0"
+description = "Reports the latest non-owner update of main of the pilot repositories."
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "PTH"]

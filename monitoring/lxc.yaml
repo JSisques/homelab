@@ -9,6 +9,10 @@ all:
       cores: 2
       memory: 4096
       disk: 32
+      # The pilot merge check (ADR-0086, #235): it never runs in the smith
+      # LXC nor with smith's credentials.
+      lxc_roles:
+        - pilot_merges
       # Read by Alertmanager (docs/domains/monitoring.md#alertmanager) and
       # Grafana (docs/domains/monitoring.md#grafana).
       secrets:

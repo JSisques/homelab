@@ -1,0 +1,26 @@
+# Publishes the latest non-owner update of the pilot repositories in
+# pilot-merges.prom, in the textfile directory of the LXC's Alloy (ADR-0086,
+# #235). Started by pilot-merges-metrics.timer; installed by the pilot_merges
+# role.
+[Unit]
+Description=Publish the latest non-owner update of the pilot repositories
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/monitoring.md#pilot-repositories-alerts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pilot-merges-metrics
+# A oneshot unit has no start timeout by default, and the script's 20 seconds
+# apply per socket operation: a run stalled on a slow answer is stopped, so
+# the next run of the timer can start.
+TimeoutStartSec=2min
+# Root, only to write the textfile directory of Alloy, which only root can.
+# The rest of the file system is read-only to it: it writes only
+# pilot-merges.prom there, for the alerts of ADR-0086 (#235). It needs no
+# secret: the public GitHub API is read without a token.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/alloy/textfile
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

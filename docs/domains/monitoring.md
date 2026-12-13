@@ -713,6 +713,19 @@ ssh root@192.168.0.200 'pct exec 202 -- docker start services-loki-1'
 # Telegram: the resolution, within about 5 minutes
 ```
 
+## Pilot repositories alerts
+
+Prometheus alerts when someone other than the owner pushes to `main` of one of the [pilot repositories](ai.md#protect-main-of-the-pilot-repositories), and when the check that reads them stops ([ADR-0086](../decisions/0086-owner-merges-pilot-pull-requests-without-bypass.md), [#235](https://github.com/JSisques/homelab/issues/235)). The check is a systemd timer of the monitoring LXC that reads the public GitHub Events API of the three repositories, without a token, every 5 minutes: it runs neither in the smith LXC nor with smith's credentials. The rules are in [`rules/pilot-merges.yaml`](../../monitoring/monitoring/prometheus/rules/pilot-merges.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `monitoring`, plus `repository` and `actor` for `PilotMainMergedByNonOwner`, one alert per repository and actor; `PilotMergeCheckStale` is a single alert.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `PilotMainMergedByNonOwner` | `time() - pilot_merges_non_owner_push_timestamp_seconds{job="alloy", instance="monitoring"} < 7 * 86400` | None | The latest push to `main` of a pilot repository by anyone but the owner is less than 7 days old. A merge of a smith pull request shows the actor `jsisques-smith[bot]`. The Events API keeps about 90 days of events, so an older push never fires it. It resolves once the push is 7 days old |
+| `PilotMergeCheckStale` | `time() - pilot_merges_last_success_timestamp_seconds{job="alloy", instance="monitoring"} > 1800`, or `absent()` of the same series | 10 minutes | No run of the check has succeeded for over 30 minutes: the timer stopped, or GitHub cannot be read. Also when the metric is missing, before the first run or while the monitoring LXC is not scraped. The next successful run resolves it |
+
+The timer runs every 5 minutes, so 30 minutes are 6 failed runs in a row, and the 10 minutes of `for` keep a Prometheus restart or one missed scrape from firing the stale alert. An expected alert, a merge the owner knows of, is acknowledged with an Alertmanager silence matching its `alertname` and `repository`, while the owner reads the merge on GitHub.
+
+Its unit tests, [`monitoring/tests/pilot-merges.yaml`](../../monitoring/tests/pilot-merges.yaml), cover a non-owner push an hour old that fires naming the repository and the actor, a push exactly 7 and 8 days old that never fires, a check that runs every 5 minutes that never fires, a last success stuck an hour old that fires only after the 10 minutes of `for`, and a missing metric that fires once the `for` has passed.
+
 ## Dead man's switch
 
 Alerts when the homelab cannot alert: the monitoring LXC, Prometheus, Alertmanager, the host, the power or the internet connection is down ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0047](../decisions/0047-monitoring-stack.md)). Prometheus has an alert that always fires, `Watchdog`, and Alertmanager sends it to the ping URL of a [Healthchecks.io](https://healthchecks.io) check at a fixed interval. When the pings stop, Healthchecks.io alerts the owner on Telegram, without going through the homelab.

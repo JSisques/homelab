@@ -159,7 +159,7 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-backup-accep
 
 ### smith credentials ([#150](https://github.com/JSisques/homelab/issues/150))
 
-- [ ] In `portfolio`, the work App pushes a branch and opens a pull request, but cannot push to `main`, nor merge, before or after the owner approves ([the commands](domains/ai.md#check-the-credentials-acceptance-criteria)). It needs the `smith: only the owner updates main` ruleset first ([Protect main of the pilot repositories](domains/ai.md#protect-main-of-the-pilot-repositories)): `portfolio` has only its own `protect-main`, which asks for no approval.
+- [ ] In `portfolio`, the work App pushes a branch and opens a pull request, but cannot push to `main` ([the commands](domains/ai.md#check-the-credentials-acceptance-criteria)). It needs the `smith: only the owner updates main` ruleset first ([Protect main of the pilot repositories](domains/ai.md#protect-main-of-the-pilot-repositories)): a pull request is required with no approval, the owner squash-merges without bypass, direct pushes are rejected for the owner and the work App, and a merge to `main` by anyone but the owner is alerted on Telegram.
 
 ### smith runs the work container ([#153](https://github.com/JSisques/homelab/issues/153))
 
