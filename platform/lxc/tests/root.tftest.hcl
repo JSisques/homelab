@@ -14,3 +14,24 @@ mock_provider "tailscale" {}
 run "repository_inventories" {
   command = plan
 }
+
+# The tailnet policy is the file in Git (ADR-0082), and the split DNS resolves
+# homelab.jsisques.net with the two AdGuard replicas (ADR-0056, ADR-0060).
+run "tailscale" {
+  command = plan
+
+  assert {
+    condition     = tailscale_acl.policy.acl == file("network/tailscale/policy.json")
+    error_message = "The tailscale_acl must read the policy file network/tailscale/policy.json."
+  }
+
+  assert {
+    condition     = tailscale_dns_split_nameservers.homelab.domain == "homelab.jsisques.net"
+    error_message = "The split DNS must resolve homelab.jsisques.net (ADR-0056, ADR-0060)."
+  }
+
+  assert {
+    condition     = toset(tailscale_dns_split_nameservers.homelab.nameservers) == toset(["192.168.0.203", "192.168.0.204"])
+    error_message = "The split DNS must use exactly the two AdGuard replicas as nameservers (ADR-0056, ADR-0060)."
+  }
+}
