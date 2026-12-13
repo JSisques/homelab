@@ -8,7 +8,16 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
-from smith_daemon.model import CheckRun, Comment, Event, Issue, PullRequest, Review, ReviewComment
+from smith_daemon.model import (
+    CheckRun,
+    Comment,
+    Event,
+    Issue,
+    PullRequest,
+    Review,
+    ReviewComment,
+    SmithPullRequest,
+)
 
 LABEL = "smith"
 WORKING = "smith:working"
@@ -117,19 +126,50 @@ def owner_approved(issue: Issue, events: list[Event], owner: str) -> bool:
     return BLOCKED not in issue.labels or blocked is None or blocked.at < applied.at
 
 
+def redo_allowed(pull_request: SmithPullRequest, events: list[Event], owner: str) -> bool:
+    """Whether the owner closed `pull_request` without merging and applied
+    `smith` again after the close (ADR-0080): only then may the issue be
+    taken again."""
+    if pull_request.state != "closed" or pull_request.closed_by != owner:
+        return False
+    if pull_request.closed_at is None:
+        return False
+    applied = last_labelled(events, LABEL)
+    return applied is not None and applied.actor == owner and applied.at > pull_request.closed_at
+
+
 def judge(
     issue: Issue,
     events: list[Event],
     owner: str,
-    smith_pull_request: bool = False,
+    smith_pull_request: SmithPullRequest | None = None,
 ) -> Verdict:
-    """Whether smith may take `issue`, from its labels, events and body. An
-    issue with a pull request of smith (any state) is not taken again."""
-    if smith_pull_request:
-        return Verdict(
-            False,
-            ignore_reason=f"a pull request of smith for #{issue.number} already exists",
-        )
+    """Whether smith may take `issue`, from its labels, events, body and the
+    newest pull request of smith for it (ADR-0080). An open or merged pull
+    request, or one closed by anyone but the owner, or closed by the owner
+    without `smith` applied again after the close, is not taken again."""
+    if smith_pull_request is not None and not redo_allowed(smith_pull_request, events, owner):
+        pr = smith_pull_request
+        if pr.state == "open":
+            reason = f"a pull request of smith for #{issue.number} already exists"
+        elif pr.state == "merged":
+            reason = f"pull request #{pr.number} of smith for #{issue.number} was merged"
+        elif not pr.closed_by:
+            reason = (
+                f"pull request #{pr.number} of smith for #{issue.number} was closed, "
+                f"but who closed it is unknown"
+            )
+        elif pr.closed_by != owner:
+            reason = (
+                f"pull request #{pr.number} of smith for #{issue.number} was closed "
+                f"by @{pr.closed_by}, not by @{owner}"
+            )
+        else:
+            reason = (
+                f"pull request #{pr.number} of smith for #{issue.number} was closed "
+                f"by @{owner}; apply `{LABEL}` again to redo it"
+            )
+        return Verdict(False, ignore_reason=reason)
     applied = last_labelled(events, LABEL)
     if applied is None or applied.actor != owner:
         who = applied.actor if applied else "nobody"

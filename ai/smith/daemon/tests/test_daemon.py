@@ -7,7 +7,7 @@ import pytest
 from conftest import OWNER, STRANGER, FakeGitHub, at
 
 from smith_daemon.daemon import Daemon, Job
-from smith_daemon.model import Comment, Event, Issue
+from smith_daemon.model import Comment, Event, Issue, SmithPullRequest
 
 
 @dataclass
@@ -349,3 +349,41 @@ def test_a_github_error_is_logged_and_waits_the_interval(github, caplog):
     daemon(github, Recorder()).serve(interval=300, sleep=sleeps.append, cycles=1)
     assert sleeps == [300]
     assert "502" in caplog.text
+
+
+def test_an_issue_whose_pull_request_was_closed_and_relabelled_is_taken_again(github):
+    github.add_issue(1)
+    github.events[("JSisques/skills", 1)].append(
+        Event(kind="labeled", actor=OWNER, at=at(3), label="smith")
+    )
+    github.pull_request_of[("JSisques/skills", 1)] = SmithPullRequest(
+        number=9, head="smith/1", state="closed", closed_by=OWNER, closed_at=at(2)
+    )
+    recorder = Recorder()
+    daemon(github, recorder).run_once()
+    assert ("add_label", "JSisques/skills", 1, "smith:working") in github.writes
+    assert recorder.ran[0][0] == "issue"
+
+
+@pytest.mark.parametrize("state", ["closed", "open", "merged"])
+def test_a_working_issue_is_dropped_when_done_but_not_for_a_redo(github, state):
+    github.add_issue(1, labels=("smith:working",))
+    github.events[("JSisques/skills", 1)].append(
+        Event(kind="labeled", actor=OWNER, at=at(3), label="smith")
+    )
+    if state == "closed":
+        github.pull_request_of[("JSisques/skills", 1)] = SmithPullRequest(
+            number=9, head="smith/1", state="closed", closed_by=OWNER, closed_at=at(2)
+        )
+    else:
+        github.pull_request_of[("JSisques/skills", 1)] = SmithPullRequest(
+            number=9, head="smith/1", state=state
+        )
+    recorder = Recorder()
+    daemon(github, recorder).run_once()
+    if state == "closed":
+        assert ("remove_label", "JSisques/skills", 1, "smith:working") not in github.writes
+        assert recorder.ran[0][0] == "issue"
+    else:
+        assert ("remove_label", "JSisques/skills", 1, "smith:working") in github.writes
+        assert recorder.ran == []

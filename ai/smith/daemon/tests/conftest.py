@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from smith_daemon.model import Comment, Event, Issue
+from smith_daemon.model import Comment, Event, Issue, SmithPullRequest
 
 OWNER = "JSisques"
 STRANGER = "mallory"
@@ -41,9 +41,16 @@ class FakeGitHub:
     clock: int = 1000
     # (repo, issue number) of the issues with a `smith/<n>` pull request.
     smith_pull_requests_of: set[tuple[str, int]] = field(default_factory=set)
+    # Explicit newest pull requests of smith, by (repo, issue number).
+    pull_request_of: dict[tuple[str, int], SmithPullRequest] = field(default_factory=dict)
 
-    def has_smith_pull_request(self, repo: str, number: int) -> bool:
-        return (repo, number) in self.smith_pull_requests_of
+    def smith_pull_request(self, repo: str, number: int) -> SmithPullRequest | None:
+        explicit = self.pull_request_of.get((repo, number))
+        if explicit is not None:
+            return explicit
+        if (repo, number) in self.smith_pull_requests_of:
+            return SmithPullRequest(number=0, head=f"smith/{number}", state="open")
+        return None
 
     def add_issue(
         self,

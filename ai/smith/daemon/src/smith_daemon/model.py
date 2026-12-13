@@ -58,6 +58,19 @@ class ReviewComment:
 
 
 @dataclass(frozen=True)
+class SmithPullRequest:
+    """The newest pull request of smith's app for an issue (ADR-0080):
+    `state` is "open", "merged", or "closed" without merging, with who
+    closed it and when when it was closed without merging."""
+
+    number: int
+    head: str
+    state: str
+    closed_by: str = ""
+    closed_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class PullRequest:
     repo: str
     number: int

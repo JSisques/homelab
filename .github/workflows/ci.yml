@@ -2146,7 +2146,9 @@ jobs:
       # attempts without the token. Then it runs the issue (ADR-0070), up to
       # its pull request, tells the owner on a fake Telegram API, and logs
       # one JSON object per line, with the issue and the run's tokens
-      # (ADR-0071).
+      # (ADR-0071). It skips the issue while its pull request is open, and
+      # redoes it when the owner closes that pull request without merging
+      # and applies smith again, into a new pull request (ADR-0080).
       - name: Apply the smith_daemon role and check the daemon
         run: |
           role=platform/roles/smith_daemon/tasks/main.yaml
@@ -2164,8 +2166,16 @@ jobs:
           BODY = "### Goal\n\nx\n\n### Acceptance criteria\n\n- [ ] y\n\n### Out of scope\n\nz\n"
           labels = {1: {"smith"}, 2: {"smith"}}
           appliers = {1: "JSisques", 2: "mallory"}
-          # The pull requests smith opened: head ref -> number.
+          # The pull requests smith opened: head ref -> its number, its state
+          # and when it was merged (ADR-0080).
           pulls = {}
+          # The events of each issue and of each pull request, in the order
+          # they happened; the timeline of a number replies its own.
+          events = {
+              n: [{"event": "labeled", "actor": {"login": appliers[n]},
+                   "created_at": "2026-12-01T09:10:00Z", "label": {"name": "smith"}}]
+              for n in (1, 2)
+          }
 
           class Handler(BaseHTTPRequestHandler):
               def reply(self, payload, status=200):
@@ -2197,14 +2207,21 @@ jobs:
                   if url.path == "/repos/JSisques/skills":
                       return self.reply({"default_branch": "main"})
                   if url.path == "/repos/JSisques/skills/git/matching-refs/heads/":
-                      # Asked before a run: no branch names an issue yet.
-                      return self.reply([])
+                      # The branches smith pushed: the head of every pull
+                      # request, so the old branch of a closed pull request
+                      # still exists during the redo (ADR-0080).
+                      return self.reply([{"ref": f"refs/heads/{head}"} for head in pulls])
                   if url.path == "/repos/JSisques/skills/pulls":
-                      if parse_qs(url.query).get("state") == ["all"]:
-                          return self.reply([
-                              {"number": n, "head": {"ref": head}, "user": {"login": "jsisques-smith[bot]"}}
-                              for head, n in pulls.items()
-                          ])
+                      wanted = parse_qs(url.query).get("state")
+                      items = [
+                          {"number": pr["number"], "head": {"ref": head}, "state": pr["state"],
+                           "merged_at": pr["merged_at"], "user": {"login": "jsisques-smith[bot]"}}
+                          for head, pr in pulls.items()
+                      ]
+                      if wanted == ["all"]:
+                          return self.reply(items)
+                      if wanted == ["closed"]:
+                          return self.reply([item for item in items if item["state"] == "closed"])
                       # The review queue is checked by the daemon's tests.
                       return self.reply([])
                   if url.path == "/repos/JSisques/skills/issues":
@@ -2216,8 +2233,9 @@ jobs:
                           for n, names in labels.items() if wanted in names
                       ])
                   if parts[-1] == "timeline":
-                      return self.reply([{"event": "labeled", "actor": {"login": appliers[int(parts[-2])]},
-                                          "created_at": "2026-12-01T09:10:00Z", "label": {"name": "smith"}}])
+                      # Every number replies its own events: the issues keep
+                      # their labeled event, the pull requests theirs.
+                      return self.reply(events.get(int(parts[-2]), []))
                   if parts[-1] == "comments":
                       return self.reply([])
                   self.reply({"message": "Not Found"}, 404)
@@ -2234,6 +2252,19 @@ jobs:
                       if parts[-1] == "sendMessage":
                           return self.reply({"ok": True, "result": {"message_id": 1}})
                       return self.reply({"ok": False, "description": "Not Found"}, 404)
+                  if url.path == "/ci/redo":
+                      # The run's own control, not a GitHub call, so it is
+                      # not recorded: the owner closes the pull request
+                      # without merging and applies smith again after the
+                      # close, both by JSisques (ADR-0080).
+                      pulls["feat/1-say-hello"]["state"] = "closed"
+                      pulls["feat/1-say-hello"]["merged_at"] = None
+                      events[51].append({"event": "closed", "actor": {"login": "JSisques"},
+                                         "created_at": "2026-12-02T10:00:00Z"})
+                      events[1].append({"event": "labeled", "actor": {"login": "JSisques"},
+                                        "created_at": "2026-12-02T10:05:00Z", "label": {"name": "smith"}})
+                      labels[1].add("smith")
+                      return self.reply({"ok": True})
                   self.record(body)
                   if url.path == "/app/installations/1/access_tokens":
                       return self.reply({"token": "ghs_ci_secret", "expires_at": "2099-01-01T00:00:00Z"}, 201)
@@ -2245,8 +2276,10 @@ jobs:
                       labels[int(parts[-2])] |= set(body["labels"])
                       return self.reply([{"name": name} for name in body["labels"]])
                   if url.path == "/repos/JSisques/skills/pulls":
-                      pulls[body["head"]] = 51
-                      return self.reply({"number": 51}, 201)
+                      number = max([pr["number"] for pr in pulls.values()], default=50) + 1
+                      pulls[body["head"]] = {"number": number, "state": "open", "merged_at": None}
+                      events[number] = []
+                      return self.reply({"number": number}, 201)
                   if parts[-1] in ("requested_reviewers", "comments"):
                       return self.reply({"id": 1}, 201)
                   self.reply({"message": "Not Found"}, 404)
@@ -2352,9 +2385,19 @@ jobs:
           fi
           if [ "$1" = run ]; then
             work=$(printf '%s\n' "$@" | sed -n 's|^\(.*\):/workspace$|\1|p')
+            # The second run commits another subject, so the redo opens its
+            # pull request from a branch name that does not exist yet and
+            # the push is not refused (ADR-0074, ADR-0080).
+            count=$(cat /var/lib/smith-daemon/fake-docker.runs 2>/dev/null || echo 0)
+            count=$((count + 1))
+            echo "$count" > /var/lib/smith-daemon/fake-docker.runs
             echo hello > "$work/hello.txt"
             git -C "$work" add hello.txt
-            git -C "$work" commit -qm "feat: say hello"
+            if [ "$count" = 1 ]; then
+              git -C "$work" commit -qm "feat: say hello"
+            else
+              git -C "$work" commit -qm "feat: say hello again"
+            fi
             echo "run finished"
             # The entrypoint's last line: the run's tokens (ADR-0071).
             echo 'smith-usage: {"sessions":2,"subagents":1,"steps":3,"tokens":{"input":100,"output":20,"reasoning":0,"cache":{"read":800,"write":80}},"cost":0}'
@@ -2558,6 +2601,52 @@ jobs:
           fi
           if [ "$(docker exec smith systemctl is-active smith-heartbeat.timer)" != active ]; then
             echo "::error file=platform/roles/smith_daemon/files/smith-heartbeat.timer::the heartbeat timer is not active"
+            status=1
+          fi
+          # The redo (ADR-0080, #203): while the pull request is open the
+          # issue is skipped with its reason and taken only once; when the
+          # owner closes it without merging and applies smith again, the
+          # issue is taken again and the new run opens a new pull request
+          # from its own new branch, although the old branch still exists.
+          skipped='^INFO skipped JSisques/skills#1: a pull request of smith for #1 already exists$'
+          for _ in $(seq 90); do
+            journal | grep -q "$skipped" && break
+            sleep 1
+          done
+          if ! journal | grep -q "$skipped"; then
+            journal | tail -n 20
+            echo "::error file=$code::the open pull request did not make the daemon skip the issue with its reason"
+            status=1
+          fi
+          if [ "$(journal | grep -c '^INFO taken JSisques/skills#1$')" != 1 ]; then
+            echo "::error file=$code::the issue with an open pull request was not taken exactly once before the redo"
+            status=1
+          fi
+          docker exec github python -c \
+            'import urllib.request; urllib.request.urlopen(urllib.request.Request("http://localhost:8080/ci/redo", method="POST"), timeout=5).read()' >/dev/null
+          for _ in $(seq 90); do
+            journal | grep -q '^INFO opened JSisques/skills#52 for JSisques/skills#1$' && break
+            sleep 1
+          done
+          if ! journal | grep -q '^INFO opened JSisques/skills#52 for JSisques/skills#1$'; then
+            journal | tail -n 30
+            echo "::error file=$code::the issue the owner closed and relabelled was not redone into a new pull request"
+            status=1
+          fi
+          if [ "$(journal | grep -c '^INFO taken JSisques/skills#1$')" != 2 ]; then
+            echo "::error file=$code::the redo did not take the issue exactly one more time"
+            status=1
+          fi
+          if ! jq -e 'select(.method == "POST" and .path == "/repos/JSisques/skills/pulls"
+                and .body.head == "feat/1-say-hello-again" and .body.base == "main"
+                and (.body.body | startswith("Closes #1")))' "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
+            echo "::error file=$worker::the redo did not open a pull request from feat/1-say-hello-again"
+            status=1
+          fi
+          if jq -e 'select(.method == "POST" and .path == "/repos/JSisques/skills/issues/1/comments"
+                and (.body.body | contains("already exists without a pull request")))' \
+            "$RUNNER_TEMP/github/calls.jsonl" >/dev/null; then
+            echo "::error file=$worker::the old branch of the closed pull request blocked the redo"
             status=1
           fi
           exit "$status"

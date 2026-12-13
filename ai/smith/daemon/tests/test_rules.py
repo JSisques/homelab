@@ -2,7 +2,16 @@
 
 from conftest import BOT, COMPLETE_BODY, OWNER, STRANGER, at
 
-from smith_daemon.model import CheckRun, Comment, Event, Issue, PullRequest, Review, ReviewComment
+from smith_daemon.model import (
+    CheckRun,
+    Comment,
+    Event,
+    Issue,
+    PullRequest,
+    Review,
+    ReviewComment,
+    SmithPullRequest,
+)
 from smith_daemon.rules import (
     ReviewJob,
     attempt_number,
@@ -197,10 +206,110 @@ def test_a_comment_edited_by_someone_else_is_filtered_out():
 
 
 def test_an_issue_with_a_smith_pull_request_is_ignored():
-    verdict = judge(issue(), [labelled()], OWNER, smith_pull_request=True)
+    verdict = judge(
+        issue(),
+        [labelled()],
+        OWNER,
+        smith_pull_request=SmithPullRequest(number=9, head="smith/7", state="open"),
+    )
     assert not verdict.accepted
     assert verdict.block_reason is None
     assert verdict.ignore_reason == "a pull request of smith for #7 already exists"
+
+
+def test_an_issue_with_a_merged_pull_request_of_smith_is_ignored():
+    verdict = judge(
+        issue(),
+        [labelled()],
+        OWNER,
+        smith_pull_request=SmithPullRequest(number=9, head="smith/7", state="merged"),
+    )
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert "#9" in verdict.ignore_reason
+
+
+def test_an_issue_whose_pull_request_the_owner_closed_and_relabelled_is_taken_again():
+    events = [labelled(minute=1), labelled(minute=4)]
+    closed = SmithPullRequest(
+        number=9, head="smith/7", state="closed", closed_by=OWNER, closed_at=at(2)
+    )
+    assert judge(issue(), events, OWNER, smith_pull_request=closed).accepted
+
+
+def test_an_issue_whose_pull_request_someone_else_closed_is_ignored():
+    closed = SmithPullRequest(
+        number=9, head="smith/7", state="closed", closed_by=STRANGER, closed_at=at(2)
+    )
+    verdict = judge(issue(), [labelled()], OWNER, smith_pull_request=closed)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert "#9" in verdict.ignore_reason
+    assert "mallory" in verdict.ignore_reason
+
+
+def test_an_issue_whose_pull_request_the_owner_closed_without_relabelling_is_ignored():
+    closed = SmithPullRequest(
+        number=9, head="smith/7", state="closed", closed_by=OWNER, closed_at=at(2)
+    )
+    verdict = judge(issue(), [labelled(minute=1)], OWNER, smith_pull_request=closed)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert "#9" in verdict.ignore_reason
+
+
+def test_an_issue_relabelled_by_someone_else_after_the_close_is_ignored():
+    events = [labelled(minute=1), labelled(by=STRANGER, minute=4)]
+    closed = SmithPullRequest(
+        number=9, head="smith/7", state="closed", closed_by=OWNER, closed_at=at(2)
+    )
+    verdict = judge(issue(), events, OWNER, smith_pull_request=closed)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert "#9" in verdict.ignore_reason
+
+
+def test_a_relabel_in_the_same_instant_as_the_close_is_not_a_redo():
+    events = [labelled(minute=1), labelled(minute=2)]
+    closed = SmithPullRequest(
+        number=9, head="smith/7", state="closed", closed_by=OWNER, closed_at=at(2)
+    )
+    verdict = judge(issue(), events, OWNER, smith_pull_request=closed)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert "#9" in verdict.ignore_reason
+
+
+def test_a_close_with_no_timeline_event_is_not_a_redo_and_names_no_closer():
+    closed = SmithPullRequest(number=9, head="smith/7", state="closed")
+    verdict = judge(issue(), [labelled(minute=4)], OWNER, smith_pull_request=closed)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert verdict.ignore_reason == (
+        "pull request #9 of smith for #7 was closed, but who closed it is unknown"
+    )
+    assert "@," not in verdict.ignore_reason
+
+
+def test_a_merged_pull_request_is_never_redone_even_when_relabelled_after():
+    events = [labelled(minute=1), labelled(minute=4)]
+    merged = SmithPullRequest(number=9, head="smith/7", state="merged")
+    verdict = judge(issue(), events, OWNER, smith_pull_request=merged)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert "#9" in verdict.ignore_reason
+    assert "merged" in verdict.ignore_reason
+
+
+def test_a_pull_request_closed_by_smith_itself_is_not_redone():
+    events = [labelled(minute=1), labelled(minute=4)]
+    closed = SmithPullRequest(
+        number=9, head="smith/7", state="closed", closed_by=BOT, closed_at=at(2)
+    )
+    verdict = judge(issue(), events, OWNER, smith_pull_request=closed)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert BOT in verdict.ignore_reason
 
 
 def test_the_issue_number_comes_from_a_conventional_head_ref():
