@@ -94,6 +94,12 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0087](0087-deploy-progress-textfile.md) | The agent writes its progress to `deploy-progress.prom` at every step of a deploy | Amended by ADR-0088 |
 | [0088](0088-deploy-progress-per-lxc.md) | An Ansible callback publishes which LXC each playbook of a deploy has finished | Accepted |
 | [0089](0089-slow-ci-checks-run-only-when-their-paths-change.md) | The slow CI checks run only when a pull request touches what they check | Accepted |
+| [0090](0090-release-5-builds-backups-and-hermes.md) | Release 5 builds the backups of service data and of the NAS, then Hermes | Accepted |
+| [0091](0091-service-data-backups.md) | Service data is backed up daily to Proxmox Backup Server on the NAS, and copied to S3 | Accepted |
+| [0092](0092-proxmox-backup-server-vm.md) | Proxmox Backup Server runs in a VM of `storage`, installed unattended, with its datastore on the NAS | Accepted |
+| [0093](0093-nas-backup-with-snapshots-and-a-usb-copy.md) | The NAS is protected by its own snapshots and a copy of its irreplaceable folders to a USB disk, and nothing leaves the house | Accepted |
+| [0094](0094-hermes-personal-assistant.md) | Hermes runs Hermes Agent in its own LXC, talks over Telegram, and cannot send anything out on its own | Accepted |
+| [0095](0095-hermes-gateways-for-gmail-and-the-nas.md) | Hermes acts on Gmail and the NAS only through gateways in an LXC of their own, with plans the owner approves on the gateways' bot | Accepted |
 | [0090](0090-smith-checks-types-with-the-repository-commands-not-language-servers.md) | smith checks types with the repository's own commands, not with language servers | Accepted |
 | [0091](0091-playwright-in-the-smith-work-container.md) | smith's Playwright MCP server runs Chrome Headless Shell in the work container image, behind a proxy that goes nowhere | Accepted |
 
