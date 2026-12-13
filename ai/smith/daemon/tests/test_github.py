@@ -381,6 +381,101 @@ def test_a_pull_request_of_smith_in_any_state_is_found_by_the_issue_its_head_nam
     assert not github.has_smith_pull_request("JSisques/skills", 6)
 
 
+def test_an_issue_without_a_pull_request_of_smith_has_none():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    api.routes[("GET", "/repos/JSisques/skills/pulls?state=all&per_page=100")] = [
+        {"number": 3, "state": "open", "head": {"ref": "feat/8-mine"}, "user": {"login": "JSisques"}},
+        {"number": 4, "state": "open", "head": {"ref": "feat/9-theirs"},
+         "user": {"login": "jsisques-smith[bot]"}},
+    ]
+    github = client(api)
+    assert github.smith_pull_request("JSisques/skills", 8) is None, "the owner's own"
+    assert github.smith_pull_request("JSisques/skills", 7) is None
+
+
+def test_the_newest_pull_request_of_smith_for_an_issue_is_the_one_that_counts():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    repo = "/repos/JSisques/skills"
+    api.routes[("GET", f"{repo}/pulls?state=all&per_page=100")] = [
+        {"number": 4, "state": "closed", "head": {"ref": "feat/7-old"},
+         "user": {"login": "jsisques-smith[bot]"}},
+        {"number": 5, "state": "closed", "head": {"ref": "feat/7-new"},
+         "user": {"login": "jsisques-smith[bot]"}},
+        {"number": 6, "state": "open", "head": {"ref": "feat/7-mine"},
+         "user": {"login": "JSisques"}},
+        {"number": 9, "state": "open", "head": {"ref": "feat/8-theirs"},
+         "user": {"login": "jsisques-smith[bot]"}},
+    ]
+    api.routes[("GET", f"{repo}/issues/5/timeline?per_page=100")] = [
+        {"event": "closed", "actor": {"login": "JSisques"}, "created_at": "2026-12-01T09:00:00Z"},
+    ]
+    pr = client(api).smith_pull_request("JSisques/skills", 7)
+    assert (pr.number, pr.head, pr.state, pr.closed_by) == (5, "feat/7-new", "closed", "JSisques")
+
+
+def test_an_open_pull_request_of_smith_is_open():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    api.routes[("GET", "/repos/JSisques/skills/pulls?state=all&per_page=100")] = [
+        {"number": 7, "state": "open", "head": {"ref": "feat/7-live"},
+         "user": {"login": "jsisques-smith[bot]"}},
+    ]
+    pr = client(api).smith_pull_request("JSisques/skills", 7)
+    assert (pr.number, pr.state, pr.closed_by, pr.closed_at) == (7, "open", "", None)
+    assert not [s for s in api.seen if "timeline" in s[1]], "no timeline read while open"
+
+
+def test_a_merged_pull_request_of_smith_is_merged():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    api.routes[("GET", "/repos/JSisques/skills/pulls?state=all&per_page=100")] = [
+        {"number": 7, "state": "closed", "merged_at": "2026-12-01T10:00:00Z",
+         "head": {"ref": "feat/7-live"}, "user": {"login": "jsisques-smith[bot]"}},
+    ]
+    pr = client(api).smith_pull_request("JSisques/skills", 7)
+    assert (pr.number, pr.state, pr.closed_by, pr.closed_at) == (7, "merged", "", None)
+    assert not [s for s in api.seen if "timeline" in s[1]], "no timeline read while merged"
+
+
+def test_a_pull_request_closed_without_merging_carries_the_last_closer():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    repo = "/repos/JSisques/skills"
+    api.routes[("GET", f"{repo}/pulls?state=all&per_page=100")] = [
+        {"number": 7, "state": "closed", "head": {"ref": "feat/7-live"},
+         "user": {"login": "jsisques-smith[bot]"}},
+    ]
+    api.routes[("GET", f"{repo}/issues/7/timeline?per_page=100")] = [
+        {"event": "labeled", "actor": {"login": "jsisques-smith[bot]"},
+         "created_at": "2026-12-01T08:00:00Z", "label": {"name": "smith"}},
+        {"event": "closed", "actor": {"login": "mallory"}, "created_at": "2026-12-01T09:00:00Z"},
+        {"event": "closed", "actor": {"login": "JSisques"}, "created_at": "2026-12-02T10:30:00Z"},
+    ]
+    pr = client(api).smith_pull_request("JSisques/skills", 7)
+    assert pr.state == "closed"
+    assert pr.closed_by == "JSisques", "the last closed event"
+    assert pr.closed_at == datetime(2026, 12, 2, 10, 30, tzinfo=UTC)
+
+
+def test_the_newest_pull_request_is_found_across_pages():
+    api = installed(FakeAPI())
+    api.routes[("GET", "/app")] = {"slug": "jsisques-smith"}
+    repo = "/repos/JSisques/skills"
+    api.routes[("GET", f"{repo}/pulls?state=all&per_page=100")] = Response(
+        [{"number": 4, "state": "closed", "merged_at": "2026-12-01T09:00:00Z",
+          "head": {"ref": "feat/7-old"}, "user": {"login": "jsisques-smith[bot]"}}],
+        link=f'<https://api.github.com{repo}/pulls?state=all&page=2>; rel="next"',
+    )
+    api.routes[("GET", f"{repo}/pulls?state=all&page=2")] = [
+        {"number": 9, "state": "open", "head": {"ref": "feat/7-new"},
+         "user": {"login": "jsisques-smith[bot]"}},
+    ]
+    pr = client(api).smith_pull_request("JSisques/skills", 7)
+    assert (pr.number, pr.state) == (9, "open")
+
+
 def test_the_branch_that_names_an_issue_is_found_among_every_head():
     api = installed(FakeAPI())
     api.routes[("GET", "/repos/JSisques/skills/git/matching-refs/heads/")] = [

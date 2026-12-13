@@ -30,6 +30,7 @@ from smith_daemon.model import (
     PullRequest,
     Review,
     ReviewComment,
+    SmithPullRequest,
 )
 from smith_daemon.rules import issue_number
 
@@ -406,6 +407,41 @@ class GitHub:
         return any(
             _login(item.get("user")) == bot and issue_number(item["head"]["ref"]) == number
             for item in self._all(f"/repos/{repo}/pulls?state=all&per_page=100", self._auth(repo))
+        )
+
+    def smith_pull_request(self, repo: str, number: int) -> SmithPullRequest | None:
+        """The newest pull request of smith's app whose head names issue
+        `number`, with its state (ADR-0080): when it was closed without
+        merging, who closed it and when, from its timeline. The owner's own
+        are never smith's."""
+        bot = self.bot_login()
+        newest: dict | None = None
+        for item in self._all(f"/repos/{repo}/pulls?state=all&per_page=100", self._auth(repo)):
+            if _login(item.get("user")) != bot or issue_number(item["head"]["ref"]) != number:
+                continue
+            if newest is None or item["number"] > newest["number"]:
+                newest = item
+        if newest is None:
+            return None
+        if newest["state"] == "open":
+            state = "open"
+        elif newest.get("merged_at"):
+            state = "merged"
+        else:
+            state = "closed"
+        closed_by, closed_at = "", None
+        if state == "closed":
+            path = f"/repos/{repo}/issues/{newest['number']}/timeline?per_page=100"
+            for event in self._all(path, self._auth(repo)):
+                if event.get("event") == "closed":
+                    closed_by = _login(event.get("actor"))
+                    closed_at = _time(event["created_at"])
+        return SmithPullRequest(
+            number=newest["number"],
+            head=newest["head"]["ref"],
+            state=state,
+            closed_by=closed_by,
+            closed_at=closed_at,
         )
 
     def smith_pull_requests(self, repo: str) -> list[PullRequest]:
