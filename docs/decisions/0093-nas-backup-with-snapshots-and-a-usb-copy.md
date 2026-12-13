@@ -32,7 +32,7 @@ The owner has about 4 TB of data by their own estimate, and a USB disk of 1 or 2
 
 The NAS is a QNAP TS-451D2 with QTS 5.2.9 and two 4 TB disks, both healthy; the 3.6 TiB volume suggests they are mirrored (QNAP's API, 2026-12-13). A mirror survives one failed disk, but not a deletion, ransomware or a failed NAS.
 
-QTS takes snapshots only of volumes in a storage pool. The NAS reported no storage pool, which suggests a static volume, which takes no snapshots, and moving to a pool means emptying the volume and rebuilding it. The owner confirms it in the storage panel before Hermes reaches the NAS; if the volume is static, snapshots wait for that rebuild, and so does Hermes's write access to the NAS.
+QTS takes snapshots only of volumes in a storage pool. The NAS reported no storage pool, and its shares on volume 1 with no pool and not thin, which points to a static volume, which takes no snapshots, and moving to a pool means emptying the volume and rebuilding it. The owner confirms it in the storage panel before Hermes reaches the NAS; if the volume is static, snapshots wait for that rebuild, and so does Hermes's write access to the NAS.
 
 ## Consequences
 
