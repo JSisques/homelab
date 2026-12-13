@@ -8,7 +8,7 @@
 | What | Decision |
 |------|----------|
 | Placement | One LXC `hermes-gateway` in `ai`: CT `213`, `192.168.0.213`, 1 core, 512 MiB, 8 GB. It runs the Gmail gateway and the NAS gateway |
-| What only it holds | The Gmail OAuth token, and write access to the NAS |
+| What only it holds | The Gmail OAuth token, the QNAP MCP server, and the NAS user `hermes-gateway` |
 | Who reaches it | Only `hermes`, and Prometheus |
 | Approvals | By a Telegram bot of the gateways, not Hermes's: the gateway sends the plan to the owner, the owner approves or rejects it there, and only then does the gateway carry it out. Hermes never relays an approval |
 
@@ -22,15 +22,30 @@
 | Delete for good | No |
 | Send or reply | No: the operation does not exist in the gateway |
 
-**NAS.**
+**NAS.** Two users of the NAS, neither of them an administrator:
+
+| NAS user | Used by | Permissions |
+|----------|---------|-------------|
+| `hermes` | Hermes, directly | Read and write only in its own share `hermes`, with a quota of 100 GB. Read-only in the shares the owner lets it clean up |
+| `hermes-gateway` | The QNAP MCP server in the gateway | Read and write in the shares to clean up, used only to carry out approved plans |
+
+Neither reaches the Proxmox Backup Server share, the backup shares (`Backups`, `backups-server`, `homelab`, Time Machine's), the USB disk, or the NAS's administration.
+
+The gateway runs the QNAP MCP server and offers Hermes only part of it:
+
+| Tools | Examples | Hermes |
+|-------|----------|--------|
+| Harmless reads | List files, disk health, free space, system status | Directly, through the gateway |
+| File changes | Move, rename, send to the recycle bin | Only as a plan by batches, carried out once the owner approves it |
+| Administration | Users, permissions, apps, firmware, settings | Never, not even with approval |
 
 | Action | How |
 |--------|-----|
-| Read files | Hermes mounts the NAS read-only, over an NFS export limited to its address |
+| Read files | Hermes mounts the shares as `hermes`: its own read-write, the rest read-only |
+| Keep its own files | Freely, in its share `hermes`, which the owner can read |
 | Analyze and propose | Hermes, freely |
 | Move and rename | A plan by batches, carried out by the gateway once the owner approves it |
 | Delete | Like a move, always to the QNAP's network recycle bin |
-| The Proxmox Backup Server share and the USB disk | Neither mounted nor reachable by Hermes or the gateway |
 
 Hermes can change the NAS only once its snapshots work ([ADR-0093](0093-nas-backup-with-snapshots-and-a-usb-copy.md)).
 
@@ -43,6 +58,8 @@ Labeling, archiving or trashing a message needs the scope `gmail.modify`, which 
 The limits therefore live in code outside the agent, as smith's do ([ADR-0058](0058-smith-agent-daemon-and-work-container.md)). In the `hermes` LXC they would be within reach of whatever compromised Hermes. An approval relayed by Hermes could be forged by Hermes.
 
 A Google OAuth app in "Testing" gets refresh tokens that expire in 7 days ([OAuth 2.0](https://developers.google.com/identity/protocols/oauth2)), so the gateway's app is published for the owner's personal use.
+
+The QNAP MCP server has about 60 tools, among them installing apps, changing share permissions, managing users and updating firmware, and it was set up with an administrator account. Given to Hermes, a fooled model could open a share to `guest` or delete at will. Behind the gateway, with a user that is not an administrator, the NAS itself still limits a gateway bug. The owner also wanted Hermes to keep what it finds useful (2026-12-13): its own share, with a quota so a loop cannot fill the NAS.
 
 Approving file by file would be unbearable on a NAS of several TB, so plans go by batches. Snapshots and the recycle bin undo a plan approved by mistake. Whether the recycle bin is on in each share is checked by the owner in the QNAP's panel.
 
@@ -62,3 +79,6 @@ Approving file by file would be unbearable on a NAS of several TB, so plans go b
 | Approvals in Hermes's chat | Hermes could forge them |
 | Hermes writing to the NAS directly | A fooled model could delete the owner's files |
 | Approval per file | Unbearable on several TB |
+| The QNAP MCP server given to Hermes | Its administration tools and account would be in reach of a fooled model |
+| One NAS user for Hermes and the gateway | Hermes would hold the write access that approvals guard |
+| A share of its own without quota | A loop could fill the NAS |

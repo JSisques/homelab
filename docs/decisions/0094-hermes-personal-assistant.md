@@ -15,11 +15,11 @@
 | Model | `gpt-6.1-terra`, through the OpenAI API |
 | Budget | About 15 USD a month, as prepaid credit without automatic recharge. An alert at 80% of it |
 | Memory | Its built-in memory, and Hindsight in local mode, whose spend counts within the budget. Holographic if the budget does not hold. Not Engram |
-| Running code | Its Docker terminal backend, with no network. The NAS is mounted read-only and no credential reaches the container |
+| Running code | Its Docker terminal backend, with no network. It sees the NAS as Hermes does: its share `hermes` read-write, the rest read-only. No credential reaches the container |
 | Browsing | Only through the egress proxy, to an allowlist in Git. A domain off the list is allowed by the owner for 24 hours with the approval bot ([ADR-0032](0032-hermes-network-egress.md)) |
 | The LXC's way out | Only the egress proxy, the OpenAI API and Telegram |
-| Gmail and the NAS | Only through the gateways ([ADR-0095](0095-hermes-gateways-for-gmail-and-the-nas.md)). Hermes holds neither the Gmail token nor write access to the NAS |
-| Secrets | In its LXC only the OpenAI key and its Telegram bot token ([ADR-0034](0034-per-lxc-secrets.md)) |
+| Gmail and the NAS | Only through the gateways ([ADR-0095](0095-hermes-gateways-for-gmail-and-the-nas.md)). Hermes holds neither the Gmail token nor write access to the NAS beyond its own share |
+| Secrets | In its LXC only the OpenAI key, its Telegram bot token, and the password of the NAS user `hermes` ([ADR-0034](0034-per-lxc-secrets.md), [ADR-0095](0095-hermes-gateways-for-gmail-and-the-nas.md)) |
 | Web interface | None. Its configuration comes from Git through the deploy |
 | Backup | Its data, memory included, by [ADR-0091](0091-service-data-backups.md) |
 
