@@ -22,14 +22,17 @@ Branch: `feat/smith-redo-closed-pr` (from `origin/main` 10c7ea9). Test runner: `
 ## Tasks
 
 T# | S# | files | risk | route | status | commit
-- T1 | S3 | `model.py`, `github.py`, `tests/test_github.py` | none | delegated | pending | -
-- T2 | S1, S3, S4 | `rules.py`, `daemon.py`, `tests/conftest.py`, `tests/test_rules.py`, `tests/test_daemon.py` | none | delegated | pending | -
-- T3 | S2, S5 | `github.py`, `worker.py`?, `tests/test_github.py`, `tests/test_worker.py` | none | delegated | pending | -
-- T4 | S4, S5, S6 | `.github/workflows/ci.yml` (job `smith-daemon`) | item 5 (CI) | delegated | pending | -
-- T5 | S5, S6 | `docs/domains/ai.md` | none | delegated | pending | -
+- T1 | S3 | `model.py`, `github.py`, `tests/test_github.py` | none | delegated | done (215 passed) | c0e57e0
+- T2 | S1, S3, S4 | `rules.py`, `daemon.py`, `tests/conftest.py`, `tests/test_rules.py`, `tests/test_daemon.py` | none | delegated | done (224 passed) | 7e57f7d
+- T3 | S2, S5 | `github.py`, `tests/test_github.py` | none | delegated | done (228 passed) | 69e31a6
+- T4 | S1, S2, S4, S5, S6 | `.github/workflows/ci.yml` (job `smith-daemon`) | item 5 (CI) | delegated | done (local job run EXIT=0 by worker; parent: YAML parses, 228 passed) | 8a9797b
+- T5 | S5, S6 | `docs/domains/ai.md` | none | delegated | done (structural readback) | 7016899
 
 ## Log
 
 - L1 (2026-12-13) Input: `https://github.com/JSisques/homelab/issues/203` in full delegation mode. Issue title "Redo a smith issue by closing its pull request without merging it"; owner comment: "The owner confirmed the rules of ADR-0080 on 2026-12-03, accepted in #230: implement them as written there."
 - L2 Baseline: 209 passed in Docker `python:3.13-slim`. Old branch feat/pilot-owner-merge already merged as #280; new branch from origin/main.
 - L3 Design: `GitHub.smith_pull_request(repo, n) -> SmithPullRequest | None` (newest by number; state open/merged/closed; closer + closed_at from the PR timeline's last `closed` event) replaces `has_smith_pull_request`; `rules.redo_allowed` decides; `judge` and `_still_current` use it; `issue_branch` skips heads of closed unmerged smith pull requests (S2).
+- L4 Incident: at 19:10 the worktree was switched to `docs/pilot-merges-post-release` and 0f12263 committed outside this feature; T1-T3 landed there. With the owner's approval, T1-T3 were cherry-picked onto `feat/smith-redo-closed-pr` (c0e57e0, 7e57f7d, 69e31a6) and `docs/pilot-merges-post-release` was set back to 0f12263 (its origin).
+- L5 T4: the fake GitHub of `smith-daemon` lacked `state`/`merged_at`, which the new read needs (KeyError after a PR opens); fixed with the redo scenario. The fake docker commits "feat: say hello again" on its second run, so the redo pushes `feat/1-say-hello-again` while `feat/1-say-hello` still exists (S2 end to end). Worker's local Git Bash + Docker Desktop run: EXIT=0.
+- L6 Next: one final gentle-ai-verify over 10c7ea9..HEAD.
