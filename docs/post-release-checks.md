@@ -264,3 +264,29 @@ Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-
 - [ ] Its Y axis is logarithmic: with a check near 5 seconds in the time range, the usual response time of every service is still distinguishable.
 
 Details: [domains/monitoring.md](domains/monitoring.md#availability-dashboard).
+
+### Pilot repositories merges alert ([#235](https://github.com/JSisques/homelab/issues/235))
+
+- [ ] Once the release is deployed, the timer is active on the monitoring LXC, and `pilot_merges_last_success_timestamp_seconds` of the `monitoring` instance is in Prometheus and under 6 minutes old; `PilotMergeCheckStale` is inactive:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 202 -- systemctl list-timers pilot-merges-metrics.timer'
+  curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=pilot_merges_last_success_timestamp_seconds{job="alloy", instance="monitoring"}' | jq -r '.data.result[].value[1]'
+  # an epoch of the last few minutes
+  ```
+
+- [ ] While only the owner has merged, there is no `pilot_merges_non_owner_push_timestamp_seconds` sample, and `PilotMainMergedByNonOwner` is inactive.
+
+- [ ] Stopping the timer fires `PilotMergeCheckStale` on Telegram after about 40 minutes (the 30 minutes of threshold plus the 10 minutes of `for`), and starting it resolves the alert at the next run:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 202 -- systemctl stop pilot-merges-metrics.timer'
+  # Telegram: PilotMergeCheckStale, after about 40 minutes
+  ssh root@192.168.0.200 'pct exec 202 -- systemctl start pilot-merges-metrics.timer'
+  # Telegram: the resolution, at the next run (every 5 minutes)
+  ```
+
+- [ ] The owner squash-merges a smith pull request in a pilot repository: "The owner squash-merges a smith pull request in a pilot repository without the bypass checkbox showing up." If the checkbox shows, the likely cause is `require_extra_approval_for_unattributed_changes` in the repository's ruleset.
+- [ ] That merge is the owner's, so `PilotMainMergedByNonOwner` stays inactive.
+
+Details: [domains/monitoring.md](domains/monitoring.md#pilot-repositories-alerts) and [domains/ai.md](domains/ai.md#protect-main-of-the-pilot-repositories).
