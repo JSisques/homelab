@@ -1656,7 +1656,10 @@ jobs:
               ;;
           esac
           if [ "$size" -gt "$SIZE_LIMIT_MB" ]; then
-            echo "::error file=$CONTEXT/Dockerfile::the smith work container image is $size MB, above its limit of $SIZE_LIMIT_MB MB (SIZE_LIMIT_MB in .github/workflows/ci.yml). Make it smaller, or raise the limit as docs/repository.md#smith-work-container-image describes"
+            message="the smith work container image is $size MB, above its limit of $SIZE_LIMIT_MB MB"
+            message="$message (SIZE_LIMIT_MB in .github/workflows/ci.yml). Make it smaller, or raise"
+            message="$message the limit as docs/repository.md#smith-work-container-image describes"
+            echo "::error file=$CONTEXT/Dockerfile::$message"
             exit 1
           fi
           echo "The smith work container image is $size MB, below its limit of $SIZE_LIMIT_MB MB"
