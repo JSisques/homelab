@@ -21,10 +21,11 @@ Assumptions (not in the issue):
 
 ## Tasks
 
-- T1 | S1, S3, S4, S5, S7 | `.github/workflows/ci.yml`, `docs/repository.md` | Risk: item 5 (CI) | pending | -
+- T1 | S1, S3, S4, S5, S7 | `.github/workflows/ci.yml`, `docs/repository.md` | Risk: item 5 (CI) | done (delegated worker) | 220c1a2
 
 ## Log
 
 - L1 (2026-12-13, original input verbatim): "Input: https://github.com/JSisques/homelab/issues/222" (full delegation mode). Issue comment: "The decision this issue implements is ADR-0077, in #230".
 - L2: dependencies #217, #218, #219, #220 are closed; #230 is merged. ADR-0091 raised the limit to 2 GB for Playwright, already in `main` (`ai/smith/work-container/Dockerfile:30-34`), so A1 applies.
 - L3: explorer map: job `smith-work-container` at `.github/workflows/ci.yml:1621-2018`, image built with `load: true` as tag `smith-work-container` (1636-1643); checks are inline `run:` shell with `::error ...::`; docs: `docs/repository.md:153` (CI table row), `:214-222` (`## smith work container image`).
+- L4: T1 gate: diff limited to `ci.yml` (+19) and `docs/repository.md` (+3/-1); actionlint 1.7.12 exit 0 (parent rerun). Worker ran the exact step script against `alpine:3.20`: `SIZE_LIMIT_MB=1` exit 1 with "the smith work container image is 9 MB, above its limit of 1 MB ..."; `SIZE_LIMIT_MB=2000` exit 0. Not measured: the real image (built only in CI); S6 stays open for the PR's CI run.
