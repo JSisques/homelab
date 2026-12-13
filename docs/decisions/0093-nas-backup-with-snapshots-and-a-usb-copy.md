@@ -30,7 +30,9 @@ The two protections cover different risks:
 
 The owner has about 4 TB of data by their own estimate, and a USB disk of 1 or 2 TB. The NAS volume the host mounts shows 3.6 TiB with 1.9 TiB used (Proxmox API, 2026-12-13). Copying it all outside the house would cost about 94 USD a month in S3 Standard, or about 7 in Deep Archive with slow, paid restores (AWS price list, 2026-12-10), and the owner declined (2026-12-13).
 
-Whether this QNAP supports snapshots, and on which volumes, depends on its model, which its login page hides. The owner checks it in its storage panel.
+The NAS is a QNAP TS-451D2 with QTS 5.2.9 and two 4 TB disks, both healthy; the 3.6 TiB volume suggests they are mirrored (QNAP's API, 2026-12-13). A mirror survives one failed disk, but not a deletion, ransomware or a failed NAS.
+
+QTS takes snapshots only of volumes in a storage pool. The NAS reported no storage pool, which suggests a static volume, which takes no snapshots, and moving to a pool means emptying the volume and rebuilding it. The owner confirms it in the storage panel before Hermes reaches the NAS; if the volume is static, snapshots wait for that rebuild, and so does Hermes's write access to the NAS.
 
 ## Consequences
 
