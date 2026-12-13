@@ -498,7 +498,7 @@ The `smith work container` CI check builds the image and fails if a version is n
 
 A blocked issue gets `smith:blocked` and the comment `smith is blocked: <reason>`. To take it again, fix the issue if needed, then **remove `smith` and apply it again**: the daemon removes `smith:blocked` and judges it again. A blocked pull request moves again when the owner comments on it.
 
-**To redo an issue** ([ADR-0080](../decisions/0080-redo-a-smith-issue-by-closing-its-pull-request.md)): close its pull request without merging it, then apply `smith` to the issue again, both as `JSisques`; the daemon takes it as new: a new run, a new pull request, and a new attempt count. A pull request closed by mistake, or by someone else, is not redone on its own. If the redo's first commit has the same subject, its branch name exists, so delete the old branch first.
+**To redo an issue** ([ADR-0080](../decisions/0080-redo-a-smith-issue-by-closing-its-pull-request.md)): close its pull request without merging it, then **remove `smith` and apply it again**, both as `JSisques`; the daemon takes it as new: a new run, a new pull request, and a new attempt count. A pull request closed by mistake, or by someone else, is not redone on its own. If the redo's first commit has the same subject, its branch name exists, so delete the old branch first.
 
 #### Notifications
 

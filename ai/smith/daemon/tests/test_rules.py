@@ -269,6 +269,49 @@ def test_an_issue_relabelled_by_someone_else_after_the_close_is_ignored():
     assert "#9" in verdict.ignore_reason
 
 
+def test_a_relabel_in_the_same_instant_as_the_close_is_not_a_redo():
+    events = [labelled(minute=1), labelled(minute=2)]
+    closed = SmithPullRequest(
+        number=9, head="smith/7", state="closed", closed_by=OWNER, closed_at=at(2)
+    )
+    verdict = judge(issue(), events, OWNER, smith_pull_request=closed)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert "#9" in verdict.ignore_reason
+
+
+def test_a_close_with_no_timeline_event_is_not_a_redo_and_names_no_closer():
+    closed = SmithPullRequest(number=9, head="smith/7", state="closed")
+    verdict = judge(issue(), [labelled(minute=4)], OWNER, smith_pull_request=closed)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert verdict.ignore_reason == (
+        "pull request #9 of smith for #7 was closed, but who closed it is unknown"
+    )
+    assert "@," not in verdict.ignore_reason
+
+
+def test_a_merged_pull_request_is_never_redone_even_when_relabelled_after():
+    events = [labelled(minute=1), labelled(minute=4)]
+    merged = SmithPullRequest(number=9, head="smith/7", state="merged")
+    verdict = judge(issue(), events, OWNER, smith_pull_request=merged)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert "#9" in verdict.ignore_reason
+    assert "merged" in verdict.ignore_reason
+
+
+def test_a_pull_request_closed_by_smith_itself_is_not_redone():
+    events = [labelled(minute=1), labelled(minute=4)]
+    closed = SmithPullRequest(
+        number=9, head="smith/7", state="closed", closed_by=BOT, closed_at=at(2)
+    )
+    verdict = judge(issue(), events, OWNER, smith_pull_request=closed)
+    assert not verdict.accepted
+    assert verdict.block_reason is None
+    assert BOT in verdict.ignore_reason
+
+
 def test_the_issue_number_comes_from_a_conventional_head_ref():
     assert issue_number("feat/7-add-a-greeting") == 7
     assert issue_number("fix/153") == 153

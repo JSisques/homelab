@@ -154,6 +154,11 @@ def judge(
             reason = f"a pull request of smith for #{issue.number} already exists"
         elif pr.state == "merged":
             reason = f"pull request #{pr.number} of smith for #{issue.number} was merged"
+        elif not pr.closed_by:
+            reason = (
+                f"pull request #{pr.number} of smith for #{issue.number} was closed, "
+                f"but who closed it is unknown"
+            )
         elif pr.closed_by != owner:
             reason = (
                 f"pull request #{pr.number} of smith for #{issue.number} was closed "
