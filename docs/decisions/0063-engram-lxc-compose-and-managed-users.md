@@ -1,6 +1,6 @@
 # ADR-0063: The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended by [ADR-0096](0096-engram-owner-token-reaches-every-project.md): `ENGRAM_CLOUD_ALLOWED_PROJECTS` is `*`, and the owner's PC chooses which projects it syncs
 - **Date:** 2026-12-01
 - **Builds:** [ADR-0057](0057-engram-cloud-lxc-tls-and-backup.md), without the backup
 
