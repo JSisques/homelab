@@ -589,6 +589,26 @@ jobs:
             status=1
           fi
           exit "$status"
+      # homepage copies every file of its image's skeleton it does not find
+      # into /app/config, which is read-only, and exits when it cannot: a
+      # browser opening the page then restarts it in a loop (#301). The
+      # rendered config holds every file of the skeleton of the pinned image.
+      - name: Check homepage finds every file of its skeleton
+        run: |
+          image=$(yq '.services.homepage.image' network/traefik/compose.yaml)
+          skeleton=$(docker run --rm --entrypoint ls "$image" /app/src/skeleton)
+          if [ -z "$skeleton" ]; then
+            echo "::error file=network/traefik/compose.yaml::$image has no files in /app/src/skeleton to compare the config with"
+            exit 1
+          fi
+          status=0
+          for file in $skeleton; do
+            if [ ! -e "$RUNNER_TEMP/rendered/traefik/homepage/$file" ]; then
+              echo "::error file=network/traefik/homepage::$file of the skeleton of $image is missing: homepage cannot write it to its read-only config and exits"
+              status=1
+            fi
+          done
+          exit "$status"
       # Traefik, with the configuration from Git and no network, asks its
       # resolver for the wildcard certificate, the bare name included
       # (ADR-0084). The request itself fails offline; the log line before it
