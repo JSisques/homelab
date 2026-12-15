@@ -43,7 +43,7 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-ap
 
 ### Tailscale policy and split DNS ([#205](https://github.com/JSisques/homelab/issues/205))
 
-- [ ] In the admin console, the policy file is the one in `network/tailscale/policy.json`: only the owner reaches `192.168.0.0/24` on every port, `tag:subnet-router` is owned only by the owner, and the route `192.168.0.0/24` is approved by that tag. In DNS, `homelab.jsisques.net` is resolved by `192.168.0.203` and `192.168.0.204`.
+- [ ] In the admin console, the policy file is the one in `network/tailscale/policy.json`: only the owner reaches `192.168.0.0/24` on every port, `tag:subnet-router` is owned only by the owner, and the routes `192.168.0.0/23` and `192.168.0.0/24` are approved by that tag. In DNS, `homelab.jsisques.net` is resolved by `192.168.0.203` and `192.168.0.204`.
 - [ ] A change made in the console is reverted by the next deploy: allow a second user in the console, deploy any release, and the console shows the policy of Git again.
 
 Details: [domains/network.md](domains/network.md#check-the-tailnet-acceptance-criteria).
@@ -51,8 +51,15 @@ Details: [domains/network.md](domains/network.md#check-the-tailnet-acceptance-cr
 ### Tailscale subnet router ([#206](https://github.com/JSisques/homelab/issues/206))
 
 - [ ] From a phone outside the LAN with only Tailscale on: SSH to `192.168.0.200` works, `http://192.168.0.203/` opens, and `engram.homelab.jsisques.net` resolves to `192.168.0.205`.
-- [ ] The route `192.168.0.0/24` is approved without touching the admin console.
+- [ ] The route `192.168.0.0/23` is approved without touching the admin console ([#300](https://github.com/JSisques/homelab/issues/300) changed it from `192.168.0.0/24`).
 - [ ] A redeploy with no change leaves the node logged in, with the same Tailscale IP.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-subnet-router-acceptance-criteria).
+
+### Home devices reach the LAN directly ([#300](https://github.com/JSisques/homelab/issues/300))
+
+- [ ] On a home device with Tailscale on, `192.168.0.0/24` goes through the LAN interface, and stopping `tailscaled` in LXC 208 keeps its SSH session to `192.168.0.200` open. If the device had `tailscale set --accept-routes=false` from the check of the Tailscale alert, turn subnets back on first (`tailscale set --accept-routes=true`, or "Use Tailscale subnets" in the menu).
+- [ ] Away from home, the same device still reaches `192.168.0.0/24` through Tailscale.
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-subnet-router-acceptance-criteria).
 
@@ -111,7 +118,7 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-pr
 
 ### Tailscale alert ([#207](https://github.com/JSisques/homelab/issues/207))
 
-Stopping `tailscaled` cuts the Tailscale path while the check runs, so run it from a machine on the LAN, not through Tailscale.
+Stopping `tailscaled` cuts the Tailscale path while the check runs, so run it from a machine on the LAN whose LAN traffic does not go through Tailscale: a machine without Tailscale, or one with it on once the subnet router advertises `192.168.0.0/23` ([#300](https://github.com/JSisques/homelab/issues/300)). Check it first: `Find-NetRoute -RemoteIPAddress 192.168.0.200` on Windows, or `ip route get 192.168.0.200` on Linux, must not show `Tailscale` or `tailscale0` ([Tailscale on a home device](domains/network.md#tailscale-on-a-home-device)).
 
 - [ ] Once the release that adds it is deployed, both metrics are in Prometheus for the `tailscale` instance:
 

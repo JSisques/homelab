@@ -5,8 +5,14 @@
 # Every task is idempotent: a second run reports no changes.
 #
 # The role installs and runs tailscaled, joins the tailnet once with
-# TAILSCALE_AUTH_KEY, and advertises 192.168.0.0/24 with no exit node; a
+# TAILSCALE_AUTH_KEY, and advertises 192.168.0.0/23 with no exit node; a
 # later deploy does not join again while the node is logged in (#206).
+#
+# 192.168.0.0/23, not the LAN's /24: a home device with Tailscale on keeps
+# its own /24 route to the LAN, more specific, so it reaches the LAN
+# directly and not through this LXC; away from home, the /23 takes the LAN
+# through the tailnet (ADR-0082, #300). The tailnet policy still lets the
+# owner reach 192.168.0.0/24 only.
 
 - name: Create the apt keyring directory
   ansible.builtin.file:
@@ -144,7 +150,7 @@
       ansible.builtin.command: >-
         tailscale up
         --auth-key=file:/run/tailscale-auth-key
-        --advertise-routes=192.168.0.0/24
+        --advertise-routes=192.168.0.0/23
       changed_when: true
       no_log: true
 
@@ -155,7 +161,7 @@
         state: absent
 
 # The routes, every deploy (ADR-0082): the node advertises exactly
-# 192.168.0.0/24 and no exit node, without a re-login — `tailscale set`
+# 192.168.0.0/23 and no exit node, without a re-login — `tailscale set`
 # edits the preferences only. tailscale debug prefs prints them as JSON,
 # with AdvertiseRoutes, so a second run reports no changes.
 - name: Read the tailscale preferences
@@ -166,9 +172,9 @@
 
 - name: Advertise the LAN and no exit node
   ansible.builtin.command: >-
-    tailscale set --advertise-routes=192.168.0.0/24 --advertise-exit-node=false
+    tailscale set --advertise-routes=192.168.0.0/23 --advertise-exit-node=false
   changed_when: >-
-    (tailscale_prefs.stdout | from_json).AdvertiseRoutes | default([], true) != ['192.168.0.0/24']
+    (tailscale_prefs.stdout | from_json).AdvertiseRoutes | default([], true) != ['192.168.0.0/23']
 
 # Tailscale's connection state as textfile metrics (#207), like the smith
 # heartbeat. The collector runs as root, like the tailscaled unit, and writes
