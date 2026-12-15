@@ -115,20 +115,24 @@
 
 # Behind the egress proxy (ADR-0065), a daemon started before its drop-in
 # changed still uses the old proxy. docker info reports the one it runs with.
+# Read-only, so it also runs with --check.
 - name: Read the egress proxy the Docker daemon uses
   ansible.builtin.command: docker info --format json
   register: base_docker_proxy
   changed_when: false
   when: egress_proxy is defined
+  check_mode: false
 
 # Added by every start of the daemon (ADR-0073), so a daemon started before
 # its drop-in changed may lack it.
+# Read-only, so it also runs with --check.
 - name: Read the rule that keeps containers off the registry port
   ansible.builtin.command: iptables -w -C {{ base_egress_registry_rule }}
   register: base_registry_rule
   changed_when: false
   failed_when: false
   when: egress_proxy is defined
+  check_mode: false
 
 - name: Restart Docker with the egress proxy
   ansible.builtin.systemd_service:

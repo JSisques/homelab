@@ -10,6 +10,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 HOST_PLAYBOOK = REPO / "platform" / "host" / "host.yaml"
+BASE_ROLE_TASKS = REPO / "platform" / "roles" / "base" / "tasks" / "main.yaml"
 
 
 def task_block(playbook: Path, task_name: str) -> str:
@@ -32,5 +33,17 @@ def test_the_nas_storage_check_runs_in_check_mode():
 
 def test_the_lsmod_read_runs_in_check_mode():
     block = task_block(HOST_PLAYBOOK, "Read the loaded kernel modules")
+
+    assert "check_mode: false" in block
+
+
+def test_the_egress_proxy_read_runs_in_check_mode():
+    block = task_block(BASE_ROLE_TASKS, "Read the egress proxy the Docker daemon uses")
+
+    assert "check_mode: false" in block
+
+
+def test_the_registry_rule_read_runs_in_check_mode():
+    block = task_block(BASE_ROLE_TASKS, "Read the rule that keeps containers off the registry port")
 
     assert "check_mode: false" in block
