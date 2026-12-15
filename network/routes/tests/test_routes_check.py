@@ -22,11 +22,13 @@ def run_check(tmp_path, routes, dynamic=None, static=None):
     return subprocess.run([sys.executable, str(SCRIPT), *paths], capture_output=True, text=True)
 
 
-def route(name, address="192.168.0.202", port=3000, scheme="http", **extra):
+def route(name, address="192.168.0.202", port=3000, scheme="http", title=None, **extra):
     backend = {"scheme": scheme, "address": address, "port": port}
     if "insecure_skip_verify" in extra:
         backend["insecure_skip_verify"] = extra.pop("insecure_skip_verify")
-    return {"name": name, "backend": backend, **extra}
+    if title is None:
+        title = name.split(".", 1)[0].title()
+    return {"name": name, "title": title, "backend": backend, **extra}
 
 
 def proxmox():
@@ -93,6 +95,22 @@ def test_a_route_sharing_a_name_with_engram_fails(tmp_path):
     assert "share the name engram.homelab.jsisques.net" in result.stderr
 
 
+def test_two_routes_sharing_a_title_fail(tmp_path):
+    routes = [
+        route("grafana.homelab.jsisques.net", title="Grafana via Traefik"),
+        route("prometheus.homelab.jsisques.net", title="grafana via traefik"),
+    ]
+    result = run_check(tmp_path, routes)
+    assert result.returncode == 1
+    assert "share the title grafana via traefik" in result.stderr
+    assert result.stderr.count("error:") == 1
+
+
+def test_an_own_traefik_route_without_a_title_passes(tmp_path):
+    result = run_check(tmp_path, [ENGRAM])
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -145,13 +163,25 @@ def test_skipping_verification_for_every_backend_fails(tmp_path):
 
 def test_every_violation_is_reported(tmp_path):
     routes = [
-        route("grafana.homelab.jsisques.net"),
-        route("grafana.homelab.jsisques.net"),
-        route("grafana.example.com"),
+        route("grafana.homelab.jsisques.net", title="Grafana one"),
+        route("grafana.homelab.jsisques.net", title="Grafana two"),
+        route("grafana.example.com", title="Grafana three"),
     ]
     result = run_check(tmp_path, routes, dynamic=dynamic_skipping("grafana"))
     assert result.returncode == 1
     assert result.stderr.count("error:") == 3
+
+
+def test_a_route_without_a_title_fails(tmp_path):
+    routes = [
+        {
+            "name": "grafana.homelab.jsisques.net",
+            "backend": {"scheme": "http", "address": "192.168.0.202", "port": 3000},
+        }
+    ]
+    result = run_check(tmp_path, routes)
+    assert result.returncode == 2
+    assert "has no title: give it the readable name of its check" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -182,6 +212,13 @@ def test_every_violation_is_reported(tmp_path):
             "served by its own Traefik has no backend",
         ),
         ([{**ENGRAM, "own_traefik": "yes"}], "own_traefik must be true or false"),
+        ([route("grafana.homelab.jsisques.net", title="")], "title must be a non-empty string"),
+        (
+            [route("grafana.homelab.jsisques.net", title="   ")],
+            "title must be a non-empty string",
+        ),
+        ([route("grafana.homelab.jsisques.net", title=5)], "title must be a non-empty string"),
+        ([{**ENGRAM, "title": ""}], "title must be a non-empty string"),
     ],
 )
 def test_a_malformed_list_fails_closed(tmp_path, routes, message):
