@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.1](https://github.com/JSisques/homelab/compare/v0.4.0...v0.4.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **monitoring:** readable availability dashboard with the route probes ([#304](https://github.com/JSisques/homelab/issues/304)) ([039cd0e](https://github.com/JSisques/homelab/commit/039cd0e000df78132b511efc64c7d005d6146ded))
+* **network:** advertise 192.168.0.0/23 so home devices reach the LAN directly ([#303](https://github.com/JSisques/homelab/issues/303)) ([f2c5f76](https://github.com/JSisques/homelab/commit/f2c5f76d8a2c6d2524c0a8353822d5e3322aac15))
+* **network:** ship the proxmox.yaml homepage needs to stay up ([#302](https://github.com/JSisques/homelab/issues/302)) ([ed8c1cb](https://github.com/JSisques/homelab/commit/ed8c1cbd39e4f5c2d46796948fb54f480e884075))
+* **platform:** run the parsed read-only tasks in check mode ([#297](https://github.com/JSisques/homelab/issues/297)) ([846cfc4](https://github.com/JSisques/homelab/commit/846cfc4ab08f34f8bb4d1d8f7d37a94473bc91a6))
+
 ## [0.4.0](https://github.com/JSisques/homelab/compare/v0.3.3...v0.4.0) (2026-12-13)
 
 
