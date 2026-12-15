@@ -14,13 +14,15 @@ Objective: one readable, unique name and its own color per blackbox check, legib
 
 ## Tasks
 
-T1 | S3,S5,A2 | network/routes/routes_check.py, network/routes/tests/test_routes_check.py, network/lxc.yaml (titles + schema comment, same commit so CI stays green) | Risk: item 3 (route list schema consumed by CI) | pending | -
-T2 | S1,S5 | monitoring/monitoring/prometheus/prometheus.yaml.j2 (route and homepage probes use readable titles) | Risk: none | pending | -
-T3 | S2,A1 | monitoring/monitoring/grafana/dashboards/availability.json | Risk: none | pending | -
-T4 | S4 | docs/domains/monitoring.md, docs/domains/network.md | Risk: none | pending | -
+T1 | S3,S5,A2 | network/routes/routes_check.py, network/routes/tests/test_routes_check.py, network/lxc.yaml (titles + schema comment, same commit so CI stays green) | Risk: item 3 (route list schema consumed by CI) | done, delegated | eb9e56f
+T2 | S1,S5 | monitoring/monitoring/prometheus/prometheus.yaml.j2 (route and homepage probes use readable titles) | Risk: none | done, delegated | 186d49c
+T3 | S2,A1 | monitoring/monitoring/grafana/dashboards/availability.json | Risk: none | done, delegated | e62493c
+T4 | S4 | docs/domains/monitoring.md, docs/domains/network.md, docs/repository.md | Risk: none | done, delegated | f172375
+T5 | S2,S4 | docs/post-release-checks.md:263 (legend ends at `Proxmox via Traefik`) | Risk: none | done, delegated | see Log
 
 ## Log
 
 - L1 (2026-12-15) Input: https://github.com/JSisques/homelab/issues/299 — "Keep the availability dashboard readable with the probes of the Traefik routes". Goal, Problem, Scope and Acceptance criteria as in the issue body; quoted in S1-S4.
 - L2 (2026-12-15) User decision on duplicates (grafana/prometheus/proxmox routes share a backend with the direct checks): "Distinct route titles (Recommended)": keep all 15 probes; each route gets a title such as "Grafana via Traefik" or "AdGuard primary web".
 - L3 Explore map: route loop `prometheus.yaml.j2:72-77` (`service: {{ route.name }}`), homepage probe `:80-83`; routes `network/lxc.yaml:158-199`; `routes_check.py:36` ROUTE_KEYS rejects unknown keys; dashboard Checks panel id 1 `availability.json:17-58`, Response time id 4 overrides `:191-200`; docs `monitoring.md:534-549`. Base commit 846cfc4.
+- L4 Gates (parent re-run): T1 Docker pytest network/routes 50 passed, ruff clean; routes_check on real routes "OK: 7 route(s) ... each title once" (worker). T1 first worker run produced no changes; one retry succeeded. T2 render + `promtool check config` SUCCESS, rendered service labels: Grafana, Prometheus, Engram Cloud, 6 route titles, Homepage, Proxmox, AdGuard primary/replica, Egress proxy, Egress proxy registry. T3 JSON check OK (panel 4 overrides [], palette-classic; panel 1 valueSize 16, minViz 200x60, h 8; no overlap); Grafana 13.3.2 provisioned it with no dashboard error (worker). T4/T5 passive docs: readback, no "eight names" left.
