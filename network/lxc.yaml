@@ -125,7 +125,10 @@ all:
       # prints the entry to add here; client private keys never enter the
       # repository (ADR-0083). No two peers may share a key or an address: the
       # CI checks it (network/wireguard/peers_check.py).
-      peers: []
+      peers:
+        - name: phone
+          public_key: notcOmNOCsDRWlfY09ZDEkTGD3ylad5aV6li/MeIa0A=
+          address: 10.10.0.2/32
     # The shared Traefik, which terminates TLS for the services under
     # homelab.jsisques.net with one wildcard certificate (ADR-0084, #212).
     # Its Compose project is network/traefik/.

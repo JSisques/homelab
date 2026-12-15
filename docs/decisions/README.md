@@ -52,8 +52,8 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0046](0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md) | The reboot window runs on the host, pauses the agent, and publishes its metric through the control LXC | Accepted (metric superseded by ADR-0048) |
 | [0047](0047-monitoring-stack.md) | The monitoring stack runs in one LXC, with Grafana Alloy as the only collector | Accepted |
 | [0048](0048-one-playbook-deploys-every-domain-compose-project.md) | One shared playbook deploys the Compose project of every LXC | Accepted (Compose run superseded by ADR-0050) |
-| [0049](0049-container-state-as-a-textfile-metric.md) | A timer in every LXC publishes container state as a textfile metric | Accepted |
 | [0048](0048-alloy-on-the-host-serves-host-reboot-required.md) | The Proxmox host runs Alloy, which serves the host's metrics and `host_reboot_required` | Accepted |
+| [0049](0049-container-state-as-a-textfile-metric.md) | A timer in every LXC publishes container state as a textfile metric | Accepted |
 | [0050](0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md) | A changed service folder recreates its service, Compose runs on every deploy, and removed files are deleted | Accepted |
 | [0051](0051-plan-guard-refuses-a-disk-shrink.md) | The plan guard also refuses a plan that shrinks the disk of an LXC | Accepted |
 | [0052](0052-every-compose-service-restarts-unless-stopped.md) | Every Compose service restarts unless stopped, and the deploy refuses one that does not | Accepted (CI check alternative superseded by ADR-0053) |
@@ -67,7 +67,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0060](0060-adguard-home-replicas-configured-from-git.md) | The primary AdGuard Home reads its configuration from Git on every start, and adguard-home-sync copies it to the replica | Accepted |
 | [0061](0061-egress-proxy-squid-from-debian-packages.md) | The egress proxy is Squid installed with apt in its own LXC, by a role the inventory lists, and only smith may use it | Amended by ADR-0071, ADR-0073 |
 | [0062](0062-approval-bot-systemd-service-with-buttons.md) | The approval bot is a stdlib Python service in the egress-proxy LXC, answered with Telegram buttons | Accepted |
-| [0063](0063-engram-lxc-compose-and-managed-users.md) | The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand | Accepted |
+| [0063](0063-engram-lxc-compose-and-managed-users.md) | The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand | Amended by ADR-0096 |
 | [0064](0064-engram-backup-with-age-to-its-own-bucket.md) | The Engram database is dumped daily, encrypted with age for a public recipient, to a bucket of its own made by hand | Accepted |
 | [0065](0065-smith-lxc-and-the-proxmox-firewall.md) | An LXC declares its Proxmox firewall in its inventory, and smith reaches only the egress proxy and Engram Cloud | Amended by ADR-0073 |
 | [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Amended by ADR-0069, ADR-0071, ADR-0086 |
@@ -95,13 +95,14 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0088](0088-deploy-progress-per-lxc.md) | An Ansible callback publishes which LXC each playbook of a deploy has finished | Accepted |
 | [0089](0089-slow-ci-checks-run-only-when-their-paths-change.md) | The slow CI checks run only when a pull request touches what they check | Accepted |
 | [0090](0090-release-5-builds-backups-and-hermes.md) | Release 5 builds the backups of service data and of the NAS, then Hermes | Accepted |
+| [0090](0090-smith-checks-types-with-the-repository-commands-not-language-servers.md) | smith checks types with the repository's own commands, not with language servers | Accepted |
 | [0091](0091-service-data-backups.md) | Service data is backed up daily to Proxmox Backup Server on the NAS, and copied to S3 | Accepted |
+| [0091](0091-playwright-in-the-smith-work-container.md) | smith's Playwright MCP server runs Chrome Headless Shell in the work container image, behind a proxy that goes nowhere | Accepted |
 | [0092](0092-proxmox-backup-server-vm.md) | Proxmox Backup Server runs in a VM of `storage`, installed unattended, with its datastore on the NAS | Accepted |
 | [0093](0093-nas-backup-with-snapshots-and-a-usb-copy.md) | The NAS is protected by its own snapshots and a copy of its irreplaceable folders to a USB disk, and nothing leaves the house | Accepted |
 | [0094](0094-hermes-personal-assistant.md) | Hermes runs Hermes Agent in its own LXC, talks over Telegram, and cannot send anything out on its own | Accepted |
 | [0095](0095-hermes-gateways-for-gmail-and-the-nas.md) | Hermes acts on Gmail and the NAS only through gateways in an LXC of their own, with plans the owner approves on the gateways' bot | Accepted |
-| [0090](0090-smith-checks-types-with-the-repository-commands-not-language-servers.md) | smith checks types with the repository's own commands, not with language servers | Accepted |
-| [0091](0091-playwright-in-the-smith-work-container.md) | smith's Playwright MCP server runs Chrome Headless Shell in the work container image, behind a proxy that goes nowhere | Accepted |
+| [0096](0096-engram-owner-token-reaches-every-project.md) | The owner's Engram token reaches every project, and the PC chooses which ones it syncs | Accepted |
 
 ## Statuses
 

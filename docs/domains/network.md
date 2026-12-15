@@ -678,7 +678,7 @@ After the release that adds it. They are also listed in [post-release-checks.md]
 
   ```bash
   ssh root@192.168.0.200 'pct exec 202 -- docker stop services-grafana-1'
-  # the grafana entry turns red within 30 seconds: Traefik answers it 502 while its backend is closed
+  # the grafana entry turns red within about a minute: Traefik answers it 504 once its 30-second dial timeout runs out
   ssh root@192.168.0.200 'pct exec 202 -- docker start services-grafana-1'
   # green again within 30 seconds
   ```
@@ -732,7 +732,7 @@ After the release that adds it. They are also listed in [post-release-checks.md]
 
   ```bash
   curl -sI -H 'Host: anything.homelab.jsisques.net' http://192.168.0.210/path | grep -iE '^(HTTP|location)'
-  # HTTP/1.1 301 Moved Permanently, Location: https://anything.homelab.jsisques.net/path
+  # HTTP/1.1 308 Permanent Redirect, Location: https://anything.homelab.jsisques.net/path
   ```
 
 - Ports other than `80` and `443` of `192.168.0.210` are closed. From a machine of the LAN other than Prometheus (`192.168.0.202`), which alone reaches Alloy's `12345`:

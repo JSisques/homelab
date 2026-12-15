@@ -45,7 +45,7 @@ Changing `ENGRAM_CLOUD_TOKEN_PEPPER` invalidates every managed token.
 
 ### Projects
 
-The owner's `ENGRAM_CLOUD_TOKEN` syncs only the projects of `ENGRAM_CLOUD_ALLOWED_PROJECTS` in `compose.yaml`: `homelab`, `skills`, `portfolio` and `agent-radar`. Any other project gets `403`. A new project is a change to that line. Managed users, like smith, ignore it: they reach only the projects granted to them.
+`ENGRAM_CLOUD_ALLOWED_PROJECTS` in `compose.yaml` is `*`, so the owner's `ENGRAM_CLOUD_TOKEN` reaches every project. Which ones are synced is decided on the owner's PC: autosync replicates only the projects enrolled there ([Sync from the owner's PC](#sync-from-the-owners-pc), [ADR-0096](../decisions/0096-engram-owner-token-reaches-every-project.md)). A project enrolled by mistake reaches the cloud. Managed users, like smith, ignore `ENGRAM_CLOUD_ALLOWED_PROJECTS`: they reach only the projects granted to them, and get `403` on any other.
 
 ### Traefik
 
@@ -108,6 +108,8 @@ export ENGRAM_CLOUD_TOKEN='...'   # the ENGRAM_CLOUD_TOKEN of the .env
 engram sync --cloud --project homelab            # push
 engram sync --cloud --import --project homelab   # pull
 ```
+
+A new project needs only `engram cloud enroll <project>`, with no change to `compose.yaml` and no deploy. From then on, autosync replicates it; `engram cloud status --project <project>` reports `enrolled`. A project with no observations is removed with `engram projects prune` instead of being enrolled.
 
 ### Backup
 
