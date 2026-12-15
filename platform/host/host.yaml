@@ -90,11 +90,13 @@
     # /etc/pve/priv/storage/nas.pw, mounts the share at /mnt/pve/nas, and
     # mounts it again after every boot. A password change is not applied
     # here; see docs/domains/platform.md.
+    # Read-only, so it also runs with --check.
     - name: Check whether the NAS storage exists
       ansible.builtin.command: pvesm status --storage nas
       register: nas_storage
       changed_when: false
       failed_when: false
+      check_mode: false
 
     - name: Add the NAS storage
       ansible.builtin.command:
@@ -136,6 +138,7 @@
     # it here. The datacenter policies accept everything and the host's own
     # firewall stays off, so only an LXC that declares a firewall is filtered:
     # the host and every other LXC keep their traffic as before.
+    # Read-only, so it also runs with --check.
     - name: Read the datacenter and host firewall options
       ansible.builtin.command: pvesh get {{ item }} --output-format json
       loop:
@@ -143,6 +146,7 @@
         - /nodes/{{ inventory_hostname }}/firewall/options
       register: host_firewall_options
       changed_when: false
+      check_mode: false
 
     - name: Turn on the datacenter firewall, accepting everything by default
       ansible.builtin.command: >-
@@ -229,10 +233,12 @@
         content: |
           wireguard
 
+    # Read-only, so it also runs with --check.
     - name: Read the loaded kernel modules
       ansible.builtin.command: lsmod
       register: lsmod
       changed_when: false
+      check_mode: false
 
     - name: Load the wireguard module now
       ansible.builtin.command: modprobe wireguard
