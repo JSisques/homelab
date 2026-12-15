@@ -19,7 +19,7 @@
       "type": "stat",
       "title": "Checks",
       "description": "The result of the last check of each service, by the service label of the scrape config, in the order of their names: each box shows only the name of its service, green while Up, red while Down. Every check is Down while the blackbox exporter does not answer. The ProbeFailed alert fires after 3 minutes Down.",
-      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 5 },
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -53,7 +53,10 @@
         "graphMode": "none",
         "textMode": "name",
         "justifyMode": "center",
-        "orientation": "auto"
+        "orientation": "auto",
+        "text": { "valueSize": 16 },
+        "minVizWidth": 200,
+        "minVizHeight": 60
       }
     },
     {
@@ -61,7 +64,7 @@
       "type": "state-timeline",
       "title": "Check history",
       "description": "The result of each check over the time range, in the order of their names, as Prometheus scraped it every 15 seconds: Up in green, Down in red.",
-      "gridPos": { "x": 0, "y": 5, "w": 24, "h": 7 },
+      "gridPos": { "x": 0, "y": 8, "w": 24, "h": 7 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -100,7 +103,7 @@
       "type": "table",
       "title": "Availability",
       "description": "For each service, in the order of their names, the share of its checks that succeeded over the time range and how long it was down. Availability is green at 99.9% or more, orange from 99% and red below. Time while the blackbox exporter did not answer counts as Down.",
-      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 10 },
+      "gridPos": { "x": 0, "y": 15, "w": 12, "h": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -167,7 +170,7 @@
       "type": "timeseries",
       "title": "Response time",
       "description": "How long each check took, in the order of their names, from the request to the answer, as the blackbox exporter measured it. A check gives up after 5 seconds. The axis is logarithmic, so a spike near 5 seconds does not flatten the usual milliseconds.",
-      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 10 },
+      "gridPos": { "x": 12, "y": 15, "w": 12, "h": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -188,16 +191,7 @@
           "color": { "mode": "palette-classic" },
           "custom": { "drawStyle": "line", "lineWidth": 1, "fillOpacity": 0, "showPoints": "never", "spanNulls": false, "scaleDistribution": { "type": "log", "log": 10 } }
         },
-        "overrides": [
-          { "matcher": { "id": "byName", "options": "AdGuard primary" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5794F2" } }] },
-          { "matcher": { "id": "byName", "options": "AdGuard replica" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#B877D9" } }] },
-          { "matcher": { "id": "byName", "options": "Egress proxy" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#FF9830" } }] },
-          { "matcher": { "id": "byName", "options": "Egress proxy registry" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2CC0C" } }] },
-          { "matcher": { "id": "byName", "options": "Engram Cloud" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#73BF69" } }] },
-          { "matcher": { "id": "byName", "options": "Grafana" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#FF7383" } }] },
-          { "matcher": { "id": "byName", "options": "Prometheus" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#4DD2D2" } }] },
-          { "matcher": { "id": "byName", "options": "Proxmox" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#C8A27C" } }] }
-        ]
+        "overrides": []
       },
       "options": {
         "legend": { "showLegend": true, "displayMode": "list", "placement": "bottom" },
