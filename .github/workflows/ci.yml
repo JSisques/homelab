@@ -796,7 +796,7 @@ jobs:
           done <<<"$expected"
           while IFS= read -r entry; do
             if [ -n "$entry" ] && ! grep -qxF "$entry" <<<"$expected"; then
-              echo "::error file=network/traefik/homepage/services.yaml.j2::homepage links $entry, which is no dashboard of monitoring/monitoring/grafana/dashboards/"
+              echo "::error file=network/traefik/homepage/services.yaml.j2::homepage links $entry, which is no dashboard of the Grafana folder"
               status=1
             fi
           done <<<"$served"
