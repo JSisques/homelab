@@ -517,6 +517,7 @@ One list in Git holds every name behind the shared Traefik ([ADR-0084](../decisi
 | Key | Meaning |
 |-----|---------|
 | `name` | One label under `homelab.jsisques.net`, such as `grafana.homelab.jsisques.net`: the wildcard certificate covers that level only, so a deeper name would get a certificate warning |
+| `title` | The readable name of the route's availability check, unique among the routes' titles: the blackbox probe of the route is named after it ([monitoring](monitoring.md#checks)). Required unless the route has its own Traefik |
 | `backend` | `{scheme, address, port}`: `http` or `https`, the address of the LXC or host, and its port |
 | `backend.insecure_skip_verify` | `true` for an `https` backend whose certificate is not verified, for that backend only: a servers transport of its own. Absent means verified |
 | `homepage` | `true` to show the route on homepage. Absent means it is not shown |
@@ -532,7 +533,7 @@ One list in Git holds every name behind the shared Traefik ([ADR-0084](../decisi
 | `proxmox.homelab.jsisques.net` | `https://192.168.0.200:8006`, the Proxmox web interface, whose self-signed certificate is not verified |
 | `engram.homelab.jsisques.net` | Its own Traefik, at `192.168.0.205` |
 
-The `Python` CI check runs the tests of [`routes_check.py`](../../network/routes/routes_check.py), and the `Traefik config` check runs it on the list and the files the deploy renders from it: it fails if two routes share a name, compared without case, if a name is not one label under `homelab.jsisques.net`, or if a backend skips TLS verification without `insecure_skip_verify: true` on its route, whether an HTTP or TCP service of `dynamic.yaml` or `traefik.yaml` for every backend. It fails closed on a missing list, an unknown key or a value of the wrong type. The `AdGuard Home config` check fails if a route does not resolve to `192.168.0.210` on both replicas.
+The `Python` CI check runs the tests of [`routes_check.py`](../../network/routes/routes_check.py), and the `Traefik config` check runs it on the list and the files the deploy renders from it: it fails if two routes share a name, compared without case, if two routes share a title, compared without case, if a name is not one label under `homelab.jsisques.net`, or if a backend skips TLS verification without `insecure_skip_verify: true` on its route, whether an HTTP or TCP service of `dynamic.yaml` or `traefik.yaml` for every backend. It fails closed on a missing list, an unknown key, a missing name, backend or title, or a value of the wrong type. The `AdGuard Home config` check fails if a route does not resolve to `192.168.0.210` on both replicas.
 
 #### Add a route
 
@@ -540,6 +541,7 @@ The `Python` CI check runs the tests of [`routes_check.py`](../../network/routes
 
    ```yaml
            - name: <service>.homelab.jsisques.net
+             title: <Readable name of its check>
              backend: {scheme: http, address: 192.168.0.2NN, port: NNNN}
    ```
 
