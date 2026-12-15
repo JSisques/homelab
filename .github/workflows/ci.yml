@@ -604,7 +604,7 @@ jobs:
           status=0
           for file in $skeleton; do
             if [ ! -e "$RUNNER_TEMP/rendered/traefik/homepage/$file" ]; then
-              echo "::error file=network/traefik/homepage::$file of the skeleton of $image is missing: homepage cannot write it to its read-only config and exits"
+              echo "::error file=network/traefik/homepage::$file of the skeleton of $image is missing: homepage cannot write it to its read-only config"
               status=1
             fi
           done
