@@ -75,9 +75,9 @@ tests:
     input_series:
       - series: "probe_ssl_earliest_cert_expiry{job=\"blackbox\", \
           instance=\"https://proxmox.homelab.jsisques.net/\", \
-          module=\"http_2xx\", service=\"proxmox.homelab.jsisques.net\"}"
+          module=\"http_2xx\", service=\"Proxmox via Traefik\"}"
         values: "1123200x15"
-      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://homelab.jsisques.net/", module="http_2xx", service="homelab.jsisques.net"}'
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://homelab.jsisques.net/", module="http_2xx", service="Homepage"}'
         values: "1123200x15"
     alert_rule_test:
       - eval_time: 9m
@@ -90,14 +90,14 @@ tests:
               job: blackbox
               instance: https://proxmox.homelab.jsisques.net/
               module: http_2xx
-              service: proxmox.homelab.jsisques.net
+              service: Proxmox via Traefik
             exp_annotations:
               summary: The certificate of https://proxmox.homelab.jsisques.net/ expires in less than 14 days
           - exp_labels:
               job: blackbox
               instance: https://homelab.jsisques.net/
               module: http_2xx
-              service: homelab.jsisques.net
+              service: Homepage
             exp_annotations:
               summary: The certificate of https://homelab.jsisques.net/ expires in less than 14 days
 
@@ -106,9 +106,9 @@ tests:
     input_series:
       - series: "probe_ssl_earliest_cert_expiry{job=\"blackbox\", \
           instance=\"https://proxmox.homelab.jsisques.net/\", \
-          module=\"http_2xx\", service=\"proxmox.homelab.jsisques.net\"}"
+          module=\"http_2xx\", service=\"Proxmox via Traefik\"}"
         values: "5184000x15"
-      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://homelab.jsisques.net/", module="http_2xx", service="homelab.jsisques.net"}'
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox", instance="https://homelab.jsisques.net/", module="http_2xx", service="Homepage"}'
         values: "5184000x15"
     alert_rule_test:
       - eval_time: 15m

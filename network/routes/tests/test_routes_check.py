@@ -247,3 +247,20 @@ def test_usage(tmp_path):
     result = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
     assert result.returncode == 2
     assert "Usage" in result.stderr
+
+
+def test_a_title_differing_only_in_surrounding_space_is_shared(tmp_path):
+    routes = [
+        route("grafana.homelab.jsisques.net", title="Grafana via Traefik"),
+        route("prometheus.homelab.jsisques.net", title="  Grafana via Traefik "),
+    ]
+    result = run_check(tmp_path, routes)
+    assert result.returncode == 1
+    assert "share the title grafana via traefik" in result.stderr
+
+
+def test_an_own_traefik_title_counts_for_uniqueness(tmp_path):
+    routes = [{**ENGRAM, "title": "Engram"}, route("grafana.homelab.jsisques.net", title="engram")]
+    result = run_check(tmp_path, routes)
+    assert result.returncode == 1
+    assert "share the title engram" in result.stderr
