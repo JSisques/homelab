@@ -755,27 +755,51 @@ jobs:
             exit 1
           fi
       # The list homepage serves equals the routes of network/lxc.yaml with
-      # homepage: true, each named after the first label of its name (#214):
-      # a missing entry means the rendered services.yaml lost one, an extra
-      # one means it lists a name that is not a flagged route. Read through
-      # Traefik, as the page is read from outside.
-      - name: "Check homepage lists the routes with homepage: true"
+      # homepage: true, each under its title in the group of its category
+      # (#214, #305): a missing entry means the rendered services.yaml lost
+      # one or put it in another group, an extra one means it lists a title
+      # that is not a flagged route of that category. Read through Traefik,
+      # as the page is read from outside, and saved for the next step.
+      - name: "Check homepage lists the routes with homepage: true in their categories"
+        run: |
+          curl -sfk --resolve "homelab.jsisques.net:443:127.0.0.1" "https://homelab.jsisques.net/api/services" >"$RUNNER_TEMP/services.json"
+          status=0
+          served=$(jq -r '.[] | select(.name != "Dashboards") | .name as $group | .services[] | "\($group) / \(.name)"' "$RUNNER_TEMP/services.json" | sort)
+          expected=$(yq '.all.hosts.traefik.routes[] | select(.homepage == true) | .category + " / " + .title' network/lxc.yaml | sort)
+          while IFS= read -r entry; do
+            if [ -n "$entry" ] && ! grep -qxF "$entry" <<<"$served"; then
+              echo "::error file=network/traefik/homepage/services.yaml.j2::homepage does not list $entry, a route with homepage: true"
+              status=1
+            fi
+          done <<<"$expected"
+          while IFS= read -r entry; do
+            if [ -n "$entry" ] && ! grep -qxF "$entry" <<<"$expected"; then
+              echo "::error file=network/lxc.yaml::homepage lists $entry, which is no route with homepage: true"
+              status=1
+            fi
+          done <<<"$served"
+          exit "$status"
+      # The Dashboards group of homepage links to every dashboard of
+      # monitoring/monitoring/grafana/dashboards/, by its title, at
+      # /d/<uid> of the Grafana route, and to nothing else (#305): a dashboard
+      # added to the folder shows up with no other edit.
+      - name: Check homepage links every Grafana dashboard
         run: |
           status=0
-          served=$(curl -sk --resolve "homelab.jsisques.net:443:127.0.0.1" "https://homelab.jsisques.net/api/services" | jq -r '.[].services[].name' | sort)
-          expected=$(yq '.all.hosts.traefik.routes[] | select(.homepage == true) | .name | split(".")[0]' network/lxc.yaml | sort)
-          for name in $expected; do
-            if ! grep -qxF "$name" <<<"$served"; then
-              echo "::error file=network/traefik/homepage/services.yaml.j2::homepage does not list $name, which has homepage: true"
+          served=$(jq -r '.[] | select(.name == "Dashboards") | .services[] | "\(.name) -> \(.href)"' "$RUNNER_TEMP/services.json" | sort)
+          expected=$(jq -r '"\(.title) -> https://grafana.homelab.jsisques.net/d/\(.uid)"' monitoring/monitoring/grafana/dashboards/*.json | sort)
+          while IFS= read -r entry; do
+            if [ -n "$entry" ] && ! grep -qxF "$entry" <<<"$served"; then
+              echo "::error file=network/traefik/homepage/services.yaml.j2::homepage does not link the dashboard $entry"
               status=1
             fi
-          done
-          for name in $served; do
-            if ! grep -qxF "$name" <<<"$expected"; then
-              echo "::error file=network/lxc.yaml::homepage lists $name, which has no route with homepage: true"
+          done <<<"$expected"
+          while IFS= read -r entry; do
+            if [ -n "$entry" ] && ! grep -qxF "$entry" <<<"$expected"; then
+              echo "::error file=network/traefik/homepage/services.yaml.j2::homepage links $entry, which is no dashboard of the Grafana folder"
               status=1
             fi
-          done
+          done <<<"$served"
           exit "$status"
 
   squid:

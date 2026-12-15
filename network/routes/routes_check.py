@@ -7,9 +7,12 @@ DYNAMIC.json the dynamic.yaml rendered from it and STATIC.json traefik.yaml,
 each converted to JSON, as the CI does (see docs/repository.md).
 
 Each route is {name, title, backend: {scheme, address, port,
-insecure_skip_verify?}, homepage?}, or {name, own_traefik: true, title?,
-homepage?} for a name served by its own Traefik (ADR-0084). The title is the
-readable name of its blackbox check. The deploy renders one Traefik router
+insecure_skip_verify?}, homepage?, category?, icon?, description?}, or {name,
+own_traefik: true, title?, homepage?, category?, icon?, description?} for a
+name served by its own Traefik (ADR-0084). The title is the readable name of
+its blackbox check and of its entry on homepage. A route with homepage: true
+needs a title, a category, an icon and a description (#305); a route without
+it has none of the last three. The deploy renders one Traefik router
 and one AdGuard Home rewrite per name, so the check fails when:
 
 - two routes share a name, compared without case: the second would never be
@@ -25,8 +28,9 @@ and one AdGuard Home rewrite per name, so the check fails when:
 
 Exit status: 0 when the routes pass, 1 on any of the above, every one
 reported, 2 on a usage, read or format error: a list that is missing or is
-not a list, a route with an unknown key, a missing name, backend or title, or
-a value of the wrong type. The check fails closed rather than guess.
+not a list, a route with an unknown key, a missing name, backend or title, a route shown
+on homepage without its title, category, icon or description, or one of these
+three on a route not shown, or a value of the wrong type. The check fails closed rather than guess.
 """
 
 import json
@@ -36,7 +40,8 @@ from pathlib import Path
 
 DOMAIN = "homelab.jsisques.net"
 NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\." + re.escape(DOMAIN))
-ROUTE_KEYS = {"name", "title", "backend", "homepage", "own_traefik"}
+HOMEPAGE_KEYS = ("category", "icon", "description")
+ROUTE_KEYS = {"name", "title", "backend", "homepage", "own_traefik", *HOMEPAGE_KEYS}
 BACKEND_KEYS = {"scheme", "address", "port", "insecure_skip_verify"}
 
 
@@ -96,6 +101,22 @@ def check_title(route, name):
         raise Malformed(f"route {name}: title must be a non-empty string")
 
 
+def check_homepage(route, name):
+    """A route shown on homepage has its readable title, its category, the
+    icon of its tool and a one-line description; a route not shown has none
+    of the last three."""
+    if not route.get("homepage"):
+        for key in HOMEPAGE_KEYS:
+            if key in route:
+                raise Malformed(f"route {name}: {key} only applies with homepage: true")
+        return
+    for key in ("title", *HOMEPAGE_KEYS):
+        if key not in route:
+            raise Malformed(f"route {name} is shown on homepage with no {key}")
+        if not isinstance(route[key], str) or not route[key].strip():
+            raise Malformed(f"route {name}: {key} must be a non-empty string")
+
+
 def read_routes(path):
     routes = read_json(path)
     if not isinstance(routes, list):
@@ -120,6 +141,7 @@ def read_routes(path):
         else:
             check_backend(name, route.get("backend"))
         check_title(route, name)
+        check_homepage(route, name)
     return routes
 
 

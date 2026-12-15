@@ -545,7 +545,7 @@ The shared reverse proxy: one place that terminates TLS for the services under `
 
 The `traefik_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 1024 MiB and 8 GB, if any other LXC takes CT `210` or `192.168.0.210`, if its secrets are not `CLOUDFLARE_DNS_API_TOKEN` alone, or if its firewall accepts anything but `80` and `443` from the LAN and `8080` from Prometheus ([ADR-0023](../decisions/0023-ci-checks.md)).
 
-The `Traefik config` CI check renders `dynamic.yaml.j2` as the deploy does, and runs the [route check](#routes) on the list and the rendered files. It fails if a service of the Compose project has Docker labels or mounts the Docker socket, if [homepage](#homepage) does not mount its configuration read-only or publishes ports of its own, if Traefik has any provider but `file`, if a backend of `dynamic.yaml` is Engram, or if the routes of `websecure` would not take the wildcard, because the entry point lacks it or a router sets a `tls` of its own, which would publish its name in Certificate Transparency. It then runs Traefik with its configuration from Git and no network, and fails if Traefik does not ask its resolver for `*.homelab.jsisques.net` and `homelab.jsisques.net`. Last, it starts the Compose project as it is deployed, with a self-signed wildcard in place of Let's Encrypt's, every route's backend pointed at a closed port and homepage reachable, and fails if it publishes any port but `80`, `443` and `8080`, if `8080` does not serve Traefik's Prometheus metrics or serves anything else, if `http://` does not redirect permanently to `https://` with the same name and path, if a name with no route does not get a `404` over TLS, if a route does not get the `502` of its unreachable backend, which proves it has a router, if a name served by its own Traefik gets anything but `404`, if `https://homelab.jsisques.net/` does not answer `200` from homepage, or if the list homepage serves is not exactly the routes of `network/lxc.yaml` with `homepage: true`.
+The `Traefik config` CI check renders `dynamic.yaml.j2` as the deploy does, and runs the [route check](#routes) on the list and the rendered files. It fails if a service of the Compose project has Docker labels or mounts the Docker socket, if [homepage](#homepage) does not mount its configuration read-only or publishes ports of its own, if Traefik has any provider but `file`, if a backend of `dynamic.yaml` is Engram, or if the routes of `websecure` would not take the wildcard, because the entry point lacks it or a router sets a `tls` of its own, which would publish its name in Certificate Transparency. It then runs Traefik with its configuration from Git and no network, and fails if Traefik does not ask its resolver for `*.homelab.jsisques.net` and `homelab.jsisques.net`. Last, it starts the Compose project as it is deployed, with a self-signed wildcard in place of Let's Encrypt's, every route's backend pointed at a closed port and homepage reachable, and fails if it publishes any port but `80`, `443` and `8080`, if `8080` does not serve Traefik's Prometheus metrics or serves anything else, if `http://` does not redirect permanently to `https://` with the same name and path, if a name with no route does not get a `404` over TLS, if a route does not get the `502` of its unreachable backend, which proves it has a router, if a name served by its own Traefik gets anything but `404`, if `https://homelab.jsisques.net/` does not answer `200` from homepage, if the list homepage serves is not exactly the routes of `network/lxc.yaml` with `homepage: true`, each under its title in the group of its category, or if its Dashboards group does not link exactly the dashboards of `monitoring/monitoring/grafana/dashboards/`.
 
 ### Routes
 
@@ -554,11 +554,14 @@ One list in Git holds every name behind the shared Traefik ([ADR-0084](../decisi
 | Key | Meaning |
 |-----|---------|
 | `name` | One label under `homelab.jsisques.net`, such as `grafana.homelab.jsisques.net`: the wildcard certificate covers that level only, so a deeper name would get a certificate warning |
-| `title` | The readable name of the route's availability check, unique among the routes' titles: the blackbox probe of the route is named after it ([monitoring](monitoring.md#checks)). Required unless the route has its own Traefik |
+| `title` | The readable name of the route's availability check and of its entry on [homepage](#homepage), unique among the routes' titles: the blackbox probe of the route is named after it ([monitoring](monitoring.md#checks)). Required unless the route has its own Traefik and is not shown on homepage |
 | `backend` | `{scheme, address, port}`: `http` or `https`, the address of the LXC or host, and its port |
 | `backend.insecure_skip_verify` | `true` for an `https` backend whose certificate is not verified, for that backend only: a servers transport of its own. Absent means verified |
 | `homepage` | `true` to show the route on homepage. Absent means it is not shown |
-| `own_traefik` | `true` for a name served by its own Traefik, with no `backend`: no router and no rewrite is rendered for it, only `homepage` is read. Engram's ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)) |
+| `category` | The group of homepage the route is shown in, such as `Monitoring`. Required with `homepage: true`, absent without it ([#305](https://github.com/JSisques/homelab/issues/305)) |
+| `icon` | The icon of its tool on homepage: a name of homepage's built-in [dashboard-icons](https://github.com/homarr-labs/dashboard-icons), such as `grafana.png`, or an `mdi-` one for a tool with none there. Required with `homepage: true`, absent without it |
+| `description` | One line on homepage saying what the service is for. Required with `homepage: true`, absent without it |
+| `own_traefik` | `true` for a name served by its own Traefik, with no `backend`: no router and no rewrite is rendered for it, only `title` and the homepage keys are read. Engram's ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)) |
 
 | Name | Backend |
 |------|---------|
@@ -570,7 +573,7 @@ One list in Git holds every name behind the shared Traefik ([ADR-0084](../decisi
 | `proxmox.homelab.jsisques.net` | `https://192.168.0.200:8006`, the Proxmox web interface, whose self-signed certificate is not verified |
 | `engram.homelab.jsisques.net` | Its own Traefik, at `192.168.0.205` |
 
-The `Python` CI check runs the tests of [`routes_check.py`](../../network/routes/routes_check.py), and the `Traefik config` check runs it on the list and the files the deploy renders from it: it fails if two routes share a name, compared without case, if two routes share a title, compared without case, if a name is not one label under `homelab.jsisques.net`, or if a backend skips TLS verification without `insecure_skip_verify: true` on its route, whether an HTTP or TCP service of `dynamic.yaml` or `traefik.yaml` for every backend. It fails closed on a missing list, an unknown key, a missing name, backend or title, or a value of the wrong type. The `AdGuard Home config` check fails if a route does not resolve to `192.168.0.210` on both replicas.
+The `Python` CI check runs the tests of [`routes_check.py`](../../network/routes/routes_check.py), and the `Traefik config` check runs it on the list and the files the deploy renders from it: it fails if two routes share a name, compared without case, if two routes share a title, compared without case, if a name is not one label under `homelab.jsisques.net`, or if a backend skips TLS verification without `insecure_skip_verify: true` on its route, whether an HTTP or TCP service of `dynamic.yaml` or `traefik.yaml` for every backend. It fails closed on a missing list, an unknown key, a missing name, backend or title, a route with `homepage: true` without its `title`, `category`, `icon` or `description`, one of the last three on a route not shown, or a value of the wrong type. The `AdGuard Home config` check fails if a route does not resolve to `192.168.0.210` on both replicas.
 
 #### Add a route
 
@@ -582,7 +585,16 @@ The `Python` CI check runs the tests of [`routes_check.py`](../../network/routes
              backend: {scheme: http, address: 192.168.0.2NN, port: NNNN}
    ```
 
-   Add `homepage: true` to show it on homepage. For an `https` backend with a self-signed certificate, add `insecure_skip_verify: true` to its `backend`.
+   To show it on homepage, add `homepage: true` with its `category`, `icon` and `description`:
+
+   ```yaml
+             homepage: true
+             category: Monitoring
+             icon: <tool>.png
+             description: <What it is for, in one line>
+   ```
+
+   For an `https` backend with a self-signed certificate, add `insecure_skip_verify: true` to its `backend`.
 2. Merge and deploy. The one deploy re-renders `dynamic.yaml` and the primary's file, and recreates Traefik and `adguard-home-1`, whose folders changed; the replica gets the rewrite within 5 minutes. Nothing else is edited.
 
 The backend must accept connections from `192.168.0.210`: an LXC with a Proxmox firewall needs an inbound rule for it.
@@ -591,21 +603,35 @@ The backend must accept connections from `192.168.0.210`: an LXC with a Proxmox 
 
 The dashboard of the homelab, served by Traefik at `https://homelab.jsisques.net`, the bare name of the LXC ([#214](https://github.com/JSisques/homelab/issues/214), [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)). It is the second service of the Compose project, and Traefik its only entry point: it publishes no port, and Traefik reaches it as `http://homepage:3000` on the project network. The bare name is not a [route](#routes), so it gets its own AdGuard rewrite to `192.168.0.210`, rendered with the routes and [synced](#replica) like theirs.
 
-It shows one entry per route with `homepage: true`, named after the first label of its name, linking to its name and watching it with its `siteMonitor`, the same name over HTTPS: a green dot when the service answers, red when it does not. The status travels through the Traefik that serves the route, so the certificate is valid for every backend, Proxmox included, and Engram needs no backend of its own. Its DNS servers are the two AdGuard replicas, `192.168.0.203` and `192.168.0.204`, set in [`compose.yaml`](../../network/traefik/compose.yaml): the LXC resolves through the router, which does not know names under `homelab.jsisques.net`, and only the replicas hold their records, so without them the `siteMonitor` would stay red; the `Traefik config` check keeps the two in sync with `network/lxc.yaml`. All seven routes carry the flag today. The group header is hidden and there are no widgets that need API keys or tokens, so the page shows names and status only.
+It is the start page of the homelab ([#305](https://github.com/JSisques/homelab/issues/305)). It shows one entry per route with `homepage: true`, under its `title`, with its `icon` and `description`, in the group of its `category`, linking to its name and watching it with its `siteMonitor`, the same name over HTTPS: a green dot when the service answers, red when it does not. The status travels through the Traefik that serves the route, so the certificate is valid for every backend, Proxmox included, and Engram needs no backend of its own. Its DNS servers are the two AdGuard replicas, `192.168.0.203` and `192.168.0.204`, set in [`compose.yaml`](../../network/traefik/compose.yaml): the LXC resolves through the router, which does not know names under `homelab.jsisques.net`, and only the replicas hold their records, so without them the `siteMonitor` would stay red; the `Traefik config` check keeps the two in sync with `network/lxc.yaml`. All seven routes carry the flag today, in four groups: Monitoring (Grafana, Prometheus, Alertmanager), Network (the two AdGuard replicas), Platform (Proxmox) and AI (Engram), in the order the list first names each category.
+
+After them, the Dashboards group links to every dashboard of [`monitoring/monitoring/grafana/dashboards/`](../../monitoring/monitoring/grafana/dashboards/) at `https://grafana.homelab.jsisques.net/d/<uid>`, under its title, with the first sentence of its description. The deploy reads the folder when it renders `services.yaml`, so a dashboard added there appears with the next deploy, with nothing else edited.
+
+| Widget | Shows | Reads |
+|--------|-------|-------|
+| Resources, at the top | CPU, memory and disk of the homepage container in the `traefik` LXC | The container itself |
+| Date and time, at the top | Today's date and the time | The browser |
+| Prometheus | Targets up, down and in total | `https://prometheus.homelab.jsisques.net` |
+| Alertmanager | Alerts firing and pending, from the `ALERTS` series | Prometheus |
+| Proxmox | CPU, memory and root disk use of the Proxmox host, and its uptime, from the `alloy` job with `instance="host"` | Prometheus |
+
+No widget needs a secret, so the `traefik` LXC declares none for homepage ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). Prometheus answers its API with no credential and already holds what the page shows, so a read-only Grafana token or Proxmox API token would add a secret for the same numbers. AdGuard Home has no statistics widget: its API has no read-only user, only the admin one, whose password the `traefik` LXC should not hold. No search bar either: it would send what is typed outside the LAN.
+
+The look is set in [`settings.yaml.j2`](../../network/traefik/homepage/settings.yaml.j2), rendered from the same routes so a new category gets it with no edit there: the dark theme, boxed header, every group a row of up to three cards of equal height under its header, the status as a dot, and no version or update check. No background image: it would be fetched from outside the LAN or need a mount of its own. The icons come from homepage's dashboard-icons, which the browser fetches from their CDN.
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
 | Image | `ghcr.io/gethomepage/homepage`, pinned in [`compose.yaml`](../../network/traefik/compose.yaml), where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
 | CPU, memory | Up to 0.5 cores and 384 MiB, out of the 1 GiB of the LXC, next to Traefik's 256 MiB | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
-| Configuration | [`network/traefik/homepage/`](../../network/traefik/homepage/), mounted read-only at `/app/config`. The deploy renders `services.yaml` from the [routes](#routes); the rest is committed as it is | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
+| Configuration | [`network/traefik/homepage/`](../../network/traefik/homepage/), mounted read-only at `/app/config`. The deploy renders `services.yaml` from the [routes](#routes) and the Grafana dashboards, and `settings.yaml` from the routes; the rest is committed as it is | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
 | Logs | To stdout only, `LOG_TARGETS=stdout`, in the journal like every container | |
 | Allowed host | Answers only to `homelab.jsisques.net`, `HOMEPAGE_ALLOWED_HOSTS` in `compose.yaml` | |
 | Health | `healthy` once it answers, by the check the image ships, so the [health check](control.md#health-check) of a deploy waits for it | |
 
 **Git wins.** The mount is read-only and the container has no Docker socket, so nothing done in its UI survives a recreate: the next deploy restores the files from Git. To change the page, change the [routes](#routes) or the files of that folder, and deploy.
 
-Showing a service on the page is opt-in: add `homepage: true` to its [route](#add-a-route) and deploy. The one deploy re-renders `services.yaml` and recreates homepage, and the entry appears; removing the flag removes it. A service with no web interface worth opening, such as smith, never gets the flag, and never appears.
+Showing a service on the page is opt-in: add `homepage: true`, with its `category`, `icon` and `description`, to its [route](#add-a-route) and deploy. The one deploy re-renders `services.yaml` and recreates homepage, and the entry appears; removing the flag removes it. A service with no web interface worth opening, such as smith, never gets the flag, and never appears.
 
 ### Check the routes acceptance criteria
 
@@ -640,11 +666,13 @@ After the release that adds it. They are also listed in [post-release-checks.md]
   ```bash
   curl -s -o /dev/null -w '%{http_code} %{ssl_verify_result}\n' https://homelab.jsisques.net/
   # 200 0: homepage answers, the certificate verified
-  curl -s https://homelab.jsisques.net/api/services | jq -r '.[].services[].name' | sort
-  # adguard-home-1, adguard-home-2, alertmanager, engram, grafana, prometheus, proxmox: the seven flagged routes, and nothing else
+  curl -s https://homelab.jsisques.net/api/services | jq -r '.[] | select(.name != "Dashboards") | .name as $g | .services[] | "\($g) / \(.name)"'
+  # Monitoring / Grafana via Traefik, Monitoring / Prometheus via Traefik, Monitoring / Alertmanager via Traefik,
+  # Network / AdGuard primary web, Network / AdGuard replica web, Platform / Proxmox via Traefik, AI / Engram via Traefik:
+  # the seven flagged routes in their categories, and nothing else
   ```
 
-  Then open it in a browser: the seven names, each with a green dot.
+  Then open it in a browser: the seven titles in their four groups, each with its icon, its description and a green dot.
 
 - A stopped service shows red, and started again shows green. The page watches every entry every 30 seconds: stop the Grafana service, watch its entry, and start it again:
 
@@ -658,8 +686,32 @@ After the release that adds it. They are also listed in [post-release-checks.md]
 - Setting `homepage: true` on a route adds it to the page with one deploy, and removing it removes it. Remove the flag of one route in `network/lxc.yaml`, deploy, and its entry is gone from the page; add it back, deploy, and it is there again. Each deploy re-renders `services.yaml` and recreates homepage, and nothing else is edited:
 
   ```bash
-  curl -s https://homelab.jsisques.net/api/services | jq -r '.[].services[].name' | sort
-  # after each deploy: the list without, then with, that name
+  curl -s https://homelab.jsisques.net/api/services | jq -r '.[] | select(.name != "Dashboards") | .services[].name' | sort
+  # after each deploy: the list without, then with, that title
+  ```
+
+- Each Grafana dashboard has a link in the Dashboards group that opens it, and a dashboard added to `monitoring/monitoring/grafana/dashboards/` appears after one deploy with nothing else edited ([#305](https://github.com/JSisques/homelab/issues/305)):
+
+  ```bash
+  curl -s https://homelab.jsisques.net/api/services | jq -r '.[] | select(.name == "Dashboards") | .services[] | "\(.name) -> \(.href)"'
+  # Availability -> https://grafana.homelab.jsisques.net/d/availability, Deploy agent -> .../d/deploy-agent,
+  # LXC overview -> .../d/lxc-overview: one per file of the folder
+  ```
+
+  Then click each one in a browser: Grafana opens that dashboard.
+
+- The widgets show live data: the Prometheus targets, the firing and pending alerts on Alertmanager, and the CPU, memory, disk and uptime of the Proxmox host, close to what the [LXC overview](monitoring.md#lxc-overview-dashboard) dashboard shows for `host`, plus the resources of the container and the date at the top. No widget shows an error, and the `traefik` LXC declares no secret for them:
+
+  ```bash
+  yq '.all.hosts.traefik.secrets' network/lxc.yaml
+  # CLOUDFLARE_DNS_API_TOKEN only, Traefik's
+  ```
+
+- With the page open in a browser for 5 minutes, homepage does not restart ([#301](https://github.com/JSisques/homelab/issues/301)):
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 210 -- docker inspect -f "{{.RestartCount}} {{.State.StartedAt}}" services-homepage-1'
+  # the same restart count and start time before and after the 5 minutes
   ```
 
 ### Check the Traefik acceptance criteria

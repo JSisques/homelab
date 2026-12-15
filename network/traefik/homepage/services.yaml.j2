@@ -1,20 +1,92 @@
-# The services shown on the homepage (#214), rendered from the routes of the
-# traefik LXC in network/lxc.yaml (ADR-0084): one entry per route with
-# homepage: true, named after the first label of its name, linking to its name
-# and monitoring it through the Traefik that serves it. A route without the
-# flag never appears here, and with no flagged route the file is an empty
-# list. Managed from Git only (ADR-0084).
-{% set ns = namespace(routes=[]) %}
+# The services shown on the homepage (#214, #305), rendered from the routes
+# of the traefik LXC in network/lxc.yaml (ADR-0084) and the Grafana
+# dashboards of the monitoring LXC. Managed from Git only (ADR-0084).
+#
+# One group per category of the routes with homepage: true, in the order the
+# list first names it, then the Dashboards group. Each route is shown under
+# its title, with its icon and description, linking to its name and watched
+# by its siteMonitor through the Traefik that serves it. A route without the
+# flag never appears here.
+#
+# The Dashboards group links to every dashboard in
+# monitoring/monitoring/grafana/dashboards/, read when the deploy renders this
+# file, so a dashboard added there shows up with the next deploy.
+#
+# The widgets read Prometheus through its route and need no secret (#305):
+# the targets on Prometheus, the firing and pending alerts on Alertmanager,
+# and the CPU, memory, disk and uptime of the Proxmox host, from the alloy
+# job, on Proxmox. A route whose first label has no widget below has none.
+{% set domain = 'homelab.jsisques.net' %}
+{% set prometheus_url = 'https://prometheus.' ~ domain %}
+{% set grafana_url = 'https://grafana.' ~ domain %}
+{% set host = 'job="alloy", instance="host"' %}
+{% set percent = {'type': 'percent', 'scale': 100, 'options': {'maximumFractionDigits': 0}} %}
+{% set widgets = {
+  'prometheus': {'type': 'prometheus', 'url': prometheus_url},
+  'alertmanager': {
+    'type': 'prometheusmetric',
+    'url': prometheus_url,
+    'metrics': [
+      {'label': 'Firing', 'query': 'count(ALERTS{alertstate="firing"}) or vector(0)'},
+      {'label': 'Pending', 'query': 'count(ALERTS{alertstate="pending"}) or vector(0)'},
+    ],
+  },
+  'proxmox': {
+    'type': 'prometheusmetric',
+    'url': prometheus_url,
+    'metrics': [
+      {'label': 'CPU', 'format': percent,
+       'query': '1 - avg(rate(node_cpu_seconds_total{' ~ host ~ ', mode="idle"}[5m]))'},
+      {'label': 'Memory', 'format': percent,
+       'query': '1 - node_memory_MemAvailable_bytes{' ~ host ~ '} / node_memory_MemTotal_bytes{' ~ host ~ '}'},
+      {'label': 'Disk', 'format': percent,
+       'query': '1 - node_filesystem_avail_bytes{' ~ host ~ ', mountpoint="/"} / node_filesystem_size_bytes{' ~ host ~ ', mountpoint="/"}'},
+      {'label': 'Uptime', 'format': {'type': 'duration'},
+       'query': 'time() - node_boot_time_seconds{' ~ host ~ '}'},
+    ],
+  },
+} %}
+{% set ns = namespace(routes=[], categories=[], groups=[], services=[], dashboards=[]) %}
 {% for route in hostvars['traefik'].routes if route.homepage | default(false) %}
 {% set ns.routes = ns.routes + [route] %}
+{% if route.category not in ns.categories %}
+{% set ns.categories = ns.categories + [route.category] %}
+{% endif %}
 {% endfor %}
-{% if ns.routes %}
-- Services:
-{% for route in ns.routes %}
-    - {{ route.name.split('.')[0] }}:
-        href: https://{{ route.name }}
-        siteMonitor: https://{{ route.name }}
+{% for category in ns.categories %}
+{% set ns.services = [] %}
+{% for route in ns.routes if route.category == category %}
+{% set entry = {
+  'href': 'https://' ~ route.name,
+  'siteMonitor': 'https://' ~ route.name,
+  'icon': route.icon,
+  'description': route.description,
+} %}
+{% set label = route.name.split('.')[0] %}
+{% if label in widgets %}
+{% set entry = entry | combine({'widget': widgets[label]}) %}
+{% endif %}
+{% set ns.services = ns.services + [{route.title: entry}] %}
 {% endfor %}
+{% set ns.groups = ns.groups + [{category: ns.services}] %}
+{% endfor %}
+{% set dashboards_dir = hostvars['monitoring'].inventory_dir ~ '/monitoring/grafana/dashboards' %}
+{% for path in query('ansible.builtin.fileglob', dashboards_dir ~ '/*.json') | sort %}
+{% set dashboard = lookup('ansible.builtin.file', path) | from_json %}
+{# The first sentence of the dashboard's description, without its ADR. #}
+{% set summary = (dashboard.description | default('A Grafana dashboard')).split('. ')[0]
+   | regex_replace(' \\(ADR-[0-9]+\\)', '') | regex_replace('\\.$', '') %}
+{% set ns.dashboards = ns.dashboards + [{dashboard.title: {
+  'href': grafana_url ~ '/d/' ~ dashboard.uid,
+  'icon': 'grafana.png',
+  'description': summary,
+}}] %}
+{% endfor %}
+{% if ns.dashboards %}
+{% set ns.groups = ns.groups + [{'Dashboards': ns.dashboards}] %}
+{% endif %}
+{% if ns.groups %}
+{{ ns.groups | to_nice_yaml(indent=2, width=1000) }}
 {% else %}
 []
 {% endif %}
