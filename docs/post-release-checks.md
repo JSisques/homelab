@@ -267,7 +267,7 @@ Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-
 
 ### Response time panel readable ([#200](https://github.com/JSisques/homelab/issues/200))
 
-- [ ] No two lines of the Response time panel of the availability dashboard share a color, and its legend lists the services from `AdGuard primary` to `Proxmox`.
+- [ ] No two lines of the Response time panel of the availability dashboard share a color, and its legend lists the checks from `AdGuard primary` to `Proxmox via Traefik`.
 - [ ] Its Y axis is logarithmic: with a check near 5 seconds in the time range, the usual response time of every service is still distinguishable.
 
 Details: [domains/monitoring.md](domains/monitoring.md#availability-dashboard).

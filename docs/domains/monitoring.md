@@ -338,14 +338,14 @@ Then open `http://192.168.0.202:3000/d/deploy-agent` and check that it shows tha
 
 ### Availability dashboard
 
-The state and history of every [availability check](#checks), at `http://192.168.0.202:3000/d/availability`. It replaces a status page ([ADR-0047](../decisions/0047-monitoring-stack.md)). It reads the `blackbox` job of [Prometheus](#scrape-targets), the same series as the [availability alert](#availability-alert), one box or row per check, named by its `service` label ([Checks](#checks)). The name comes from the scrape configuration, not from the dashboard, so a new check appears in it after the deploy that adds it, with no change to the dashboard. Every panel lists the checks in the order of their names, `AdGuard primary` first and `Proxmox` last, with a `Join by field` and an `Organize fields by name` transformation sorting by the `service` label, or, in the Availability table, a `Merge` and a `Sort by` transformation.
+The state and history of every [availability check](#checks), at `http://192.168.0.202:3000/d/availability`. It replaces a status page ([ADR-0047](../decisions/0047-monitoring-stack.md)). It reads the `blackbox` job of [Prometheus](#scrape-targets), the same series as the [availability alert](#availability-alert), one box or row per check, named by its `service` label ([Checks](#checks)). The name comes from the scrape configuration, not from the dashboard, so a new check appears in it after the deploy that adds it, with no change to the dashboard. Every panel lists the checks in the order of their names, `AdGuard primary` first and `Proxmox via Traefik` last, with a `Join by field` and an `Organize fields by name` transformation sorting by the `service` label, or, in the Availability table, a `Merge` and a `Sort by` transformation.
 
 | Panel | What it shows |
 |-------|---------------|
-| Checks | The result of the last check of each service: one box per service that shows only its name, green while `Up`, red while `Down`, as `ProbeFailed` will fire after 3 minutes `Down` |
+| Checks | The result of the last check of each service: one box per service that shows only its name, green while `Up`, red while `Down`, as `ProbeFailed` will fire after 3 minutes `Down`. The boxes wrap into rows at the default size, each at least 200 by 60 pixels with its name at 16, so every name stays legible |
 | Check history | The result of each check over the time range: green while `Up`, red while `Down` |
 | Availability | A table, one row per service: the share of its checks that succeeded over the time range, with two decimals, and how long it was down, as `hh:mm:ss`. Availability is green at 99.9% or more, orange from 99% to under 99.9% and red under 99%, so a 15-second blip over 24 hours (99.98%) stays green |
-| Response time | How long each check took, from the request to the answer. A check gives up after the 5 seconds of its module. The Y axis is logarithmic, so the usual milliseconds of every service stay apart when a check nears 5 seconds. Each service of the [Checks](#checks) table has its own fixed color, an override by name in the panel, so no two lines share one. A new check gets a color of the palette until an override is added for it, and that color may repeat another one |
+| Response time | How long each check took, from the request to the answer. A check gives up after the 5 seconds of its module. The Y axis is logarithmic, so the usual milliseconds of every service stay apart when a check nears 5 seconds. Each service of the [Checks](#checks) table has its own color of the `palette-classic` palette, given by the order of its name, so no two lines share one, and a new check gets its own color with no change to the dashboard |
 
 Like `ProbeFailed`, every panel but Response time counts a check as `Down` while the blackbox exporter does not answer (`up{job="blackbox"} == 0`), so the checks cannot stop silently.
 
@@ -362,8 +362,11 @@ curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" "$G/api/dashboards/ui
 curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
   -d '{"from":"now-5m","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"})","instant":true}]}' \
   | jq -r '.results.A.frames[] | "\(.schema.fields[1].labels.service) \(.data.values[1][0])"' | sort
-# AdGuard primary 1, AdGuard replica 1, Egress proxy 1, Egress proxy registry 1,
-# Engram Cloud 1, Grafana 1, Prometheus 1, Proxmox 1
+# AdGuard primary 1, AdGuard primary web 1, AdGuard replica 1,
+# AdGuard replica web 1, Alertmanager via Traefik 1, Egress proxy 1,
+# Egress proxy registry 1, Engram Cloud 1, Grafana 1, Grafana via Traefik 1,
+# Homepage 1, Prometheus 1, Prometheus via Traefik 1, Proxmox 1,
+# Proxmox via Traefik 1
 
 # A failing check is red at a glance: stop the blackbox exporter, so every
 # check fails, and start it again within 2 minutes, before ProbeFailed fires
@@ -371,7 +374,7 @@ ssh root@192.168.0.200 'pct exec 202 -- docker stop services-blackbox-1'
 ssh root@192.168.0.200 'pct exec 202 -- docker start services-blackbox-1'
 ```
 
-Open `http://192.168.0.202:3000/d/availability` before starting the exporter again: within 30 seconds every box of Checks turns red. After the start, they turn green within 30 seconds, and Check history shows the red stretch. Checks, Check history, Availability and Response time show the names of the [Checks](#checks) table, from `AdGuard primary` to `Proxmox`, in the same order.
+Open `http://192.168.0.202:3000/d/availability` before starting the exporter again: within 30 seconds every box of Checks turns red. After the start, they turn green within 30 seconds, and Check history shows the red stretch. Checks, Check history, Availability and Response time show the names of the [Checks](#checks) table, from `AdGuard primary` to `Proxmox via Traefik`, in the same order.
 
 The Availability table counts the downtime from the samples, every 15 seconds, so after a stop of about 2 minutes every row shows a Downtime of about `00:02:00` over the last 24 hours, and an Availability of about 99.86%, orange. The same downtime from its query, in seconds:
 
@@ -457,15 +460,15 @@ The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../..
 | `Grafana` | `http://192.168.0.202:3000/api/health` | `http_2xx` |
 | `Prometheus` | `http://192.168.0.202:9090/-/healthy` | `http_2xx` |
 | `Engram Cloud` | `https://engram.homelab.jsisques.net/health` | `http_2xx`: through Traefik, by the name AdGuard Home resolves, with its Let's Encrypt certificate verified ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)). Its certificate is watched by the [certificate alert](#certificate-alert) |
-| `<name>` of every route of [network/lxc.yaml](../../network/lxc.yaml) but those with their own Traefik | `https://<name>/`, e.g. `https://grafana.homelab.jsisques.net/` | `http_2xx`: through the shared Traefik, with the wildcard certificate verified, so the [certificate alert](#certificate-alert) watches it too ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)) |
-| `homelab.jsisques.net` | `https://homelab.jsisques.net/`, the homepage | `http_2xx`: through the shared Traefik, with the wildcard certificate verified. Not a route of the list, but the [homepage](network.md#homepage) |
+| the `title` of every route of [network/lxc.yaml](../../network/lxc.yaml) but those with their own Traefik | `https://<name>/`, e.g. `https://grafana.homelab.jsisques.net/` | `http_2xx`: through the shared Traefik, with the wildcard certificate verified, so the [certificate alert](#certificate-alert) watches it too ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)) |
+| `Homepage` | `https://homelab.jsisques.net/`, the homepage | `http_2xx`: through the shared Traefik, with the wildcard certificate verified. Not a route of the list, but the [homepage](network.md#homepage) |
 | `Proxmox` | `https://192.168.0.200:8006/`, the web interface | `http_2xx_self_signed`: the host serves a self-signed certificate. Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
 | `AdGuard primary` | `192.168.0.203:53` | `dns_engram`: each replica is its own check, so one that stops answering, or lost the `engram` record, is named ([ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md)) |
 | `AdGuard replica` | `192.168.0.204:53` | `dns_engram` |
 | `Egress proxy` | `192.168.0.206:3128` | `tcp_connect`: Squid refuses every client but smith after the connection, so the check only knows its port is open ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
 | `Egress proxy registry` | `192.168.0.206:3129` | `tcp_connect`: the port smith's Docker daemon pulls images through ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)) |
 
-The targets are the addresses a user reaches, so a check also fails when the published port does. The addresses of AdGuard Home and the egress proxy come from their inventories. The route checks are generated from the [routes list](network.md#routes), one per route of `network/lxc.yaml` but those with their own Traefik, plus the homepage: a new route gets its probe with no other change, after one deploy. With both AdGuard Home replicas down, the Engram check fails too, as it does for the LAN's clients. To add a check, add an entry with its target, its `module` and its `service`, with a new module in `blackbox.yaml` if none fits. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard. A check with no `service` label is named after its target, by a relabel rule of the job, so it still has its own row.
+The targets are the addresses a user reaches, so a check also fails when the published port does. The addresses of AdGuard Home and the egress proxy come from their inventories. The route checks are generated from the [routes list](network.md#routes), one per route of `network/lxc.yaml` but those with their own Traefik, named after its `title`, plus the homepage, named `Homepage`: a new route gets its probe with no other change, after one deploy. With both AdGuard Home replicas down, the Engram check fails too, as it does for the LAN's clients. To add a check, add an entry with its target, its `module` and its `service`, with a new module in `blackbox.yaml` if none fits. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard. A check with no `service` label is named after its target, by a relabel rule of the job, so it still has its own row.
 
 ### Availability alert
 
@@ -538,15 +541,18 @@ After a deploy of the release that names the checks after their services ([#197]
 ```bash
 # One series per service of the Checks table, every one 1
 curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=max by (service) (probe_success{job="blackbox"})' | jq -r '.data.result[] | "\(.metric.service) \(.value[1])"' | sort
-# AdGuard primary 1, AdGuard replica 1, Egress proxy 1, Egress proxy registry 1,
-# Engram Cloud 1, Grafana 1, Prometheus 1, Proxmox 1
+# AdGuard primary 1, AdGuard primary web 1, AdGuard replica 1,
+# AdGuard replica web 1, Alertmanager via Traefik 1, Egress proxy 1,
+# Egress proxy registry 1, Engram Cloud 1, Grafana 1, Grafana via Traefik 1,
+# Homepage 1, Prometheus 1, Prometheus via Traefik 1, Proxmox 1,
+# Proxmox via Traefik 1
 
 # up carries the same names
 curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=count by (service) (up{job="blackbox"})' | jq -r '.data.result[].metric.service' | sort
-# the same eight names
+# the same fifteen names
 ```
 
-Then open `http://192.168.0.202:3000/d/availability`: Checks, Check history, Availability and Response time show the eight names, from `AdGuard primary` to `Proxmox`, in the same order.
+Then open `http://192.168.0.202:3000/d/availability`: Checks, Check history, Availability and Response time show the fifteen names, from `AdGuard primary` to `Proxmox via Traefik`, in the same order.
 
 ## Deploy alerts
 

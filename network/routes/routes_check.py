@@ -6,13 +6,16 @@ ROUTES.json is the routes list of the traefik LXC in network/lxc.yaml,
 DYNAMIC.json the dynamic.yaml rendered from it and STATIC.json traefik.yaml,
 each converted to JSON, as the CI does (see docs/repository.md).
 
-Each route is {name, backend: {scheme, address, port, insecure_skip_verify?},
-homepage?}, or {name, own_traefik: true, homepage?} for a name served by its
-own Traefik (ADR-0084). The deploy renders one Traefik router and one AdGuard
-Home rewrite per name, so the check fails when:
+Each route is {name, title, backend: {scheme, address, port,
+insecure_skip_verify?}, homepage?}, or {name, own_traefik: true, title?,
+homepage?} for a name served by its own Traefik (ADR-0084). The title is the
+readable name of its blackbox check. The deploy renders one Traefik router
+and one AdGuard Home rewrite per name, so the check fails when:
 
 - two routes share a name, compared without case: the second would never be
   reached;
+- two routes share a title, compared without case: the availability
+  dashboard would show two checks under one readable name;
 - a name is not one label under homelab.jsisques.net: the wildcard
   certificate covers that level only;
 - a backend skips TLS verification without `insecure_skip_verify: true` on its
@@ -22,8 +25,8 @@ Home rewrite per name, so the check fails when:
 
 Exit status: 0 when the routes pass, 1 on any of the above, every one
 reported, 2 on a usage, read or format error: a list that is missing or is
-not a list, a route with an unknown key, a missing name or backend, or a value
-of the wrong type. The check fails closed rather than guess.
+not a list, a route with an unknown key, a missing name, backend or title, or
+a value of the wrong type. The check fails closed rather than guess.
 """
 
 import json
@@ -33,7 +36,7 @@ from pathlib import Path
 
 DOMAIN = "homelab.jsisques.net"
 NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\." + re.escape(DOMAIN))
-ROUTE_KEYS = {"name", "backend", "homepage", "own_traefik"}
+ROUTE_KEYS = {"name", "title", "backend", "homepage", "own_traefik"}
 BACKEND_KEYS = {"scheme", "address", "port", "insecure_skip_verify"}
 
 
@@ -83,6 +86,16 @@ def check_backend(label, backend):
             raise Malformed(f"route {label}: insecure_skip_verify only applies to https")
 
 
+def check_title(route, name):
+    """The readable name of the route's check: required unless it has its own Traefik."""
+    if "title" not in route:
+        if not route.get("own_traefik"):
+            raise Malformed(f"route {name} has no title: give it the readable name of its check")
+        return
+    if not isinstance(route["title"], str) or not route["title"].strip():
+        raise Malformed(f"route {name}: title must be a non-empty string")
+
+
 def read_routes(path):
     routes = read_json(path)
     if not isinstance(routes, list):
@@ -106,6 +119,7 @@ def read_routes(path):
                 raise Malformed(f"route {name} served by its own Traefik has no backend")
         else:
             check_backend(name, route.get("backend"))
+        check_title(route, name)
     return routes
 
 
@@ -136,9 +150,11 @@ def skipping_services(dynamic):
 
 
 def violations(routes, dynamic, static):
-    """One message for each shared name, foreign name and unmarked skip of TLS verification."""
+    """One message for each shared name or title, foreign name and unmarked
+    skip of TLS verification."""
     found = []
     seen = {}
+    titles = {}
     for route in routes:
         name = route["name"]
         key = name.strip().lower()
@@ -146,6 +162,13 @@ def violations(routes, dynamic, static):
             found.append(f"{seen[key]} and {name} share the name {key}")
         else:
             seen[key] = name
+        title = route.get("title")
+        if isinstance(title, str) and title.strip():
+            title_key = title.strip().lower()
+            if title_key in titles:
+                found.append(f"{titles[title_key]} and {name} share the title {title_key}")
+            else:
+                titles[title_key] = name
         if not NAME.fullmatch(name):
             found.append(
                 f"{name} is not a name under {DOMAIN}: one label, lowercase, before {DOMAIN}"
@@ -190,7 +213,10 @@ def main(argv):
         print(f"error: {message}", file=sys.stderr)
     if found:
         return 1
-    print(f"OK: {len(routes)} route(s), each name once under {DOMAIN}, no unmarked TLS skip")
+    print(
+        f"OK: {len(routes)} route(s), each name once under {DOMAIN}, "
+        "each title once, no unmarked TLS skip"
+    )
     return 0
 
 
