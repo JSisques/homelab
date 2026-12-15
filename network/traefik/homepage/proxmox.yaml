@@ -1,0 +1,5 @@
+# The Proxmox integration of the homepage (#214), managed from Git only
+# (ADR-0084). Empty: no widget reads the Proxmox API. homepage copies every
+# file of its skeleton it does not find into the read-only /app/config and
+# exits when it cannot, so this file must exist (#301).
+{}

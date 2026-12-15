@@ -145,6 +145,8 @@ dig +short example.com      # an address
 nslookup example.com        # the same check on Windows
 ```
 
+A device at home with Tailscale on reaches the router directly, so the fallback works on it too: the subnet router, down with the host, carries none of its LAN traffic ([Tailscale on a home device](#tailscale-on-a-home-device)). If a name does not resolve on such a device, check that `192.168.0.1` goes through the LAN interface; a Linux device with `--accept-routes` on needs it off.
+
 While the fallback is in place, the household browses without ad blocking, and names under `homelab.jsisques.net` do not resolve; those services are down with the host anyway.
 
 Once the host is back, undo it: DHCP hands out `192.168.0.203` and `192.168.0.204` again (`192.168.0.203` alone where the router has a single DNS field), renew a client's lease as above, and check the internal names resolve again:
@@ -213,7 +215,30 @@ The role joins the node to the tailnet once, with `TAILSCALE_AUTH_KEY` ([ADR-008
 
 The role reads the key from the deploy environment, as [the base playbook reads `PROXMOX_ROOT_PASSWORD`](platform.md#platform-base-role): `platform/base.yaml` runs the role before `platform/services.yaml` writes `/opt/services/.secrets`, so on the first deploy the key is not in that file yet. It goes to a file of its own, mode `0600` on the tmpfs of `/run`, and `tailscale up` reads it with `--auth-key=file:`, so it never appears in the process arguments; the file is removed in the same play, also when the join fails. Only the `tailscale` LXC declares the key ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). When the node must join and the key is empty, the role fails with a clear message instead of joining.
 
-Every deploy, logged in or not, the role makes the node advertise exactly `192.168.0.0/24` and no exit node, with `tailscale set`, without a re-login; a second run reports no changes. The route is approved by the `autoApprovers` of the policy file of #205, without approval in the admin console ([the policy check](#check-the-tailnet-acceptance-criteria)). A redeploy with no change leaves the node logged in, with the same Tailscale IP ([the checks](#check-the-subnet-router-acceptance-criteria)).
+Every deploy, logged in or not, the role makes the node advertise exactly `192.168.0.0/23` and no exit node, with `tailscale set`, without a re-login; a second run reports no changes. The route is approved by the `autoApprovers` of the policy file of #205, without approval in the admin console ([the policy check](#check-the-tailnet-acceptance-criteria)). A redeploy with no change leaves the node logged in, with the same Tailscale IP ([the checks](#check-the-subnet-router-acceptance-criteria)).
+
+### Tailscale on a home device
+
+The route is `192.168.0.0/23`, not the LAN's `/24`, so a device at home with Tailscale on reaches the LAN directly, not through this LXC ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md), [#300](https://github.com/JSisques/homelab/issues/300)). Windows and macOS accept subnet routes by default and pick the longest prefix first: on the home Wi-Fi the device's own `192.168.0.0/24` wins, and away from home the `/23` takes the LAN through the tailnet. The `/23` also covers `192.168.1.0/24`, which the policy does not let anyone reach. No setting is needed on the device; "Use Tailscale subnets" stays on.
+
+On a home device with Tailscale on, the LAN goes through the LAN interface, not `Tailscale`:
+
+```powershell
+Find-NetRoute -RemoteIPAddress 192.168.0.200 | Select-Object InterfaceAlias, DestinationPrefix   # Wi-Fi or Ethernet, 192.168.0.0/24
+```
+
+```bash
+route -n get 192.168.0.200 | grep interface   # macOS: en0 or another LAN interface, not a utun
+```
+
+A Linux device is different: with `--accept-routes`, Tailscale's routing table comes before the LAN's whatever the prefix, so a Linux device that stays at home keeps `--accept-routes` off, the Linux default (`tailscale set --accept-routes=false`). A Linux laptop that roams can keep it on and, on the home network, add a rule that comes before Tailscale's rules ([LAN traffic with overlapping subnet routes](https://tailscale.com/docs/reference/troubleshooting/network-configuration/lan-traffic-overlapping-subnets)):
+
+```bash
+sudo ip rule add to 192.168.0.0/24 priority 2500 lookup main   # not persistent: lost on reboot
+ip route get 192.168.0.200                                     # dev wlan0 or eth0, not tailscale0
+```
+
+Away from home on a network that is itself `192.168.0.0/24`, that network wins and the homelab is not reachable through Tailscale; use the [WireGuard VPN](#wireguard) there.
 
 ### Connection metrics
 
@@ -239,7 +264,7 @@ The key is only needed for the first join: it is spent once the node has joined,
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Policy file | [`network/tailscale/policy.json`](../../network/tailscale/policy.json), read by the `tailscale_acl` resource of the root module ([`tailscale.tf`](../../tailscale.tf)): only the owner (`autogroup:owner`) reaches `192.168.0.0/24`, the LAN the subnet router advertises, on every port — the same access as the admin WireGuard VPN; `tag:subnet-router` is owned only by the owner, and approves that route without approval in the console | [ADR-0010](../decisions/0010-vpn-only-access.md), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+| Policy file | [`network/tailscale/policy.json`](../../network/tailscale/policy.json), read by the `tailscale_acl` resource of the root module ([`tailscale.tf`](../../tailscale.tf)): only the owner (`autogroup:owner`) reaches `192.168.0.0/24`, the LAN, on every port — the same access as the admin WireGuard VPN; `tag:subnet-router` is owned only by the owner, and approves `192.168.0.0/23`, the route the subnet router advertises ([Tailscale on a home device](#tailscale-on-a-home-device)), and `192.168.0.0/24`, without approval in the console | [ADR-0010](../decisions/0010-vpn-only-access.md), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
 | Split DNS | `homelab.jsisques.net` is resolved by `192.168.0.203` and `192.168.0.204`, the [AdGuard Home replicas](#adguard-home), with `tailscale_dns_split_nameservers` | [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
 | Provider | `tailscale/tailscale`, exactly `0.30.0`, pinned like `bpg/proxmox`, in the one root module ([ADR-0026](../decisions/0026-single-opentofu-state.md)) | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
 | Authentication | A Tailscale OAuth client with the `policy_file` and `dns` scopes. Its ID and secret are `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET` in the `.env` of the control LXC, read by `tofu` like `PROXMOX_VE_API_TOKEN`; the tailnet is the one the client belongs to | [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
@@ -271,7 +296,7 @@ Once, before the deploy of the release that adds it ([ADR-0082](../decisions/008
 
 After the deploy of the release that adds it, in the admin console. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
 
-- In Access controls, the policy file is the one in Git: one grant, the owner to `192.168.0.0/24` on every port; `tag:subnet-router` owned only by the owner; the route `192.168.0.0/24` approved by that tag.
+- In Access controls, the policy file is the one in Git: one grant, the owner to `192.168.0.0/24` on every port; `tag:subnet-router` owned only by the owner; the routes `192.168.0.0/23` and `192.168.0.0/24` approved by that tag.
 - In DNS, `homelab.jsisques.net` is resolved by `192.168.0.203` and `192.168.0.204`.
 - A change made in the console is reverted by the next deploy: allow a second user in the console, deploy any release, and the console shows the policy of Git again — the plan of that deploy showed the change as a difference.
 
@@ -287,7 +312,19 @@ After the release that adds them. They are also listed in [post-release-checks.m
   dig +short engram.homelab.jsisques.net      # 192.168.0.205, via the split DNS
   ```
 
-- The route `192.168.0.0/24` is approved without touching the admin console: in the admin console, Machines, the tailscale node shows `192.168.0.0/24` among its routes, approved — the `autoApprovers` of the policy file did it, nobody approved it in the console.
+- The route `192.168.0.0/23` is approved without touching the admin console: in the admin console, Machines, the tailscale node shows `192.168.0.0/23` among its routes, approved — the `autoApprovers` of the policy file did it, nobody approved it in the console.
+
+- On a home device with Tailscale on, the LAN does not go through the subnet router ([#300](https://github.com/JSisques/homelab/issues/300)): `192.168.0.200` goes through the LAN interface ([Tailscale on a home device](#tailscale-on-a-home-device)), and an SSH session to it stays open while `tailscaled` is stopped in the LXC. From that device:
+
+  ```bash
+  ssh root@192.168.0.200                                 # keep this session open
+  # in a second terminal:
+  ssh root@192.168.0.200 'pct exec 208 -- systemctl stop tailscaled'
+  # the first session still answers; then:
+  ssh root@192.168.0.200 'pct exec 208 -- systemctl start tailscaled'
+  ```
+
+  Away from home, the same device still reaches the LAN through Tailscale: `ssh root@192.168.0.200` works, and `Find-NetRoute -RemoteIPAddress 192.168.0.200` shows `Tailscale` and `192.168.0.0/23`.
 
 - A redeploy with no change leaves the node logged in, with the same Tailscale IP:
 

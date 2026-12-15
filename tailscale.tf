@@ -5,9 +5,10 @@
 # TAILSCALE_OAUTH_CLIENT_ID and TAILSCALE_OAUTH_CLIENT_SECRET in the .env.
 
 resource "tailscale_acl" "policy" {
-  # Only the owner reaches 192.168.0.0/24, the LAN the subnet router
-  # advertises, on every port: the same access as the admin WireGuard VPN
-  # (ADR-0010). The tag and the route approval are in the file (ADR-0082).
+  # Only the owner reaches 192.168.0.0/24, the LAN, on every port: the same
+  # access as the admin WireGuard VPN (ADR-0010). The subnet router
+  # advertises 192.168.0.0/23, so home devices keep the LAN's /24 (#300).
+  # The tag and the route approval are in the file (ADR-0082).
   acl = file("${path.module}/network/tailscale/policy.json")
 }
 
