@@ -4,6 +4,7 @@
   },
   "autoApprovers": {
     "routes": {
+      "192.168.0.0/23": ["tag:subnet-router"],
       "192.168.0.0/24": ["tag:subnet-router"]
     }
   },
