@@ -1,3 +1,16 @@
-# The widgets of the homepage (#214), managed from Git only (ADR-0084). None
-# for now (#214): no widgets that need API keys or tokens.
-[]
+# The information widgets at the top of the homepage (#214, #305), managed
+# from Git only (ADR-0084). None needs a secret: the resources of the
+# homepage container itself, and the date and time. No search bar: it would
+# send what is typed to a search engine outside the LAN. The live data of the
+# services comes from the widgets in services.yaml.j2.
+- resources:
+    label: homepage container
+    cpu: true
+    memory: true
+    disk: /
+- datetime:
+    text_size: xl
+    format:
+      dateStyle: long
+      timeStyle: short
+      hourCycle: h23

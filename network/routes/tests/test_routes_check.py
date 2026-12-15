@@ -41,7 +41,17 @@ def proxmox():
     )
 
 
-ENGRAM = {"name": "engram.homelab.jsisques.net", "own_traefik": True, "homepage": True}
+def shown(category="Monitoring", icon="grafana.png", description="Dashboards"):
+    """The keys of a route shown on homepage."""
+    return {"homepage": True, "category": category, "icon": icon, "description": description}
+
+
+ENGRAM = {
+    "name": "engram.homelab.jsisques.net",
+    "title": "Engram via Traefik",
+    "own_traefik": True,
+    **shown(category="AI", icon="mdi-brain", description="Shared memory of the agents"),
+}
 
 
 def dynamic_skipping(service, transport="insecure"):
@@ -69,7 +79,7 @@ def test_no_routes_pass(tmp_path):
 
 def test_distinct_routes_pass(tmp_path):
     routes = [
-        route("grafana.homelab.jsisques.net", homepage=True),
+        route("grafana.homelab.jsisques.net", **shown()),
         route("prometheus.homelab.jsisques.net", port=9090, homepage=False),
         proxmox(),
         ENGRAM,
@@ -107,8 +117,51 @@ def test_two_routes_sharing_a_title_fail(tmp_path):
 
 
 def test_an_own_traefik_route_without_a_title_passes(tmp_path):
-    result = run_check(tmp_path, [ENGRAM])
+    routes = [{"name": "engram.homelab.jsisques.net", "own_traefik": True}]
+    result = run_check(tmp_path, routes)
     assert result.returncode == 0, result.stderr
+
+
+def test_a_shown_route_with_its_category_icon_and_description_passes(tmp_path):
+    result = run_check(tmp_path, [route("grafana.homelab.jsisques.net", **shown()), ENGRAM])
+    assert result.returncode == 0, result.stderr
+    assert "2 route(s)" in result.stdout
+
+
+@pytest.mark.parametrize("key", ["category", "icon", "description"])
+def test_a_shown_route_without_a_homepage_key_fails(tmp_path, key):
+    keys = shown()
+    del keys[key]
+    result = run_check(tmp_path, [route("grafana.homelab.jsisques.net", **keys)])
+    assert result.returncode == 2
+    assert f"route grafana.homelab.jsisques.net is shown on homepage with no {key}" in result.stderr
+
+
+def test_a_shown_own_traefik_route_without_a_title_fails(tmp_path):
+    routes = [{key: value for key, value in ENGRAM.items() if key != "title"}]
+    result = run_check(tmp_path, routes)
+    assert result.returncode == 2
+    assert "route engram.homelab.jsisques.net is shown on homepage with no title" in result.stderr
+
+
+@pytest.mark.parametrize("key", ["category", "icon", "description"])
+def test_a_homepage_key_on_a_route_not_shown_fails(tmp_path, key):
+    routes = [route("grafana.homelab.jsisques.net", **{key: "Monitoring"})]
+    result = run_check(tmp_path, routes)
+    assert result.returncode == 2
+    assert f"route grafana.homelab.jsisques.net: {key} only applies with homepage: true" in (
+        result.stderr
+    )
+
+
+@pytest.mark.parametrize("key", ["category", "icon", "description"])
+@pytest.mark.parametrize("value", ["", "  ", 5])
+def test_an_empty_homepage_key_fails(tmp_path, key, value):
+    result = run_check(tmp_path, [route("grafana.homelab.jsisques.net", **shown(**{key: value}))])
+    assert result.returncode == 2
+    assert f"route grafana.homelab.jsisques.net: {key} must be a non-empty string" in (
+        result.stderr
+    )
 
 
 @pytest.mark.parametrize(

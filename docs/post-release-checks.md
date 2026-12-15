@@ -106,6 +106,15 @@ Details, with the commands: [domains/network.md](domains/network.md#check-the-ro
 
 Details, with the commands: [domains/network.md](domains/network.md#check-the-homepage-acceptance-criteria).
 
+### Homepage as a start page ([#305](https://github.com/JSisques/homelab/issues/305))
+
+- [ ] The page shows the services in their categories, each with its title, icon, description and green dot.
+- [ ] Each Grafana dashboard has a link that opens it, and a dashboard added to the folder appears after one deploy with nothing else edited.
+- [ ] The widgets show live data, none with an error, and the `traefik` LXC declares no secret for them.
+- [ ] With the page open in a browser for 5 minutes, `services-homepage-1` does not restart.
+
+Details, with the commands: [domains/network.md](domains/network.md#check-the-homepage-acceptance-criteria).
+
 ### Probes of the shared Traefik ([#215](https://github.com/JSisques/homelab/issues/215))
 
 - [ ] Every probe is up: one per route of the list without `own_traefik`, and one for the homepage, each `1`.

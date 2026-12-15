@@ -1,0 +1,33 @@
+# The settings of the homepage (#214, #305), managed from Git only, never
+# from its UI (ADR-0084). The status of each service is the dot of its
+# siteMonitor.
+#
+# Rendered like services.yaml from the routes of the traefik LXC in
+# network/lxc.yaml: one layout per category of the routes with
+# homepage: true, in the order the list first names it, then the Dashboards
+# group, each a row of up to three cards of equal height under its header, so
+# a new category gets the same look with no edit here. No background image:
+# one would be fetched from outside the LAN or need a mount of its own.
+title: homelab
+description: The start page of the homelab
+theme: dark
+color: slate
+headerStyle: boxed
+statusStyle: "dot"
+useEqualHeights: true
+hideVersion: true
+# The page never calls GitHub to look for a newer release: Renovate updates
+# the image (ADR-0048).
+disableUpdateCheck: true
+{% set ns = namespace(categories=[]) %}
+{% for route in hostvars['traefik'].routes if route.homepage | default(false) %}
+{% if route.category not in ns.categories %}
+{% set ns.categories = ns.categories + [route.category] %}
+{% endif %}
+{% endfor %}
+layout:
+{% for group in ns.categories + ['Dashboards'] %}
+  {{ group | to_json }}:
+    style: row
+    columns: 3
+{% endfor %}
