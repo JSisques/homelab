@@ -67,7 +67,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0060](0060-adguard-home-replicas-configured-from-git.md) | The primary AdGuard Home reads its configuration from Git on every start, and adguard-home-sync copies it to the replica | Accepted |
 | [0061](0061-egress-proxy-squid-from-debian-packages.md) | The egress proxy is Squid installed with apt in its own LXC, by a role the inventory lists, and only smith may use it | Amended by ADR-0071, ADR-0073 |
 | [0062](0062-approval-bot-systemd-service-with-buttons.md) | The approval bot is a stdlib Python service in the egress-proxy LXC, answered with Telegram buttons | Accepted |
-| [0063](0063-engram-lxc-compose-and-managed-users.md) | The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand | Accepted |
+| [0063](0063-engram-lxc-compose-and-managed-users.md) | The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand | Amended by ADR-0096 |
 | [0064](0064-engram-backup-with-age-to-its-own-bucket.md) | The Engram database is dumped daily, encrypted with age for a public recipient, to a bucket of its own made by hand | Accepted |
 | [0065](0065-smith-lxc-and-the-proxmox-firewall.md) | An LXC declares its Proxmox firewall in its inventory, and smith reaches only the egress proxy and Engram Cloud | Amended by ADR-0073 |
 | [0066](0066-smith-credentials-and-pilot-branch-rulesets.md) | smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories | Amended by ADR-0069, ADR-0071, ADR-0086 |
@@ -102,6 +102,7 @@ Each file records one decision: what was decided, why, and what it costs.
 | [0095](0095-hermes-gateways-for-gmail-and-the-nas.md) | Hermes acts on Gmail and the NAS only through gateways in an LXC of their own, with plans the owner approves on the gateways' bot | Accepted |
 | [0090](0090-smith-checks-types-with-the-repository-commands-not-language-servers.md) | smith checks types with the repository's own commands, not with language servers | Accepted |
 | [0091](0091-playwright-in-the-smith-work-container.md) | smith's Playwright MCP server runs Chrome Headless Shell in the work container image, behind a proxy that goes nowhere | Accepted |
+| [0096](0096-engram-owner-token-reaches-every-project.md) | The owner's Engram token reaches every project, and the PC chooses which ones it syncs | Accepted |
 
 ## Statuses
 

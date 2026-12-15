@@ -62,9 +62,10 @@ services:
       # project's network. No port is published.
       ENGRAM_CLOUD_HOST: 0.0.0.0
       ENGRAM_PORT: "8080"
-      # The projects the owner's token may sync (docs/domains/ai.md#projects).
-      # Managed users, like smith, reach only the projects granted to them.
-      ENGRAM_CLOUD_ALLOWED_PROJECTS: homelab,skills,portfolio,agent-radar
+      # The owner's token may sync any project; the PC syncs only the ones it
+      # enrolled (docs/domains/ai.md#projects, ADR-0096). Managed users, like
+      # smith, reach only the projects granted to them.
+      ENGRAM_CLOUD_ALLOWED_PROJECTS: "*"
     entrypoint:
       - /bin/sh
       - -c

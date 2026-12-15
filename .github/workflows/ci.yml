@@ -1419,8 +1419,8 @@ jobs:
           exit "$status"
       # The managed admin and smith, created with the commands of
       # docs/domains/ai.md#managed-users. smith reads only the projects granted
-      # to it, and the owner's token only those of ENGRAM_CLOUD_ALLOWED_PROJECTS
-      # (ADR-0031).
+      # to it, and the owner's token any project, since
+      # ENGRAM_CLOUD_ALLOWED_PROJECTS is * (ADR-0031, ADR-0096).
       - name: Check the managed users and their projects
         run: |
           status=0
@@ -1448,8 +1448,9 @@ jobs:
           }
           expect smith "$token" skills 200 docs/domains/ai.md
           expect smith "$token" homelab 403 docs/domains/ai.md
+          expect smith "$token" other 403 docs/domains/ai.md
           expect owner "$owner_token" homelab 200 ai/engram/compose.yaml
-          expect owner "$owner_token" other 403 ai/engram/compose.yaml
+          expect owner "$owner_token" other 200 ai/engram/compose.yaml
           exit "$status"
       # From the cache the smith work container job writes on main.
       - name: Build the smith work container
