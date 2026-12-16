@@ -1,0 +1,16 @@
+# Every minute, so the heartbeat Prometheus reads is at most a minute plus
+# the scrape interval behind the gateway's, and the spend and the budget are
+# never more than a minute stale (ADR-0094, #288). AccuracySec is lowered
+# from its default of one minute, as for smith-heartbeat.timer. Installed
+# by the hermes role.
+[Unit]
+Description=Publish the heartbeat, spend and budget of Hermes Agent, every minute
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/monitoring.md#hermes-alerts
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+Unit=hermes-metrics.service
+
+[Install]
+WantedBy=timers.target

@@ -2219,9 +2219,12 @@ jobs:
       # (ADR-0082), the WireGuard peer check and client script (ADR-0083),
       # the check of the shared Traefik's routes (ADR-0084), which the
       # Traefik config check runs on the files the deploy renders, and the
-      # check of the merges to main of the pilot repositories (ADR-0086).
+      # check of the merges to main of the pilot repositories (ADR-0086), and
+      # the collector of Hermes's heartbeat and spend (ADR-0094).
       # All pin the same tools: pip fails if they drift apart.
-      PROJECTS: control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard network/routes monitoring/pilot-merges
+      PROJECTS: >-
+        control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard
+        network/routes monitoring/pilot-merges ai/hermes-metrics
     steps:
       - uses: actions/checkout@v7.0.1
       # Debian 13, the template of every LXC, ships Python 3.13 (ADR-0028).
@@ -2233,7 +2236,7 @@ jobs:
           pip install -r control/agent/requirements-dev.txt -r network/approval-bot/requirements-dev.txt
           -r ai/smith/daemon/requirements-dev.txt -r network/tailscale/requirements-dev.txt
           -r network/wireguard/requirements-dev.txt -r network/routes/requirements-dev.txt
-          -r monitoring/pilot-merges/requirements-dev.txt
+          -r monitoring/pilot-merges/requirements-dev.txt -r ai/hermes-metrics/requirements-dev.txt
       # Lint, formatting and tests of every project, each run in its own
       # folder so it reads its own pyproject.toml.
       - name: Lint

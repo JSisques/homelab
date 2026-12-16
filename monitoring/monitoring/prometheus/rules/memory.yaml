@@ -1,0 +1,16 @@
+# Host memory alert (ADR-0094): the Proxmox host uses more than 85% of its
+# memory. No such alert existed before (ADR-0094, issue #288). Tested by
+# monitoring/tests/memory.yaml. See docs/domains/monitoring.md.
+groups:
+  - name: memory
+    rules:
+      # The host above 85% of its memory for 15 minutes. The 15 minutes keep
+      # a short burst, such as a backup or a large build, from firing it.
+      # Freeing memory, or a reboot, resolves it.
+      - alert: HostMemoryHigh
+        expr: >-
+          1 - node_memory_MemAvailable_bytes{job="alloy", instance="host"}
+          / node_memory_MemTotal_bytes{job="alloy", instance="host"} > 0.85
+        for: 15m
+        annotations:
+          summary: "the host has used over 85% of its memory for 15 minutes"

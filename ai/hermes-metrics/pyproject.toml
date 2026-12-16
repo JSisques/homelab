@@ -1,0 +1,21 @@
+# The Hermes metrics collector of ADR-0094 (#288): a stdlib-only script that
+# reads the gateway state and the SQLite database of the hermes LXC, prices
+# its tokens with the prices in Git, and publishes the heartbeat, the spend
+# and the budget. It adds no dependency.
+[project]
+name = "hermes-metrics"
+version = "0.0.0"
+description = "Publishes the heartbeat, spend and budget of Hermes Agent."
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "PTH"]

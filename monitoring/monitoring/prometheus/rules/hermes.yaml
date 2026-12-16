@@ -1,0 +1,41 @@
+# Hermes alerts (ADR-0094, #288), from the metrics hermes-metrics publishes in
+# the hermes LXC: the heartbeat of the gateway, the spend of the tokens it
+# prices, and the tokens of the models it does not. Tested by
+# monitoring/tests/hermes.yaml. See docs/domains/monitoring.md.
+#
+# The collector runs every minute, so a healthy Hermes shows within a minute
+# plus the scrape interval.
+groups:
+  - name: hermes
+    rules:
+      # The gateway rewrites its state file about every 30 seconds while it
+      # runs, so 5 minutes are several missed rewrites. Also fires when the
+      # metric is missing: before the first start, while the state file does
+      # not parse, or while the hermes LXC is not scraped. No `for`: the age
+      # is read from the metric itself, and a series is only missing 5
+      # minutes after its last scrape, so one missed scrape never fires it.
+      - alert: HermesHeartbeatStale
+        expr: >-
+          time() - hermes_heartbeat_timestamp_seconds{job="alloy", instance="hermes"} > 5 * 60
+          or absent(hermes_heartbeat_timestamp_seconds{job="alloy", instance="hermes"})
+        annotations:
+          summary: "Hermes's gateway has not beaten for over 5 minutes, or its heartbeat is missing"
+
+      # The budget is prepaid credit without automatic recharge, and
+      # Prometheus keeps 30 days (ADR-0047), so a rolling 30 days stands for
+      # the month. The spend only grows with use, so it needs no `for`.
+      - alert: HermesBudget
+        expr: >-
+          increase(hermes_spend_usd_total{job="alloy", instance="hermes"}[30d])
+          > 0.8 * hermes_budget_usd{job="alloy", instance="hermes"}
+        annotations:
+          summary: "Hermes has spent over 80% of its monthly budget in the last 30 days"
+
+      # Tokens of a model with no price in Git: the budget alert cannot count
+      # them, so any use of one alerts. Hermes v1.0.4 prices no model it does
+      # not know, and models.dev is unreachable from the LXC (ADR-0094).
+      - alert: HermesSpendUnpriced
+        expr: >-
+          increase(hermes_unpriced_tokens_total{job="alloy", instance="hermes"}[1h]) > 0
+        annotations:
+          summary: "Hermes has used tokens of a model without a price, which the budget alert cannot count"

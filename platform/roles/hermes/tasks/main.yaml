@@ -1,0 +1,68 @@
+# The metrics of Hermes Agent (ADR-0094, #288): a stdlib-only script of the
+# hermes LXC that reads the gateway state file and the SQLite database, both
+# read-only, and writes the heartbeat, the spend and the budget to the
+# textfile directory of the LXC's Alloy. Applied by platform/base.yaml to
+# the LXC that lists it in lxc_roles, after the base role, which creates
+# Alloy's textfile directory. Every task is idempotent: a second run reports
+# no changes.
+#
+# The collector lives in ai/hermes-metrics/, next to its tests, and this role
+# copies it from there: it is never duplicated into the role.
+
+# The heartbeat, spend and budget of Hermes Agent as textfile metrics
+# (ADR-0094, #288). The script runs as root, like the other collectors, and
+# writes hermes.prom to the textfile directory the base role's Alloy created,
+# so Alloy publishes it with the rest of the LXC's metrics.
+- name: Install the metrics collector
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../../ai/hermes-metrics/hermes-metrics.py"
+    dest: /usr/local/sbin/hermes-metrics
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create the directory of the metrics config
+  ansible.builtin.file:
+    path: /etc/hermes-metrics
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# The prices and the budget the collector reads, from the defaults of this
+# role: the collector fails a run on a config it cannot read, keeping the
+# previous file.
+- name: Write the metrics config
+  ansible.builtin.copy:
+    content: '{"prices": {{ hermes_metrics_prices | to_json }}, "budget_usd": {{ hermes_metrics_budget_usd | to_json }}}'
+    dest: /etc/hermes-metrics/config.json
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the metrics units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - hermes-metrics.service
+    - hermes-metrics.timer
+
+# Only the timer is started: it starts the service every minute.
+- name: Start the metrics timer, now and at every boot
+  ansible.builtin.systemd_service:
+    name: hermes-metrics.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+
+# One run now, as root like the service, so the run fails if the script
+# does. Before the first start neither data file exists and the collector
+# exits 0 by design, removing hermes.prom; after the first start it only
+# rewrites hermes.prom with the current state.
+- name: Check the metrics are published
+  ansible.builtin.command: /usr/local/sbin/hermes-metrics
+  changed_when: false
