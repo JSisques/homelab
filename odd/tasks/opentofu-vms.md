@@ -15,7 +15,8 @@ Objective: OpenTofu creates VMs from `<domain>/vm.yaml`, starting with `pbs` (AD
 
 - T1 (S2) inline: `platform/lxc-inventory` reads `*/vm.yaml`, outputs `vms`, and runs the name, address, VMID, block and octet checks over both files; fixtures and runs in `inventory.tftest.hcl`. Status: done. RED: `vm_and_lxc_share_a_name` failed before the checks read `vm.yaml`; GREEN: 37 passed.
 - T2 (S1, S4, S5) inline: `platform/vm` module, `vm.tf`, `storage/vm.yaml`, `vm.tftest.hcl`, `platform.md` and the role privileges a VM needs. Status: done. RED: `run "vm"` Module not installed; GREEN: 38 passed.
-- T3 (S3) inline: `shrunk_disks` checks VMs, disk by disk; tests in `test_deploy.py`; `control.md`. Status: pending.
+- T1, T2 commit: a9af4ee.
+- T3 (S3) inline: `shrunk_disks` checks VMs, disk by disk; tests in `test_deploy.py`; `control.md`. Status: done. RED: `test_plan_that_shrinks_a_vm_disk_is_not_applied` and `test_vm_disks_are_compared_by_interface` failed; GREEN: 256 passed, 7 skipped (python:3.13 container), ruff clean.
 
 ## Log
 

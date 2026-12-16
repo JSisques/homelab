@@ -33,8 +33,10 @@ SERVICES_PLAYBOOK = "platform/services.yaml"
 # Every domain inventory; platform/lxc/tests holds fixtures one level deeper.
 LXC_INVENTORIES = "*/lxc.yaml"
 
-# The resource type of an LXC, whose disk the plan guard checks.
+# The resource types of an LXC and a VM, whose disks the plan guard checks
+# (ADR-0051, ADR-0092).
 CONTAINER = "proxmox_virtual_environment_container"
+VM = "proxmox_virtual_environment_vm"
 
 # Saved in the state directory, and removed once applied or refused.
 PLAN_FILE = "release.tfplan"
@@ -45,8 +47,8 @@ class DeployError(Exception):
 
 
 class PlanRefused(DeployError):
-    """The plan destroys or replaces resources, or shrinks the disk of an LXC, so it is not
-    applied (ADR-0024)."""
+    """The plan destroys or replaces resources, or shrinks the disk of an LXC or a VM, so it
+    is not applied (ADR-0024)."""
 
     def __init__(self, destroyed: list[str], shrunk: list[str]):
         reasons = []
@@ -105,16 +107,28 @@ def destructive_changes(plan_json: str) -> list[str]:
         raise DeployError("tofu show -json did not return a readable plan") from error
 
 
-def _disk_size(values) -> int | float | None:
+def _disk_sizes(values) -> dict[str, int | float]:
+    """Return the known size of every disk, by its interface; by position when it has none.
+
+    An LXC has one root disk, with no interface. A VM names each disk by its interface,
+    so a disk added or removed before the system disk does not pair it with another.
+    """
     try:
-        size = values["disk"][0]["size"]
-    except (TypeError, KeyError, IndexError):
-        return None
-    return size if isinstance(size, int | float) and not isinstance(size, bool) else None
+        disks = values["disk"]
+    except (TypeError, KeyError):
+        return {}
+    sizes = {}
+    for position, disk in enumerate(disks if isinstance(disks, list) else []):
+        if not isinstance(disk, dict):
+            continue
+        size = disk.get("size")
+        if isinstance(size, int | float) and not isinstance(size, bool):
+            sizes[disk.get("interface") or str(position)] = size
+    return sizes
 
 
 def shrunk_disks(plan_json: str) -> list[str]:
-    """Return the address of every LXC whose root disk the plan makes smaller.
+    """Return the address of every LXC or VM with a disk the plan makes smaller.
 
     The provider plans it as an update in place, but Proxmox cannot shrink a disk, so
     `tofu apply` would fail partway through the release.
@@ -123,12 +137,12 @@ def shrunk_disks(plan_json: str) -> list[str]:
         changes = json.loads(plan_json).get("resource_changes") or []
         shrunk = set()
         for change in changes:
-            if change.get("type") != CONTAINER:
+            if change.get("type") not in (CONTAINER, VM):
                 continue
-            before = _disk_size(change["change"].get("before"))
-            after = _disk_size(change["change"].get("after"))
-            # A new LXC has no size before; an unknown size cannot be compared.
-            if before is not None and after is not None and after < before:
+            before = _disk_sizes(change["change"].get("before"))
+            after = _disk_sizes(change["change"].get("after"))
+            # A new disk has no size before; an unknown size cannot be compared.
+            if any(disk in before and after[disk] < before[disk] for disk in after):
                 shrunk.add(change["address"])
         return sorted(shrunk)
     except (ValueError, TypeError, KeyError, AttributeError) as error:

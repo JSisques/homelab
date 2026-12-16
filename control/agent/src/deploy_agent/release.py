@@ -32,7 +32,7 @@ PENDING_VERSION_FILE = "pending-version"
 
 # One tag per line, appended when a deploy fails its health check (ADR-0009)
 # or its plan destroys or replaces a resource (ADR-0024) or shrinks the disk of an
-# LXC (ADR-0051).
+# LXC or a VM (ADR-0051, ADR-0092).
 # Absent until the first failure.
 FAILED_VERSIONS_FILE = "failed-versions"
 

@@ -477,10 +477,89 @@ def test_disk_size_unknown_until_apply_or_of_another_type_is_not_a_shrink():
     unknown = container(WEB_LXC, 8, 4)
     unknown["change"]["after"] = {"disk": [{"size": None}]}
     other = container("a.volume", 8, 4)
-    other["type"] = "proxmox_virtual_environment_vm"
+    other["type"] = "proxmox_virtual_environment_file"
     plan = json.dumps({"resource_changes": [unknown, other]})
 
     assert deploy.shrunk_disks(plan) == []
+
+
+PBS_VM = 'module.vm["pbs"].proxmox_virtual_environment_vm.this'
+
+
+def vm(address: str, before: list[dict] | None, after: list[dict], *actions: str) -> dict:
+    """A change of a VM whose disks go from `before` to `after`."""
+    return {
+        "address": address,
+        "type": "proxmox_virtual_environment_vm",
+        "change": {
+            "actions": list(actions or ("update",)),
+            "before": None if before is None else {"disk": before},
+            "after": {"disk": after},
+        },
+    }
+
+
+def test_plan_that_shrinks_a_vm_disk_is_not_applied(github, run, tools, tmp_path):
+    tools.behave(
+        changes=[
+            vm(PBS_VM, [{"interface": "scsi0", "size": 32}], [{"interface": "scsi0", "size": 16}])
+        ]
+    )
+    github.latest("v0.2.0")
+
+    status, _, err = run(deployed="v0.1.0\n")
+
+    assert status == 1
+    assert err == (
+        "deploy-agent: release v0.2.0 is not applied: the plan shrinks the disk of "
+        f"{PBS_VM}; marked as failed\n"
+    )
+    assert tools.steps() == [HEALTH, "tofu init", "tofu plan", "tofu show"]
+    assert failed_versions(tmp_path) == "v0.2.0\n"
+
+
+def test_vm_disks_are_compared_by_interface():
+    # A VM lists its disks by interface: a new disk before the system disk, or a
+    # removed one, moves the others in the list but shrinks none of them.
+    added = vm(
+        PBS_VM,
+        [{"interface": "scsi0", "size": 32}],
+        [{"interface": "sata0", "size": 8}, {"interface": "scsi0", "size": 32}],
+    )
+    removed = vm(
+        'module.vm["other"].proxmox_virtual_environment_vm.this',
+        [{"interface": "sata0", "size": 8}, {"interface": "scsi0", "size": 32}],
+        [{"interface": "scsi0", "size": 32}],
+    )
+    shrunk_second = vm(
+        'module.vm["third"].proxmox_virtual_environment_vm.this',
+        [{"interface": "scsi0", "size": 32}, {"interface": "scsi1", "size": 100}],
+        [{"interface": "scsi0", "size": 32}, {"interface": "scsi1", "size": 50}],
+    )
+    plan = json.dumps({"resource_changes": [added, removed, shrunk_second]})
+
+    assert deploy.shrunk_disks(plan) == ['module.vm["third"].proxmox_virtual_environment_vm.this']
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "actions"),
+    [(32, 64, ("update",)), (32, 32, ("no-op",)), (None, 32, ("create",))],
+    ids=["grow", "no-op", "create"],
+)
+def test_plan_that_grows_keeps_or_creates_a_vm_disk_is_applied(
+    github, run, tools, before, after, actions
+):
+    disks_before = None if before is None else [{"interface": "scsi0", "size": before}]
+    tools.behave(
+        changes=[vm(PBS_VM, disks_before, [{"interface": "scsi0", "size": after}], *actions)]
+    )
+    github.latest("v0.2.0")
+
+    status, _, err = run(deployed="v0.1.0\n")
+
+    assert status == 0
+    assert err == ""
+    assert tools.steps() == DEPLOY_STEPS
 
 
 @pytest.mark.parametrize(
