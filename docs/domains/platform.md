@@ -367,14 +367,21 @@ aws iam create-access-key --user-name homelab-opentofu  # copy both values to th
 
 ### Create the Proxmox API token
 
-Done once on the Proxmox host, as `root`. The role grants only what creating and running LXC containers needs. A later change that needs more privileges adds them here, in the same pull request.
+Done once on the Proxmox host, as `root`. The role grants only what creating and running LXC containers and VMs needs. A later change that needs more privileges adds them here, in the same pull request.
 
 ```bash
-pveum role add HomelabOpenTofu -privs "Datastore.AllocateSpace,Datastore.AllocateTemplate,Datastore.Audit,SDN.Audit,SDN.Use,Sys.Audit,VM.Allocate,VM.Audit,VM.Config.CPU,VM.Config.Disk,VM.Config.Memory,VM.Config.Network,VM.Config.Options,VM.PowerMgmt"
+pveum role add HomelabOpenTofu -privs "Datastore.AllocateSpace,Datastore.AllocateTemplate,Datastore.Audit,SDN.Audit,SDN.Use,Sys.Audit,VM.Allocate,VM.Audit,VM.Config.CPU,VM.Config.Disk,VM.Config.HWType,VM.Config.Memory,VM.Config.Network,VM.Config.Options,VM.PowerMgmt"
 pveum user add opentofu@pve --comment "OpenTofu, homelab repository"
 pveum aclmod / -user opentofu@pve -role HomelabOpenTofu
 # privsep 0: the token has exactly the user's privileges, and the user has only the role
 pveum user token add opentofu@pve homelab --privsep 0  # copy the secret to the .env
+```
+
+`VM.Config.HWType` came with the first VM ([VM base module](#vm-base-module)): creating a VM sets its SCSI controller, ACPI and tablet device, which Proxmox allows only with it. A role created before needs it once, before the first `tofu apply` that creates a VM:
+
+```bash
+pveum role modify HomelabOpenTofu -privs VM.Config.HWType -append 1
+pveum role list --output-format json | jq -r '.[] | select(.roleid == "HomelabOpenTofu") | .privs'  # includes VM.Config.HWType
 ```
 
 ### Initialise
@@ -465,7 +472,7 @@ OpenTofu builds the container from the first five keys and `firewall`; all but `
 
 - a required key is missing, or `disk` is not a whole number of GB;
 - `secrets` is not a list of `.env` key names, or names a key that is not in [`.env.example`](../../.env.example) as a `KEY=` line ([ADR-0034](../decisions/0034-per-lxc-secrets.md));
-- a name, IP address or VMID is used twice, in one file or across files;
+- a name, IP address or VMID is used twice, in one file or across files, `vm.yaml` files included ([VM base module](#vm-base-module));
 - an address is outside `192.168.0.201` – `192.168.0.250` ([ADR-0022](../decisions/0022-ip-addressing-plan.md));
 - the VMID is not the last octet of the address;
 - `firewall` is not the shape below, a rule's address is not an IPv4 address or network, or its port is not a number from 1 to 65535.
@@ -501,7 +508,7 @@ Turning a firewall on or off for an existing LXC reboots it once: `bpg/proxmox` 
 | Features | `nesting`, which Docker needs in an unprivileged container. The only feature flag a token other than `root@pam` may set, and only through `VM.Allocate` | |
 | Start | Started when created, and at every host boot | |
 | CPU, memory | `cores` and `memory` from `lxc.yaml`, changed in place | |
-| Tags | `lxc` and the domain, the folder of its `lxc.yaml`; nothing to set by hand. The Proxmox UI shows them next to the container and can sort and filter by them. Changed in place. A VM, when one exists, gets `vm` and its domain | Owner, 2026-11-29 |
+| Tags | `lxc` and the domain, the folder of its `lxc.yaml`; nothing to set by hand. The Proxmox UI shows them next to the container and can sort and filter by them. Changed in place. A VM gets `vm` and its domain ([VM base module](#vm-base-module)) | Owner, 2026-11-29 |
 
 The template is not tracked by Renovate. A newer one means changing its file name in `platform/lxc/main.tf` and in `platform/host/host.yaml`, then running [Configure the host](#configure-the-host) before `tofu apply`. Only new containers use it: OpenTofu ignores a template change on an existing container, which would otherwise recreate it, and apt upgrades it in place.
 
@@ -538,6 +545,64 @@ The CI test runs the same rules locally:
 tofu init -backend=false -input=false -lockfile=readonly -test-directory=platform/lxc/tests
 tofu test -test-directory=platform/lxc/tests
 ```
+
+## VM base module
+
+A VM is defined in its domain's `<domain>/vm.yaml`, in the shape of an `lxc.yaml`, and created, empty, by OpenTofu ([ADR-0092](../decisions/0092-proxmox-backup-server-vm.md)). The [catalog](../domains.md) says which services need a VM. What runs inside it is installed from its ISO and configured by Ansible, as each VM's domain documents.
+
+| File | Contents |
+|------|----------|
+| [`vm.tf`](../../vm.tf) | Creates one VM per entry of every `vm.yaml`, as `module.vm["<name>"]` |
+| [`platform/lxc-inventory/main.tf`](../../platform/lxc-inventory/main.tf) | Also collects every `*/vm.yaml`, and checks it with every `lxc.yaml` |
+| [`platform/vm/main.tf`](../../platform/vm/main.tf) | The base module: one VM |
+| [`platform/lxc/tests/vm.tftest.hcl`](../../platform/lxc/tests/vm.tftest.hcl) | Its `tofu test`, run with the LXC tests |
+
+| VM | VMID, address | Cores, memory, disk | Defined in |
+|----|---------------|---------------------|------------|
+| `pbs`, Proxmox Backup Server | `211`, `192.168.0.211` | 2, 4096 MiB, 32 GB | [`storage/vm.yaml`](../../storage/vm.yaml) |
+
+### Define a VM
+
+```yaml
+# <domain>/vm.yaml
+all:
+  hosts:
+    pbs:
+      vmid: 211
+      ip: 192.168.0.211
+      cores: 2
+      memory: 4096   # MiB, all of it taken by the VM
+      disk: 32       # GB, required: a VM has no default
+```
+
+Every key is required; any other host variable is ignored by OpenTofu. Every plan, and the `OpenTofu` CI check, fails when a key is missing or not a number, `disk` is not a whole number of GB, or the VM breaks a rule of [Define an LXC](#define-an-lxc) that reads the address and the VMID: a name, address or VMID used twice across every `lxc.yaml` and `vm.yaml`, an address outside `192.168.0.201` – `192.168.0.250`, or a VMID that is not the last octet of the address. The error names the file, so it shows which is the VM: `A VMID is used twice: 205: web (web/lxc.yaml), backup (storage/vm.yaml).`
+
+### VM settings
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Address | Not set by OpenTofu: a VM has no cloud-init here. Its installer sets the address of `vm.yaml` | [ADR-0092](../decisions/0092-proxmox-backup-server-vm.md) |
+| Network | `virtio` on `vmbr0`, without the Proxmox firewall | |
+| Disk | `scsi0`, `disk` GB on `local-lvm`, raw, with an I/O thread and discard. A larger value grows the disk in place; a smaller one is refused by the deploy agent, as for an LXC ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | |
+| CPU | `cores` from `vm.yaml`, type `x86-64-v2-AES`, the default of a new VM in Proxmox VE | |
+| Memory | `memory` from `vm.yaml`, without ballooning: the VM takes all of it | [ADR-0092](../decisions/0092-proxmox-backup-server-vm.md) |
+| Start | Started when created, and at every host boot. Until its system is installed, it finds nothing to boot | |
+| Guest agent | Off, so a destroy stops the VM instead of asking it to shut down | |
+| Tags | `vm` and the domain, the folder of its `vm.yaml` | Owner, 2026-11-29 |
+
+Ansible does not read `vm.yaml` yet: the base role and the deploy's health check run on every `lxc.yaml` only.
+
+### Check the acceptance criteria
+
+Run after [Create the Proxmox API token](#create-the-proxmox-api-token) and [Initialise](#initialise), with the `.env` loaded.
+
+```bash
+tofu plan    # module.vm["pbs"].proxmox_virtual_environment_vm.this will be created: vm_id 211, cores 2, dedicated 4096, floating 0, scsi0 size 32 on local-lvm
+tofu apply
+ssh root@192.168.0.200 'qm config 211'   # name: pbs, cores: 2, memory: 4096, balloon: 0, scsi0: local-lvm:vm-211-disk-0,...,size=32G
+```
+
+A smaller `disk` in `vm.yaml` is refused by the deploy agent, which names `module.vm["pbs"].proxmox_virtual_environment_vm.this` ([Deploy agent](control.md#deploy-agent)).
 
 ## Platform base role
 

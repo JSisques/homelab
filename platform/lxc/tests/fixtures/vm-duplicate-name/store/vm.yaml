@@ -1,0 +1,8 @@
+all:
+  hosts:
+    web:
+      vmid: 211
+      ip: 192.168.0.211
+      cores: 2
+      memory: 4096
+      disk: 32

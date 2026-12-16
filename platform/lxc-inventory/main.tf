@@ -1,9 +1,10 @@
 # Reads every <domain>/lxc.yaml, the single source of truth for LXC
-# containers (ADR-0025), and refuses a plan that breaks the addressing plan
-# (ADR-0022). It needs no provider, so CI runs it with no Proxmox access.
+# containers (ADR-0025), and every <domain>/vm.yaml, the same for VMs
+# (ADR-0092), and refuses a plan that breaks the addressing plan (ADR-0022)
+# across both. It needs no provider, so CI runs it with no Proxmox access.
 
 variable "directory" {
-  description = "Directory whose */lxc.yaml files are read: the repository root."
+  description = "Directory whose */lxc.yaml and */vm.yaml files are read: the repository root."
   type        = string
 }
 
@@ -52,6 +53,26 @@ locals {
     ]
   ])
 
+  # Every <domain>/vm.yaml, in the shape of an lxc.yaml (ADR-0092). A VM
+  # reads only these keys, and all are required: there is no default disk.
+  vm_files = sort(fileset(var.directory, "*/vm.yaml"))
+
+  vms = flatten([
+    for inventory in local.vm_files : [
+      for name, host in yamldecode(file("${var.directory}/${inventory}")).all.hosts : {
+        name   = name
+        file   = inventory
+        domain = dirname(inventory)
+        vmid   = try(tonumber(host.vmid), null)
+        ip     = try(tostring(host.ip), null)
+        cores  = try(tonumber(host.cores), null)
+        memory = try(tonumber(host.memory), null)
+        disk   = try(tonumber(host.disk), null)
+        octet  = try(tonumber(regex("^192\\.168\\.0\\.([0-9]{1,3})$", tostring(host.ip))[0]), null)
+      }
+    ]
+  ])
+
   # The keys of .env.example: every KEY= line, not a commented one (ADR-0006).
   env_example_keys = [
     for match in regexall("(?m)^([A-Za-z_][A-Za-z0-9_]*)=", try(file("${var.directory}/.env.example"), "")) : match[0]
@@ -86,6 +107,20 @@ locals {
     if anytrue([for value in [host.vmid, host.ip, host.cores, host.memory] : value == null])
   ]
 
+  # A disk that is not a number is null too, so it is reported here.
+  incomplete_vms = [
+    for vm in local.vms : "${vm.name} (${vm.file})"
+    if anytrue([for value in [vm.vmid, vm.ip, vm.cores, vm.memory, vm.disk] : value == null])
+  ]
+
+  # Every LXC and every VM: one name, address and VMID each, in one block of
+  # addresses (ADR-0022, ADR-0092). The label names the file, so a duplicate
+  # shows whether it is an LXC or a VM.
+  machines = concat(
+    [for host in local.hosts : { kind = "LXC", name = host.name, file = host.file, vmid = host.vmid, ip = host.ip, octet = host.octet, disk = host.disk }],
+    [for vm in local.vms : { kind = "VM", name = vm.name, file = vm.file, vmid = vm.vmid, ip = vm.ip, octet = vm.octet, disk = vm.disk }],
+  )
+
   # A firewall that is not the expected shape, has a key the module does not
   # read, or a rule whose address is not an IPv4 address or network, or whose
   # port is not a whole number from 1 to 65535. An unknown key is refused so a
@@ -115,27 +150,33 @@ locals {
     ]), true))
   ]
 
+  # A VM without a disk is already reported as incomplete.
   invalid_disk = [
-    for host in local.hosts : "${host.name} (${host.file})"
-    if try(host.disk < 1 || floor(host.disk) != host.disk, true)
+    for machine in local.machines : "${machine.name} (${machine.file})"
+    if !(machine.kind == "VM" && machine.disk == null) && try(machine.disk < 1 || floor(machine.disk) != machine.disk, true)
   ]
 
-  by_name = { for host in local.hosts : host.name => host... }
-  by_ip   = { for host in local.hosts : host.ip => "${host.name} (${host.file})"... if host.ip != null }
-  by_vmid = { for host in local.hosts : tostring(host.vmid) => "${host.name} (${host.file})"... if host.vmid != null }
+  # The outputs, by name; a name used twice is refused below.
+  by_name    = { for host in local.hosts : host.name => host... }
+  vm_by_name = { for vm in local.vms : vm.name => vm... }
 
-  duplicate_names = [for name, hosts in local.by_name : "${name}: ${join(", ", hosts[*].file)}" if length(hosts) > 1]
+  # The checks below read every LXC and every VM together.
+  machine_by_name = { for machine in local.machines : machine.name => machine.file... }
+  by_ip           = { for machine in local.machines : machine.ip => "${machine.name} (${machine.file})"... if machine.ip != null }
+  by_vmid         = { for machine in local.machines : tostring(machine.vmid) => "${machine.name} (${machine.file})"... if machine.vmid != null }
+
+  duplicate_names = [for name, files in local.machine_by_name : "${name}: ${join(", ", files)}" if length(files) > 1]
   duplicate_ips   = [for ip, hosts in local.by_ip : "${ip}: ${join(", ", hosts)}" if length(hosts) > 1]
   duplicate_vmids = [for vmid, hosts in local.by_vmid : "${vmid}: ${join(", ", hosts)}" if length(hosts) > 1]
 
   outside_block = [
-    for host in local.hosts : "${host.name} (${host.file}): ${host.ip}"
-    if host.ip != null && !(host.octet != null && host.octet >= 201 && host.octet <= 250)
+    for machine in local.machines : "${machine.name} (${machine.file}): ${machine.ip}"
+    if machine.ip != null && !(machine.octet != null && machine.octet >= 201 && machine.octet <= 250)
   ]
 
   vmid_mismatch = [
-    for host in local.hosts : "${host.name} (${host.file}): VMID ${host.vmid}, address ${host.ip}"
-    if host.vmid != null && host.octet != null && host.vmid != host.octet
+    for machine in local.machines : "${machine.name} (${machine.file}): VMID ${machine.vmid}, address ${machine.ip}"
+    if machine.vmid != null && machine.octet != null && machine.vmid != machine.octet
   ]
 }
 
@@ -149,6 +190,11 @@ output "secrets" {
   }
 }
 
+output "vms" {
+  description = "Every VM, by name, with its domain, vmid, ip, cores, memory and disk. The checks over both files are on hosts."
+  value       = { for name, vms in local.vm_by_name : name => vms[0] }
+}
+
 output "hosts" {
   description = "Every LXC, by name, with its domain, vmid, ip, cores, memory, disk and firewall."
   value       = { for name, hosts in local.by_name : name => hosts[0] }
@@ -159,8 +205,13 @@ output "hosts" {
   }
 
   precondition {
+    condition     = length(local.incomplete_vms) == 0
+    error_message = "Every VM must set vmid, ip, cores, memory and disk, each a number but ip (ADR-0092): ${join("; ", local.incomplete_vms)}."
+  }
+
+  precondition {
     condition     = length(local.invalid_disk) == 0
-    error_message = "The disk of an LXC must be a whole number of GB: ${join("; ", local.invalid_disk)}."
+    error_message = "The disk of an LXC or a VM must be a whole number of GB: ${join("; ", local.invalid_disk)}."
   }
 
   precondition {
@@ -170,7 +221,7 @@ output "hosts" {
 
   precondition {
     condition     = length(local.duplicate_names) == 0
-    error_message = "An LXC name is used twice: ${join("; ", local.duplicate_names)}."
+    error_message = "An LXC or VM name is used twice: ${join("; ", local.duplicate_names)}."
   }
 
   precondition {

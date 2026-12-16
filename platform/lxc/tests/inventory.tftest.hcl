@@ -58,6 +58,48 @@ run "inventory_reads_every_domain" {
     )
     error_message = "The firewall rules must come from the definition."
   }
+
+  assert {
+    condition     = keys(output.vms) == ["backup"]
+    error_message = "Every VM of every vm.yaml must be read, and no LXC with them."
+  }
+
+  assert {
+    condition = (
+      output.vms["backup"].domain == "store" &&
+      output.vms["backup"].vmid == 211 && output.vms["backup"].ip == "192.168.0.211" &&
+      output.vms["backup"].cores == 2 && output.vms["backup"].memory == 4096 && output.vms["backup"].disk == 32
+    )
+    error_message = "A VM must get its domain, VMID, address, CPU, memory and disk from its vm.yaml."
+  }
+}
+
+# The VM of Proxmox Backup Server, as ADR-0092 sizes it.
+run "pbs_vm" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.vms), "pbs") && output.vms["pbs"].domain == "storage"
+    error_message = "storage/vm.yaml must define the pbs VM."
+  }
+
+  assert {
+    condition     = output.vms["pbs"].vmid == 211 && output.vms["pbs"].ip == "192.168.0.211"
+    error_message = "The pbs VM must be VMID 211 at 192.168.0.211 (ADR-0092)."
+  }
+
+  assert {
+    condition     = output.vms["pbs"].cores == 2 && output.vms["pbs"].memory == 4096 && output.vms["pbs"].disk == 32
+    error_message = "The pbs VM must have 2 cores, 4096 MiB of memory and a 32 GB disk (ADR-0092)."
+  }
 }
 
 # The repository's own inventories, not a fixture: the bootstrap targets the
@@ -631,6 +673,111 @@ run "secrets_not_a_list" {
 
   variables {
     directory = "platform/lxc/tests/fixtures/invalid-secrets"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# A VM in a vm.yaml and an LXC in an lxc.yaml share a name (ADR-0092).
+run "vm_and_lxc_share_a_name" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/vm-duplicate-name"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# A VM and an LXC share an address (ADR-0092).
+run "vm_and_lxc_share_an_address" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/vm-duplicate-ip"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# A VM and an LXC share a VMID (ADR-0092).
+run "vm_and_lxc_share_a_vmid" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/vm-duplicate-vmid"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# The VMID of a VM is not the last octet of its address (ADR-0022, ADR-0092).
+run "vm_vmid_not_the_last_octet" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/vm-vmid-mismatch"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# A VM outside 192.168.0.201 - 192.168.0.250 (ADR-0022).
+run "vm_address_outside_the_homelab_block" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/vm-outside-block"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# A VM without disk: unlike an LXC, a VM has no default size.
+run "vm_missing_key" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/vm-incomplete"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# The disk of a VM in whole GB, as for an LXC.
+run "vm_disk_not_a_whole_number_of_gb" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/vm-invalid-disk"
   }
 
   expect_failures = [output.hosts]
