@@ -63,14 +63,14 @@
       "id": 2,
       "type": "state-timeline",
       "title": "Check history",
-      "description": "The result of each check over the time range, in the order of their names, as Prometheus scraped it every 15 seconds: Up in green, Down in red.",
-      "gridPos": { "x": 0, "y": 8, "w": 24, "h": 7 },
+      "description": "The result of each check over the time range, in the order of their names, as Prometheus scraped it every 15 seconds: Up in green, Down in red. Only the checks scraped in the 5 minutes before the end of the range have a row, so a renamed check or a removed one does not.",
+      "gridPos": { "x": 0, "y": 8, "w": 24, "h": 16 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"})",
+          "expr": "max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"}) and on(service) group by (service) (last_over_time(up{job=\"blackbox\", service!=\"\"}[5m] @ end()))",
           "legendFormat": "{{service}}",
           "range": true
         }
@@ -103,7 +103,7 @@
       "type": "table",
       "title": "Availability",
       "description": "For each service, in the order of their names, the share of its checks that succeeded over the time range and how long it was down. Availability is green at 99.9% or more, orange from 99% and red below. Time while the blackbox exporter did not answer counts as Down.",
-      "gridPos": { "x": 0, "y": 15, "w": 12, "h": 10 },
+      "gridPos": { "x": 0, "y": 24, "w": 12, "h": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -170,7 +170,7 @@
       "type": "timeseries",
       "title": "Response time",
       "description": "How long each check took, in the order of their names, from the request to the answer, as the blackbox exporter measured it. A check gives up after 5 seconds. The axis is logarithmic, so a spike near 5 seconds does not flatten the usual milliseconds.",
-      "gridPos": { "x": 12, "y": 15, "w": 12, "h": 10 },
+      "gridPos": { "x": 12, "y": 24, "w": 12, "h": 10 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {

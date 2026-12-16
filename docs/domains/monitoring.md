@@ -343,7 +343,7 @@ The state and history of every [availability check](#checks), at `http://192.168
 | Panel | What it shows |
 |-------|---------------|
 | Checks | The result of the last check of each service: one box per service that shows only its name, green while `Up`, red while `Down`, as `ProbeFailed` will fire after 3 minutes `Down`. The boxes wrap into rows at the default size, each at least 200 by 60 pixels with its name at 16, so every name stays legible |
-| Check history | The result of each check over the time range: green while `Up`, red while `Down` |
+| Check history | The result of each check over the time range, one row per check: green while `Up`, red while `Down`. Only the checks whose `up` was scraped in the 5 minutes before the end of the range, with a `service` label, have a row (`and on(service)` with `last_over_time(...[5m] @ end())`), so the samples from before the `service` label and a check under its old name, after a rename, get none, even within the range. The panel is 16 grid units high, about 600 pixels, so each of the fifteen checks has a row of about 35 pixels with its name legible, and up to about 25 checks still have a row of 20 pixels. Its query is pinned by the promtool tests of [`monitoring/tests/availability-dashboard.yaml`](../../monitoring/tests/availability-dashboard.yaml), which must keep the same expression |
 | Availability | A table, one row per service: the share of its checks that succeeded over the time range, with two decimals, and how long it was down, as `hh:mm:ss`. Availability is green at 99.9% or more, orange from 99% to under 99.9% and red under 99%, so a 15-second blip over 24 hours (99.98%) stays green |
 | Response time | How long each check took, from the request to the answer. A check gives up after the 5 seconds of its module. The Y axis is logarithmic, so the usual milliseconds of every service stay apart when a check nears 5 seconds. Each service of the [Checks](#checks) table has its own color of the `palette-classic` palette, given by the order of its name, so no two lines share one, and a new check gets its own color with no change to the dashboard |
 
@@ -374,7 +374,14 @@ ssh root@192.168.0.200 'pct exec 202 -- docker stop services-blackbox-1'
 ssh root@192.168.0.200 'pct exec 202 -- docker start services-blackbox-1'
 ```
 
-Open `http://192.168.0.202:3000/d/availability` before starting the exporter again: within 30 seconds every box of Checks turns red. After the start, they turn green within 30 seconds, and Check history shows the red stretch. Checks, Check history, Availability and Response time show the names of the [Checks](#checks) table, from `AdGuard primary` to `Proxmox via Traefik`, in the same order.
+Open `http://192.168.0.202:3000/d/availability` before starting the exporter again: within 30 seconds every box of Checks turns red. After the start, they turn green within 30 seconds, and Check history shows the red stretch on the row of each check. Checks, Check history, Availability and Response time show the names of the [Checks](#checks) table, from `AdGuard primary` to `Proxmox via Traefik`, in the same order. At the default 24-hour range, Check history has exactly those fifteen rows, each name legible and apart from the next, with no `Value 1` row and no row named after a route's hostname. The same rows from its query:
+
+```bash
+curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' "$G/api/ds/query" \
+  -d '{"from":"now-24h","to":"now","queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"max by (service) (probe_success{job=\"blackbox\"} or on(service) up{job=\"blackbox\"}) and on(service) group by (service) (last_over_time(up{job=\"blackbox\", service!=\"\"}[5m] @ end()))","range":true,"intervalMs":60000}]}' \
+  | jq -r '.results.A.frames[] | .schema.fields[1].labels.service' | sort
+# The fifteen names, from AdGuard primary to Proxmox via Traefik
+```
 
 The Availability table counts the downtime from the samples, every 15 seconds, so after a stop of about 2 minutes every row shows a Downtime of about `00:02:00` over the last 24 hours, and an Availability of about 99.86%, orange. The same downtime from its query, in seconds:
 
