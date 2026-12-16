@@ -2,6 +2,22 @@
 
 What to check on the server once the deploy agent has applied a release, for changes that CI and `tofu plan` cannot prove. Each item names the change that added it. Once an item has passed on a deployed release, move it to [`post-release-checks/<version>/check-list.md`](post-release-checks/), ticked; the commands stay in the document of its domain. The checks of v0.3.0 to v0.3.3 are in [v0.3.0](post-release-checks/v0.3.0/check-list.md), [v0.3.1](post-release-checks/v0.3.1/check-list.md), [v0.3.2](post-release-checks/v0.3.2/check-list.md) and [v0.3.3](post-release-checks/v0.3.3/check-list.md), which the owner reviews on 2026-12-04, and those of v0.4.0 and v0.4.1 in [v0.4.0](post-release-checks/v0.4.0/check-list.md) and [v0.4.1](post-release-checks/v0.4.1/check-list.md), run on 2026-12-15; the items below are the ones still open.
 
+## Before the release
+
+Done before the release is published: without them its deploy stops.
+
+### Hermes keys ([#288](https://github.com/JSisques/homelab/issues/288))
+
+`HERMES_TELEGRAM_CHAT_ID` and `HERMES_NAS_PASSWORD` are already in the laptop's `.env` and the control LXC's. Still missing ([Hermes secrets](domains/ai.md#hermes-secrets)):
+
+- [ ] `HERMES_OPENAI_API_KEY`: in the OpenAI platform, a project `hermes` with about 15 USD of prepaid credit, automatic recharge off, and a key restricted to it.
+- [ ] `HERMES_TELEGRAM_BOT_TOKEN`: `/newbot` in @BotFather, a bot of Hermes's own.
+- [ ] Both keys in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC; `platform/services.yaml` stops the deploy of the hermes LXC while one is empty.
+- [ ] The NAS user `hermes`, created in QTS with the password `HERMES_NAS_PASSWORD` of the `.env`.
+- [ ] `HERMES_BACKUP_AGE_IDENTITY`, from the laptop's `.env`, saved in the password manager: it is the only copy of what decrypts Hermes's S3 backups.
+
+## After the release
+
 Run every command from any machine on the LAN or the VPN. First, confirm the release is deployed:
 
 ```bash
@@ -143,7 +159,7 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-backup-accep
 
 ### Hermes LXC ([#288](https://github.com/JSisques/homelab/issues/288))
 
-Before the release: the four `HERMES_` keys of [Hermes secrets](domains/ai.md#hermes-secrets) in the `.env` of the control LXC, and `HERMES_BACKUP_AGE_IDENTITY` in the password manager.
+First, the [Hermes keys](#hermes-keys-288) before the release.
 
 - [ ] CT `212` runs with its size and firewall, and the gateway reports Telegram `connected`.
 - [ ] Hermes answers the owner on Telegram, and ignores any other account: nothing is sent to it, and `Unauthorized user (ignored)` is in the container's log.
