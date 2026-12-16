@@ -45,44 +45,90 @@ all:
       secrets:
         - EGRESS_APPROVAL_TELEGRAM_BOT_TOKEN
         - EGRESS_APPROVAL_TELEGRAM_CHAT_ID
-      # The smith LXC, reserved at CT 207 by ADR-0061.
+      # The clients the approval bot asks about (ADR-0062): it reads their
+      # denials from the access log and writes its approvals to temporary.txt,
+      # which the squid role allows to them alone. temporary.txt stays smith's
+      # for now; #289 gives hermes its own temporary access, and the bot will
+      # then watch it as a client of its own.
       squid_clients:
         - 192.168.0.207
-      # The permanent allowlist (docs/domains/network.md#allowlists). A domain
-      # needed only for a while is approved from Telegram instead (#146).
-      squid_allowlist:
-        # GitHub: the API, clones, archives and release assets.
-        - github.com
-        - api.github.com
-        - codeload.github.com
-        - objects.githubusercontent.com
-        # Claude Code (ADR-0035, #138). Its telemetry host is left out: smith
-        # turns telemetry off (ADR-0061).
-        - api.anthropic.com
-        # OpenCode's own service. smith no longer uses OpenCode Go
-        # (ADR-0069); it is removed once the access log shows OpenCode 2 never
-        # reaches it.
-        - opencode.ai
-        # npm: OpenCode downloads its provider packages from it (#139).
-        - registry.npmjs.org
-        # The Telegram Bot API, which smith's daemon sends the owner's
-        # notifications to (ADR-0071). The work container reaches it too,
-        # with no token of its own.
-        - api.telegram.org
-        # The packages of the smith LXC itself, over HTTPS (ADR-0065):
-        # Debian, Docker and Grafana Alloy, as the platform base role
-        # installs them.
-        - deb.debian.org
-        - download.docker.com
-        - apt.grafana.com
-      # The smith work container image on GHCR (ADR-0067): the registry, and
-      # the host its layers are downloaded from. Only on squid_registry_port,
-      # which only smith's Docker daemon reaches, never its containers
-      # (ADR-0073).
+      # The clients of the proxy, each with its own permanent allowlist and
+      # its own registry-port allowlist (ADR-0094, #288): a host in one
+      # client's list is never allowed to another client. The temporary list
+      # is allowed to the clients with temporary: true, smith alone for now.
+      squid_client_lists:
+        # The smith LXC, reserved at CT 207 by ADR-0061.
+        - name: smith
+          ip: 192.168.0.207
+          temporary: true
+          # The permanent allowlist (docs/domains/network.md#allowlists). A
+          # domain needed only for a while is approved from Telegram instead
+          # (#146).
+          allowlist:
+            # GitHub: the API, clones, archives and release assets.
+            - github.com
+            - api.github.com
+            - codeload.github.com
+            - objects.githubusercontent.com
+            # Claude Code (ADR-0035, #138). Its telemetry host is left out:
+            # smith turns telemetry off (ADR-0061).
+            - api.anthropic.com
+            # OpenCode's own service. smith no longer uses OpenCode Go
+            # (ADR-0069); it is removed once the access log shows OpenCode 2
+            # never reaches it.
+            - opencode.ai
+            # npm: OpenCode downloads its provider packages from it (#139).
+            - registry.npmjs.org
+            # The Telegram Bot API, which smith's daemon sends the owner's
+            # notifications to (ADR-0071). The work container reaches it too,
+            # with no token of its own.
+            - api.telegram.org
+            # The packages of the smith LXC itself, over HTTPS (ADR-0065):
+            # Debian, Docker and Grafana Alloy, as the platform base role
+            # installs them.
+            - deb.debian.org
+            - download.docker.com
+            - apt.grafana.com
+          # The smith work container image on GHCR (ADR-0067): the registry,
+          # and the host its layers are downloaded from. Only on
+          # squid_registry_port, which only smith's Docker daemon reaches,
+          # never its containers (ADR-0073).
+          registry_allowlist:
+            - ghcr.io
+            - pkg-containers.githubusercontent.com
+        # The hermes LXC, the owner's personal assistant (ADR-0094), CT 212.
+        - name: hermes
+          ip: 192.168.0.212
+          temporary: false
+          allowlist:
+            # OpenAI and Telegram, the way Hermes Agent reaches its model and
+            # answers the owner (ADR-0094).
+            - api.openai.com
+            - api.telegram.org
+            # The packages of the hermes LXC itself, as the platform base role
+            # installs them: Debian, Docker and Grafana Alloy.
+            - deb.debian.org
+            - download.docker.com
+            - apt.grafana.com
+            # The Proxmox Backup client repository and its key, which the
+            # service_backup role installs for hermes's daily backups
+            # (ADR-0091).
+            - download.proxmox.com
+            - enterprise.proxmox.com
+            # The S3 copy of the service backups (ADR-0091).
+            - jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com
+          # Docker Hub, for the image nousresearch/hermes-agent (ADR-0094):
+          # the registry, the host it authenticates against, and the CDN its
+          # layers are downloaded from. Only on squid_registry_port, which
+          # only hermes's Docker daemon reaches, never its containers
+          # (ADR-0073).
+          registry_allowlist:
+            - registry-1.docker.io
+            - auth.docker.io
+            - production.cloudflare.docker.com
+      # The registry port, which the Docker daemons of smith and hermes use to
+      # pull images, and nothing else tunnels there (ADR-0073).
       squid_registry_port: 3129
-      squid_registry_allowlist:
-        - ghcr.io
-        - pkg-containers.githubusercontent.com
     # Tailscale, the subnet router that advertises the LAN (ADR-0082, #206).
     tailscale:
       vmid: 208

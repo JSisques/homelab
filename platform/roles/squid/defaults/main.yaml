@@ -1,26 +1,29 @@
 # Defaults of the Squid role, the egress proxy (ADR-0032, ADR-0061). The
-# clients and the permanent allowlist come from the inventory of the LXC that
-# lists the role.
+# clients and their allowlists come from the inventory of the LXC that lists
+# the role.
 
 # The port clients send their CONNECT requests to.
 squid_port: 3128
 
-# The only addresses that may use the proxy. Every other client is refused.
-squid_clients: []
+# The clients of the proxy, each an entry {name, ip, temporary, allowlist,
+# registry_allowlist} (ADR-0094, #288). name labels its lists and ACLs; ip is
+# the one address of that client; temporary says whether the approval bot's
+# temporary list is allowed to it; allowlist is its permanent list of exact
+# host names; registry_allowlist is the exact hosts its Docker daemon may pull
+# on squid_registry_port (ADR-0073), empty for none. A host in one client's
+# list is never allowed to another client. Every client needs an ip and a
+# non-empty allowlist.
+squid_client_lists: []
 
-# The permanent allowlist: exact host names, one per entry. A request for a
-# subdomain of one of them is still denied.
-squid_allowlist: []
-
-# The port only smith's Docker daemon uses, to pull images, and the exact
-# hosts it tunnels to: the registry and the host it redirects layer downloads
-# to. Neither list allows them on the other (ADR-0073). Empty: no such port.
+# The port the Docker daemons use to pull images, and nothing else tunnels
+# there (ADR-0073). The hosts each daemon may pull are the registry allowlist
+# of its client.
 squid_registry_port: 3129
-squid_registry_allowlist: []
 
-# Where both allowlists live in the LXC. permanent.txt is written from
-# squid_allowlist on every run; temporary.txt belongs to the approval bot
-# (#146) and is only created, empty, when it is missing.
+# Where the allowlists live in the LXC. permanent-<name>.txt is written from
+# the allowlist of each client on every run; temporary.txt belongs to the
+# approval bot (#146), is allowed to the clients with temporary: true, and is
+# only created, empty, when it is missing.
 squid_lists_dir: /etc/squid/allowlist
 
 # Exists while a changed configuration or list waits for squid -k

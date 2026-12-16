@@ -25,7 +25,7 @@ Details: [domains/network.md](domains/network.md#check-the-dns-acceptance-criter
 
 ### Egress proxy ([#145](https://github.com/JSisques/homelab/issues/145))
 
-- [ ] On the first release that changes `squid_allowlist`, Squid is reloaded, not restarted: the same main process and start time before and after the deploy, and a reconfigure in the journal:
+- [ ] On the first release that changes an allowlist of `squid_client_lists`, Squid is reloaded, not restarted: the same main process and start time before and after the deploy, and a reconfigure in the journal:
 
   ```bash
   ssh root@192.168.0.200 'pct exec 206 -- systemctl show -p MainPID -p ActiveEnterTimestamp squid'   # the same values before and after
