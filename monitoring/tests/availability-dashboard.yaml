@@ -1,0 +1,71 @@
+# Unit tests of the query of the Check history panel of
+# monitoring/monitoring/grafana/dashboards/availability.json, run by the
+# Prometheus config CI check with promtool test rules. The expression below
+# must stay the same as the panel's. See
+# docs/domains/monitoring.md#availability-dashboard.
+#
+# The panel draws a range query; promtool evaluates instant ones, so each test
+# wraps the expression in a subquery over the last 30 minutes. Inside it,
+# @ end() is still the end of the query, as in the panel.
+rule_files: []
+
+evaluation_interval: 1m
+
+tests:
+  # Only the checks scraped now get a row: not a check renamed 20 minutes ago,
+  # under its old name, nor the samples from before the service label.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox", instance="https://grafana.homelab.jsisques.net/", module="http_2xx", service="Grafana via Traefik"}'
+        values: "_x10 1x20"
+      - series: 'up{job="blackbox", instance="https://grafana.homelab.jsisques.net/", module="http_2xx", service="Grafana via Traefik"}'
+        values: "_x10 1x20"
+      - series: 'probe_success{job="blackbox", instance="https://grafana.homelab.jsisques.net/", module="http_2xx", service="grafana.homelab.jsisques.net"}'
+        values: "1x9 stale"
+      - series: 'up{job="blackbox", instance="https://grafana.homelab.jsisques.net/", module="http_2xx", service="grafana.homelab.jsisques.net"}'
+        values: "1x9 stale"
+      - series: 'probe_success{job="blackbox", instance="http://192.168.0.202:9090/-/healthy", module="http_2xx"}'
+        values: "1x9 stale"
+      - series: 'up{job="blackbox", instance="http://192.168.0.202:9090/-/healthy", module="http_2xx"}'
+        values: "1x9 stale"
+      - series: 'probe_success{job="blackbox", instance="http://192.168.0.202:9090/-/healthy", module="http_2xx", service="Prometheus"}'
+        values: "1x30"
+      - series: 'up{job="blackbox", instance="http://192.168.0.202:9090/-/healthy", module="http_2xx", service="Prometheus"}'
+        values: "1x30"
+    promql_expr_test:
+      - expr: |
+          count_over_time((
+            max by (service) (probe_success{job="blackbox"} or on(service) up{job="blackbox"})
+            and on(service) group by (service) (last_over_time(up{job="blackbox", service!=""}[5m] @ end()))
+          )[30m:1m])
+        eval_time: 30m
+        exp_samples:
+          - labels: '{service="Grafana via Traefik"}'
+            value: 21
+          - labels: '{service="Prometheus"}'
+            value: 30
+
+  # A red stretch stays on its own row: the blackbox exporter stopped for 2
+  # minutes, so probe_success goes stale and up is 0 for every check.
+  - interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox", instance="http://192.168.0.202:3000/api/health", module="http_2xx", service="Grafana"}'
+        values: "1x10 stale _ 1x18"
+      - series: 'up{job="blackbox", instance="http://192.168.0.202:3000/api/health", module="http_2xx", service="Grafana"}'
+        values: "1x10 0 0 1x18"
+      - series: 'probe_success{job="blackbox", instance="http://192.168.0.202:9090/-/healthy", module="http_2xx", service="Prometheus"}'
+        values: "1x10 stale _ 1x18"
+      - series: 'up{job="blackbox", instance="http://192.168.0.202:9090/-/healthy", module="http_2xx", service="Prometheus"}'
+        values: "1x10 0 0 1x18"
+    promql_expr_test:
+      - expr: |
+          sum_over_time((1 - (
+            max by (service) (probe_success{job="blackbox"} or on(service) up{job="blackbox"})
+            and on(service) group by (service) (last_over_time(up{job="blackbox", service!=""}[5m] @ end()))
+          ))[30m:1m])
+        eval_time: 30m
+        exp_samples:
+          - labels: '{service="Grafana"}'
+            value: 2
+          - labels: '{service="Prometheus"}'
+            value: 2

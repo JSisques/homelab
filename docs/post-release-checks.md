@@ -161,6 +161,14 @@ Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-
 
 Details: [domains/monitoring.md](domains/monitoring.md#availability-dashboard).
 
+### Check history readable ([#313](https://github.com/JSisques/homelab/issues/313))
+
+- [ ] At the default 24-hour range, Check history shows exactly the 15 current checks, each name legible and not overlapping the next.
+- [ ] No `Value 1` row and no row named after a route's hostname, even within 24 hours of a rename.
+- [ ] A red stretch of one check (for example the blackbox exporter stopped for 2 minutes) is visible on its own row.
+
+Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-the-availability-dashboard-acceptance-criteria).
+
 ### Pilot repositories merges alert ([#235](https://github.com/JSisques/homelab/issues/235))
 
 - [ ] The owner squash-merges a smith pull request in a pilot repository: "The owner squash-merges a smith pull request in a pilot repository without the bypass checkbox showing up." If the checkbox shows, the likely cause is `require_extra_approval_for_unattributed_changes` in the repository's ruleset.
