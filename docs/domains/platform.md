@@ -590,7 +590,7 @@ Every key is required; any other host variable is ignored by OpenTofu. Every pla
 | Guest agent | Off, so a destroy stops the VM instead of asking it to shut down | |
 | Tags | `vm` and the domain, the folder of its `vm.yaml` | Owner, 2026-11-29 |
 
-Ansible does not read `vm.yaml` yet: the base role and the deploy's health check run on every `lxc.yaml` only.
+Ansible does not read `vm.yaml`: the base role and the deploy's health check run on every `lxc.yaml` only. Each VM has its own inventory and playbook, which the deploy agent runs; Proxmox Backup Server's are in [storage](storage.md).
 
 ### Check the acceptance criteria
 

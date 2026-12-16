@@ -21,6 +21,8 @@ PLAYBOOK_STEPS = [
     "ansible-playbook",
     "ansible-playbook --check",
     "ansible-playbook services",
+    "ansible-playbook --check",
+    "ansible-playbook pbs",
 ]
 TOFU_STEPS = ["tofu init", "tofu plan", "tofu show", "tofu apply"]
 # platform/health.yaml: the snapshot before the deploy, then one round per poll.
@@ -77,6 +79,8 @@ def test_release_is_applied_in_order_with_its_saved_plan(github, run, tools, rep
             *("platform/services.yaml", "--check", "--diff"),
         ],
         ["-i", "control/lxc.yaml", "-i", "web/lxc.yaml", "platform/services.yaml"],
+        ["-i", "storage/pbs/inventory.yaml", "storage/pbs/pbs.yaml", "--check", "--diff"],
+        ["-i", "storage/pbs/inventory.yaml", "storage/pbs/pbs.yaml"],
     ]
     # Every tool runs in the clone, with the settings of the .env.
     for call in tools.calls():
@@ -135,6 +139,12 @@ def test_failing_tofu_apply_stops_before_ansible_and_reports(github, run, tools,
         (
             "ansible-playbook services",
             "ansible-playbook platform/services.yaml failed with exit status 3",
+            TOFU_STEPS + PLAYBOOK_STEPS[:7],
+        ),
+        # Proxmox Backup Server, such as a NAS share not set up yet, fails the release too.
+        (
+            "ansible-playbook pbs",
+            "ansible-playbook storage/pbs/pbs.yaml failed with exit status 3",
             TOFU_STEPS + PLAYBOOK_STEPS,
         ),
     ],
@@ -640,7 +650,12 @@ def test_failed_ansible_check_does_not_block_the_real_run(github, run, tools):
     assert err == "".join(
         f"deploy-agent: ansible-playbook --check --diff {playbook} exited with status 2; "
         "it does not block, running it for real\n"
-        for playbook in ("platform/host/host.yaml", "platform/base.yaml", "platform/services.yaml")
+        for playbook in (
+            "platform/host/host.yaml",
+            "platform/base.yaml",
+            "platform/services.yaml",
+            "storage/pbs/pbs.yaml",
+        )
     )
     assert tools.steps() == DEPLOY_STEPS
 

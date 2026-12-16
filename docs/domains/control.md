@@ -66,6 +66,8 @@ deploy-agent: missing required settings in .env: DEPLOY_MAX_MAJOR, TF_ENCRYPTION
 
 GitHub is not contacted until the configuration is valid.
 
+`PBS_ROOT_PASSWORD` is not required to start: `storage/pbs/pbs.yaml` reads it, and fails without it, only once the VM `pbs` is installed and answers on SSH ([storage](storage.md)).
+
 ### Release detection
 
 Each run compares the latest GitHub release with the deployed version ([ADR-0004](../decisions/0004-pull-based-deployment.md)):
@@ -134,9 +136,10 @@ flowchart TD
 | Host | `ansible-playbook -i platform/host/inventory.yaml platform/host/host.yaml`, first with `--check --diff` |
 | Every LXC | `ansible-playbook -i <domain>/lxc.yaml ... platform/base.yaml`, with every `<domain>/lxc.yaml` of the tag, first with `--check --diff`. It also applies the roles an LXC lists as `lxc_roles`, such as Squid on `egress-proxy` ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
 | Services | `ansible-playbook -i <domain>/lxc.yaml ... platform/services.yaml`, with the same inventories, first with `--check --diff`: the Compose project of every LXC that has one ([ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md)) |
+| Proxmox Backup Server | `ansible-playbook -i storage/pbs/inventory.yaml storage/pbs/pbs.yaml`, first with `--check --diff`. It ends without a change while the VM `pbs` does not answer on SSH, before it is installed ([storage](storage.md)) |
 | Health check | `platform/health.yaml` again, every 10 seconds, until the [changed containers are healthy](#health-check) |
 
-`platform/host/network.yaml` is never run by the agent: it cuts the agent's own network, so the owner applies it by hand ([Apply a bridge change](platform.md#apply-a-bridge-change)). The `--check --diff` runs only inform: a failing one is reported and the real run follows. The first release that installs a systemd unit always fails its check run, because check mode does not copy the unit file, so the task that starts it finds nothing: v0.1.0 logged `Could not find the requested service host-reboot-required.timer` and still deployed. The first release that installs Alloy on the host fails its check run of `host.yaml` the same way: check mode adds no Grafana repository, so the `alloy` package is not found ([ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). Only the real run decides.
+`platform/host/network.yaml` is never run by the agent: it cuts the agent's own network, so the owner applies it by hand ([Apply a bridge change](platform.md#apply-a-bridge-change)). The `--check --diff` runs only inform: a failing one is reported and the real run follows. The first release that installs a systemd unit always fails its check run, because check mode does not copy the unit file, so the task that starts it finds nothing: v0.1.0 logged `Could not find the requested service host-reboot-required.timer` and still deployed. The first release that installs Alloy on the host fails its check run of `host.yaml` the same way: check mode adds no Grafana repository, so the `alloy` package is not found ([ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). The first check run of `pbs.yaml` on a freshly installed VM fails the same way, at `Mount the datastore share`: check mode writes no mount unit. Only the real run decides.
 
 | Situation | Output | Exit status |
 |-----------|--------|-------------|
@@ -230,8 +233,8 @@ While a release is applied, the agent also rewrites `deploy-progress.prom` at th
 | `tofu init`, `tofu plan`, `tofu apply` | The OpenTofu command of that name |
 | `plan guard` | `tofu show -json` of the plan, and its checks |
 | `collections` | `ansible-galaxy collection install` |
-| `host.yaml check`, `base.yaml check`, `services.yaml check` | The playbook's `--check --diff` run |
-| `host.yaml`, `base.yaml`, `services.yaml` | The playbook's real run |
+| `host.yaml check`, `base.yaml check`, `services.yaml check`, `pbs.yaml check` | The playbook's `--check --diff` run |
+| `host.yaml`, `base.yaml`, `services.yaml`, `pbs.yaml` | The playbook's real run |
 | `health check` | `platform/health.yaml` until the changed containers are healthy |
 
 | Metric | Value |
@@ -243,10 +246,10 @@ While a release is applied, the agent also rewrites `deploy-progress.prom` at th
 | `deploy_in_progress_step_start_timestamp_seconds` | When the current step started, in Unix seconds. Absent when no deploy runs |
 | `deploy_last_deploy_step_duration_seconds{step="base.yaml"}` | How long each step of the last deploy that succeeded took, in seconds, kept in `last-deploy-steps` in the state directory. A failed or stopped deploy keeps the previous values. Absent before the first one |
 | `deploy_last_deploy_duration_seconds` | How long that deploy took, the sum of its steps. Absent before the first one |
-| `deploy_in_progress_host_info{host="grafana",state="done"}` | `1` for each LXC of the running playbook, labelled with its state: `pending`, `running`, `done` or `failed`. Only during the `host.yaml`, `base.yaml` and `services.yaml` steps and their `check` steps |
+| `deploy_in_progress_host_info{host="grafana",state="done"}` | `1` for each LXC of the running playbook, labelled with its state: `pending`, `running`, `done` or `failed`. Only during the `host.yaml`, `base.yaml`, `services.yaml` and `pbs.yaml` steps and their `check` steps |
 | `deploy_in_progress_hosts{state="done"}` | How many LXC of the running playbook are in each of the four states; their sum is the total. Only during the same steps |
 
-During those six steps, the playbook runs with the agent's Ansible callback, `deploy_progress`, which rewrites the file each time an LXC changes state ([ADR-0088](../decisions/0088-deploy-progress-per-lxc.md)). The LXC plays of `platform/base.yaml` and `platform/services.yaml` run with `strategy: free`, so each LXC finishes on its own, and end with a task tagged `deploy_progress_done`: an LXC that reaches it is `done`, as is one without services, which `services.yaml` reports with the same tag before it ends it. One where a task fails, and is not ignored, or that cannot be reached is `failed`, and the others go on; the playbook then fails and the run ends as before. At the end of the playbook, Ansible's own count settles every LXC. The callback writes nothing to the agent's log, but a `[WARNING]` when it cannot import the agent's code and so publishes nothing; the log keeps Ansible's output, the results of several LXC now interleaved.
+During those eight steps, the playbook runs with the agent's Ansible callback, `deploy_progress`, which rewrites the file each time an LXC changes state ([ADR-0088](../decisions/0088-deploy-progress-per-lxc.md)). The LXC plays of `platform/base.yaml` and `platform/services.yaml` run with `strategy: free`, so each LXC finishes on its own, and end with a task tagged `deploy_progress_done`: an LXC that reaches it is `done`, as is one without services, which `services.yaml` reports with the same tag before it ends it. One where a task fails, and is not ignored, or that cannot be reached is `failed`, and the others go on; the playbook then fails and the run ends as before. At the end of the playbook, Ansible's own count settles every LXC. The callback writes nothing to the agent's log, but a `[WARNING]` when it cannot import the agent's code and so publishes nothing; the log keeps Ansible's output, the results of several LXC now interleaved.
 
 A run that ends while another deploy holds the [deploy lock](#deploy-lock) leaves the file as that deploy wrote it. A run killed with `SIGKILL` leaves `deploy_in_progress 1` until the next run, or, when it was run by hand and left its lock, until the lock is removed. A state file with a step name the agent does not write, or the same step twice, counts as absent. The first release with this code is started by an agent without it, so its run starts at `snapshot`.
 

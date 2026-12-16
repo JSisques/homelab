@@ -54,6 +54,7 @@ Three jobs: `alloy`, below, `traefik`, the shared reverse proxy's metrics, and `
 | Target | `instance` label |
 |--------|------------------|
 | `192.168.0.200:12345`, the Proxmox host | `host` |
+| `192.168.0.211:12345`, Proxmox Backup Server, the VM `pbs` ([storage](storage.md)) | `pbs` |
 | `<ip>:12345` of every LXC in every `<domain>/lxc.yaml` | The LXC's name, such as `control` or `monitoring` |
 
 A new LXC needs no change here: the next deploy renders the template with its inventory, and Prometheus scrapes it. The `Prometheus config` CI check renders the template the same way, with the rule files next to it, and fails the pull request if `promtool check config` rejects the result or a unit test of `promtool test rules` fails ([CI checks](../repository.md#ci-checks)). Every metric an LXC or the host writes to its textfile directory is in the same job, such as `deploy_last_exit_code{instance="control"}` ([Metrics](control.md#metrics)) and `host_reboot_required{instance="host"}`.
@@ -470,6 +471,7 @@ The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../..
 | the `title` of every route of [network/lxc.yaml](../../network/lxc.yaml) but those with their own Traefik | `https://<name>/`, e.g. `https://grafana.homelab.jsisques.net/` | `http_2xx`: through the shared Traefik, with the wildcard certificate verified, so the [certificate alert](#certificate-alert) watches it too ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)) |
 | `Homepage` | `https://homelab.jsisques.net/`, the homepage | `http_2xx`: through the shared Traefik, with the wildcard certificate verified. Not a route of the list, but the [homepage](network.md#homepage) |
 | `Proxmox` | `https://192.168.0.200:8006/`, the web interface | `http_2xx_self_signed`: the host serves a self-signed certificate. Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
+| `Proxmox Backup Server` | `https://192.168.0.211:8007/`, its web interface | `http_2xx_self_signed`, as the host. A failure is the alert "Proxmox Backup Server down" of [ADR-0091](../decisions/0091-service-data-backups.md) ([storage](storage.md)) |
 | `AdGuard primary` | `192.168.0.203:53` | `dns_engram`: each replica is its own check, so one that stops answering, or lost the `engram` record, is named ([ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md)) |
 | `AdGuard replica` | `192.168.0.204:53` | `dns_engram` |
 | `Egress proxy` | `192.168.0.206:3128` | `tcp_connect`: Squid refuses every client but smith after the connection, so the check only knows its port is open ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
