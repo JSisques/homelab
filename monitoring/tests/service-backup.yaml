@@ -16,6 +16,10 @@ tests:
   # day, does not.
   - interval: 1m
     input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
         values: "0x1600"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
@@ -41,6 +45,10 @@ tests:
   # previous one, as a run after a boot that missed its slot.
   - interval: 1m
     input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
         values: "0x1439 86400x59 90000x1500"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
@@ -56,6 +64,10 @@ tests:
   # A late backup resolves the alert at once.
   - interval: 1m
     input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
         values: "0x1579 96000x20"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
@@ -79,6 +91,10 @@ tests:
   # fires for that copy alone, after 5 minutes.
   - interval: 1m
     input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
         values: "0x10"
     alert_rule_test:
@@ -99,6 +115,10 @@ tests:
   # it is not scraped: both copies fire.
   - interval: 1m
     input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
+        values: "0+60x3000"
       - series: 'up{job="alloy", instance="backup-test"}'
         values: "1x10"
     alert_rule_test:
@@ -122,6 +142,8 @@ tests:
   # each fires on its own, with its own labels.
   - interval: 1m
     input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
         values: "0x1600"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
@@ -143,9 +165,42 @@ tests:
             exp_annotations:
               summary: The last backup of backup-test to pbs is over 26 hours old, or its metric is missing
 
+  # hermes, whose copies have never succeeded, as before its first backup:
+  # both fire, after 5 minutes, while backup-test stays quiet (ADR-0091,
+  # ADR-0094). The other tests keep hermes's copies fresh.
+  - interval: 1m
+    input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
+        values: "0+60x10"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
+        values: "0+60x10"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ServiceBackupStale
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ServiceBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+              copy: pbs
+            exp_annotations:
+              summary: The last backup of hermes to pbs is over 26 hours old, or its metric is missing
+          - exp_labels:
+              job: alloy
+              instance: hermes
+              copy: s3
+            exp_annotations:
+              summary: The last backup of hermes to s3 is over 26 hours old, or its metric is missing
+
   # A series of another job never counts as the LXC's own.
   - interval: 1m
     input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="other", instance="backup-test", copy="pbs"}'
         values: "0+60x20"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'

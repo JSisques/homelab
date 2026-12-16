@@ -1,0 +1,30 @@
+# The configuration of Hermes Agent in the hermes LXC (ADR-0094), mounted
+# read-only as /opt/data/config.yaml by compose.yaml: a change is made here
+# and reaches the LXC with the next deploy, never from Telegram or a shell.
+# Everything not set here keeps Hermes's default. See
+# docs/domains/ai.md#hermes-configuration.
+
+# gpt-6.1-terra through the OpenAI API, with the key in OPENAI_API_KEY
+# (ADR-0094). Its spend is priced by the hermes role, not by Hermes, which
+# has no price for it (docs/domains/monitoring.md#hermes-alerts).
+model:
+  provider: openai-api
+  default: gpt-6.1-terra
+  base_url: https://api.openai.com/v1
+
+# Only these tools on Telegram, its only channel. No terminal, files, code,
+# browser, web, delegation, scheduled jobs or MCP servers until Hermes has a
+# code container with no network and browsing through the allowlist (#289):
+# each way out is closed by something other than the model (ADR-0094).
+platform_toolsets:
+  telegram: [memory, session_search, todo, clarify, no_mcp]
+
+# Nothing is installed at run time: the LXC reaches only OpenAI and
+# Telegram, and a plugin installed from a chat would be code nobody reviewed.
+security:
+  allow_lazy_installs: false
+
+# Voice messages are not transcribed: the local model would need a download,
+# and OpenAI's would need a second key.
+stt:
+  enabled: false

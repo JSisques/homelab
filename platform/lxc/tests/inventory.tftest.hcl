@@ -420,6 +420,66 @@ run "engram_lxc" {
   }
 }
 
+# hermes, the personal assistant, at the address and size ADR-0094 gives it,
+# never inside smith. Its firewall lets it out only to the egress proxy, on
+# both ports, and to Proxmox Backup Server; Loki and Prometheus are added by
+# the LXC module.
+run "hermes_lxc" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "hermes") && output.hosts["hermes"].domain == "ai"
+    error_message = "ai/lxc.yaml must define the hermes LXC."
+  }
+
+  assert {
+    condition     = output.hosts["hermes"].vmid == 212 && output.hosts["hermes"].ip == "192.168.0.212"
+    error_message = "The hermes LXC must be VMID 212 at 192.168.0.212 (ADR-0094)."
+  }
+
+  assert {
+    condition     = output.hosts["hermes"].cores == 2 && output.hosts["hermes"].memory == 4096 && output.hosts["hermes"].disk == 32
+    error_message = "The hermes LXC must have 2 cores, 4096 MiB of memory and 32 GB of disk (ADR-0094)."
+  }
+
+  assert {
+    condition = (
+      length(output.hosts["hermes"].firewall.inbound) == 0 &&
+      [for rule in output.hosts["hermes"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.206:3129", "192.168.0.211:8007"]
+    )
+    error_message = "The hermes LXC must accept nothing inbound and reach only the egress proxy, on its two ports, and Proxmox Backup Server (ADR-0091, ADR-0094)."
+  }
+
+  # Hermes's own keys and the backup's, and only its LXC receives them
+  # (ADR-0034, ADR-0091, ADR-0094).
+  assert {
+    condition = output.secrets["hermes"] == [
+      "HERMES_OPENAI_API_KEY",
+      "HERMES_TELEGRAM_BOT_TOKEN",
+      "HERMES_TELEGRAM_CHAT_ID",
+      "HERMES_NAS_PASSWORD",
+      "PBS_SERVICE_BACKUP_PASSWORD",
+      "PBS_ENCRYPTION_KEY",
+      "SERVICE_BACKUP_AWS_ACCESS_KEY_ID",
+      "SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY",
+    ]
+    error_message = "The hermes LXC must declare exactly its OpenAI key, its bot token, the owner's chat, the password of the NAS user hermes, and the four keys of the service backups (ADR-0034, ADR-0091, ADR-0094)."
+  }
+
+  assert {
+    condition     = alltrue([for name, keys in output.secrets : name == "hermes" || length([for key in keys : key if startswith(key, "HERMES_")]) == 0])
+    error_message = "Only the hermes LXC may declare a HERMES_ key (ADR-0034, ADR-0094)."
+  }
+}
+
 # smith at the address ADR-0061 reserves for it, the only client of the egress
 # proxy. Its firewall lets it out only to the proxy and to Engram Cloud
 # (ADR-0032, ADR-0065); Loki and Prometheus are added by the LXC module.

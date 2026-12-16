@@ -1,10 +1,11 @@
 # The LXC containers of the ai domain built so far: engram, where Engram Cloud
-# runs with its Postgres and a Traefik of its own (ADR-0057), and smith, the
-# issue-to-pull-request agent (ADR-0058). engram's address is the one AdGuard
-# Home resolves engram.homelab.jsisques.net to (ADR-0060), and its size is
-# fixed by ADR-0063; smith's address is the only client the egress proxy
-# accepts (ADR-0061), and its size is fixed by ADR-0065. See
-# docs/domains/ai.md.
+# runs with its Postgres and a Traefik of its own (ADR-0057), smith, the
+# issue-to-pull-request agent (ADR-0058), and hermes, the owner's personal
+# assistant (ADR-0094). engram's address is the one AdGuard Home resolves
+# engram.homelab.jsisques.net to (ADR-0060), and its size is fixed by
+# ADR-0063; smith and hermes are the clients of the egress proxy, each with
+# its own allowlist (ADR-0061, ADR-0094), and their sizes are fixed by
+# ADR-0065 and ADR-0094. See docs/domains/ai.md.
 all:
   hosts:
     engram:
@@ -94,3 +95,63 @@ all:
       static_hosts:
         - name: engram.homelab.jsisques.net
           ip: 192.168.0.205
+
+    # Hermes, the owner's personal assistant (ADR-0094), never inside smith.
+    hermes:
+      vmid: 212
+      ip: 192.168.0.212
+      cores: 2
+      memory: 4096
+      disk: 32
+      # Hermes's keys (docs/domains/ai.md#hermes-secrets). Only this LXC holds
+      # them (ADR-0034, ADR-0094). The chat ID is not a secret, but it is the
+      # owner's, so it stays out of Git, as smith's (ADR-0071). The NAS
+      # password is read once Hermes mounts its share (#291).
+      secrets:
+        - HERMES_OPENAI_API_KEY
+        - HERMES_TELEGRAM_BOT_TOKEN
+        - HERMES_TELEGRAM_CHAT_ID
+        - HERMES_NAS_PASSWORD
+        # The keys of the backup, written by the service_backup role
+        # (ADR-0091). Never HERMES_BACKUP_AGE_IDENTITY, which decrypts the S3
+        # copy: OpenTofu refuses an LXC that declares an age identity.
+        - PBS_SERVICE_BACKUP_PASSWORD
+        - PBS_ENCRYPTION_KEY
+        - SERVICE_BACKUP_AWS_ACCESS_KEY_ID
+        - SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY
+      # hermes publishes the heartbeat and spend of Hermes Agent (ADR-0094);
+      # service_backup backs up its data every day (ADR-0091).
+      lxc_roles:
+        - hermes
+        - service_backup
+      # Everything Hermes keeps, its memory included: the folder the Compose
+      # project mounts as /opt/data (ADR-0094).
+      service_backup_paths:
+        - /var/lib/hermes
+      # The public age key its S3 copy is encrypted for. Not a secret: the
+      # identity that decrypts is HERMES_BACKUP_AGE_IDENTITY in the .env,
+      # which no LXC receives (docs/domains/storage.md#service-backups).
+      service_backup_recipient: age1a2zq6992nnt4r3ygqne4xe2fagxp04j9hs6qw5ucmv27ec9qeerqq85jm4
+      # The Proxmox firewall (ADR-0065, ADR-0094): nothing reaches it, and it
+      # reaches only the egress proxy and Proxmox Backup Server, besides the
+      # monitoring paths the LXC module adds. Everything else is dropped, DNS
+      # included. OpenAI, Telegram and the S3 copy go through the proxy,
+      # which allows hermes only its own hosts (docs/domains/network.md).
+      firewall:
+        outbound:
+          - dest: 192.168.0.206
+            port: 3128
+            comment: The egress proxy, Hermes's only way to the internet (ADR-0094)
+          - dest: 192.168.0.206
+            port: 3129
+            comment: The egress proxy's registry port, for the Docker daemon only (ADR-0073)
+          - dest: 192.168.0.211
+            port: 8007
+            comment: Proxmox Backup Server, for the service backups (ADR-0091)
+      # With no DNS, the base role writes the proxy's name to /etc/hosts, and
+      # sends apt, Docker and every container through the proxy (ADR-0065).
+      egress_proxy:
+        name: egress-proxy.homelab.jsisques.net
+        ip: 192.168.0.206
+        port: 3128
+        registry_port: 3129

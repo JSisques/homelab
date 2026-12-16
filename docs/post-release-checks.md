@@ -141,6 +141,20 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-backup-accep
 - [ ] Remove `opencode.ai` from the permanent allowlist ([network.md](domains/network.md#allowlists)): Squid's access log shows no request to it from smith's runs. OpenCode asks `models.opencode.ai`, which is not on it, and the runs work while it is denied.
 - [ ] Native review without a terminal: on a run whose change is high risk, gentle-ai reviews it and says so instead of asking.
 
+### Hermes LXC ([#288](https://github.com/JSisques/homelab/issues/288))
+
+Before the release: the four `HERMES_` keys of [Hermes secrets](domains/ai.md#hermes-secrets) in the `.env` of the control LXC, and `HERMES_BACKUP_AGE_IDENTITY` in the password manager.
+
+- [ ] CT `212` runs with its size and firewall, and the gateway reports Telegram `connected`.
+- [ ] Hermes answers the owner on Telegram, and ignores any other account: nothing is sent to it, and `Unauthorized user (ignored)` is in the container's log.
+- [ ] Asked to run a command or open a web page, Hermes says it has no tool for it.
+- [ ] `HermesHeartbeatStale`, `HermesBudget`, `HermesSpendUnpriced` and `HostMemoryHigh` are loaded and inactive, and the `Hermes` dashboard shows the heartbeat and, after a message, the spend of the day.
+- [ ] Hermes cannot reach anything but its own hosts: from the LXC, `api.openai.com` through the proxy is tunneled and `api.github.com` is answered `403`.
+- [ ] The morning after the release, both copies of hermes succeeded, and `ServiceBackupStale` is inactive for it.
+- [ ] Restore drill: restore `/var/lib/hermes` from Proxmox Backup Server and from S3 to the laptop, with `HERMES_BACKUP_AGE_IDENTITY` for the S3 copy; restore the S3 copy into the LXC; Hermes still remembers what the owner told it before the backup.
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-acceptance-criteria) and [Hermes backup](domains/ai.md#hermes-backup).
+
 ## Monitoring
 
 ### Probes of Engram, AdGuard Home, the egress proxy and smith ([#155](https://github.com/JSisques/homelab/issues/155))
