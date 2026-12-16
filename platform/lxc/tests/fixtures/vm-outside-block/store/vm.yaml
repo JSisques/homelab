@@ -1,0 +1,8 @@
+all:
+  hosts:
+    backup:
+      vmid: 100
+      ip: 192.168.0.100
+      cores: 2
+      memory: 4096
+      disk: 32
