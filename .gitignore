@@ -11,6 +11,7 @@
 # Proxmox auto-install: the rendered answer file holds the root password hash,
 # and ISOs are build artefacts (ADR-0015)
 platform/host/answer.toml
+storage/pbs/answer.toml
 *.iso
 
 # Python caches of the deploy agent and the approval bot
