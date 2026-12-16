@@ -1,0 +1,118 @@
+# What the service backups need on Proxmox Backup Server (ADR-0091): the
+# user they log in as, allowed only to back up to the datastore, and the
+# fingerprint of the certificate they trust. Included by pbs.yaml once the
+# datastore exists, and run by the Service backup CI check against a server
+# in a container. Every task is idempotent: a second run reports no changes.
+#
+# Reads pbs_datastore, and service_backup_pbs_user and
+# service_backup_pbs_fingerprint from the defaults of the service_backup
+# role, which the LXC read too.
+
+# Checked before any change, so a missing key never leaves the user half
+# configured.
+- name: Check the password of the service backups is in the .env
+  ansible.builtin.assert:
+    that: pbs_service_backup_password | length > 0
+    fail_msg: PBS_SERVICE_BACKUP_PASSWORD must be set in the .env
+    quiet: true
+
+- name: Read the users
+  ansible.builtin.command: proxmox-backup-manager user list --output-format json
+  register: pbs_users
+  changed_when: false
+  check_mode: false
+
+# The only way to know the password is the one in the .env, as the server
+# keeps only its hash. Read-only, so it also runs with --check.
+- name: Check the password of the user of the service backups
+  ansible.builtin.uri:
+    url: https://127.0.0.1:8007/api2/json/access/ticket
+    method: POST
+    body_format: form-urlencoded
+    body:
+      username: "{{ service_backup_pbs_user }}"
+      password: "{{ pbs_service_backup_password }}"
+    # The server's own certificate, on its own address.
+    validate_certs: false
+    status_code: [200, 401]
+  register: pbs_service_backup_login
+  check_mode: false
+  no_log: true
+
+# The command line cannot change a password, so a user whose password differs
+# from the .env is created again. Its backups keep it as their owner, as they
+# record the user by name, and the ACL below is set again.
+- name: Remove the user of the service backups when its password changed
+  ansible.builtin.command: proxmox-backup-manager user remove {{ service_backup_pbs_user }}
+  when:
+    - pbs_service_backup_login.status != 200
+    - service_backup_pbs_user in (pbs_users.stdout | from_json | map(attribute='userid'))
+  changed_when: true
+
+- name: Create the user of the service backups
+  ansible.builtin.command:
+    argv:
+      - proxmox-backup-manager
+      - user
+      - create
+      - "{{ service_backup_pbs_user }}"
+      - --password
+      - "{{ pbs_service_backup_password }}"
+      - --comment
+      - The backups of service data (ADR-0091)
+  when: pbs_service_backup_login.status != 200
+  changed_when: true
+  no_log: true
+
+- name: Read the ACL
+  ansible.builtin.command: proxmox-backup-manager acl list --output-format json
+  register: pbs_acl
+  changed_when: false
+  check_mode: false
+
+# DatastoreBackup creates backups and reads only the ones the user owns: it
+# cannot delete or prune them, which is the prune job's work.
+- name: Let the user back up to the datastore, and nothing else
+  ansible.builtin.command:
+    argv:
+      - proxmox-backup-manager
+      - acl
+      - update
+      - /datastore/{{ pbs_datastore }}
+      - DatastoreBackup
+      - --auth-id
+      - "{{ service_backup_pbs_user }}"
+  when: >-
+    pbs_service_backup_login.status != 200 or
+    pbs_acl.stdout | from_json
+    | selectattr('ugid', 'eq', service_backup_pbs_user)
+    | selectattr('path', 'eq', '/datastore/' ~ pbs_datastore)
+    | selectattr('roleid', 'eq', 'DatastoreBackup')
+    | list | length == 0
+  changed_when: true
+
+# The SHA-256 fingerprint of the certificate the web interface and the
+# clients see, as `sha256 Fingerprint=AB:CD:...`. Read-only, so it also runs
+# with --check.
+- name: Read the certificate of the server
+  ansible.builtin.command: openssl x509 -in /etc/proxmox-backup/proxy.pem -noout -fingerprint -sha256
+  register: pbs_cert
+  changed_when: false
+  check_mode: false
+
+# The LXC trust only the fingerprint in Git. A server installed again has a
+# new certificate, and its backups would fail until Git has the new one; this
+# stops the deploy with it instead.
+- name: Check the LXC trust the certificate of the server
+  ansible.builtin.assert:
+    that:
+      - pbs_fingerprint | length > 0
+      - pbs_fingerprint == service_backup_pbs_fingerprint | lower
+    fail_msg: >-
+      The certificate of Proxmox Backup Server has the fingerprint {{ pbs_fingerprint }},
+      but service_backup_pbs_fingerprint in platform/roles/service_backup/defaults/main.yaml
+      is '{{ service_backup_pbs_fingerprint }}': set it to the server's, or no service can
+      back up to it (docs/domains/storage.md#service-backups)
+    quiet: true
+  vars:
+    pbs_fingerprint: "{{ pbs_cert.stdout.split('=')[-1] | trim | lower }}"

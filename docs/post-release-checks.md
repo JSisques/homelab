@@ -197,3 +197,14 @@ ssh root@192.168.0.200 'pveum role list --output-format json' | jq -r '.[] | sel
 - [ ] If the apply failed on a missing privilege other than `VM.Config.HWType`, the deploy journal names it: add it to the role here and in [platform.md](domains/platform.md#create-the-proxmox-api-token).
 
 Details: [domains/platform.md](domains/platform.md#vm-base-module).
+
+### Service backups ([#286](https://github.com/JSisques/homelab/issues/286))
+
+Before the release is deployed: create the bucket and its IAM user, the key pair of `backup-test` and `PBS_SERVICE_BACKUP_PASSWORD`, and set them, `PBS_ENCRYPTION_KEY` included, in the `.env` of the deploy agent and the password manager ([Create the service backup bucket](domains/storage.md#create-the-service-backup-bucket), [Before the first deploy](domains/storage.md#before-the-first-deploy)). Proxmox Backup Server must be installed, with its NAS share.
+
+- [ ] The test service is backed up to both copies on the deploy, and its metrics appear: `ServiceBackupStale` is inactive once the first copy to Proxmox Backup Server has been retried after `pbs.yaml` ([Check the service backup acceptance criteria](domains/storage.md#check-the-service-backup-acceptance-criteria)).
+- [ ] The LXC `backup-test` holds no age identity, and its S3 copy is age's.
+- [ ] Both copies are restored on the laptop, and the canary is the one `backup_test` writes ([Restore](domains/storage.md#restore)).
+- [ ] The next night, both copies run at 02:30 by their timers, and a second snapshot is in `host/backup-test`.
+
+Details: [domains/storage.md](domains/storage.md#service-backups).

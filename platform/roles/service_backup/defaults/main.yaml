@@ -1,0 +1,38 @@
+# Defaults of the service_backup role, the daily backup of the data a service
+# declares, to Proxmox Backup Server and to S3 (ADR-0091). The paths and the
+# recipient come from the inventory of the LXC that lists the role. Also read
+# by storage/pbs/pbs.yaml, which creates the user and checks the fingerprint.
+
+# The directories to back up, absolute, without spaces: the data the service
+# generates and Git cannot rebuild. Every one must exist when a backup runs.
+service_backup_paths: []
+
+# The public age key the S3 copy is encrypted for: age1..., one per LXC. The
+# identity that decrypts it, <LXC>_BACKUP_AGE_IDENTITY in the .env, never
+# reaches the LXC.
+service_backup_recipient: ""
+
+# The bucket and its region, made by hand with storage/backup-bucket/
+# (docs/domains/storage.md#create-the-service-backup-bucket).
+service_backup_bucket: jsisques-homelab-service-backup
+service_backup_region: eu-south-2
+
+# Proxmox Backup Server, the VM pbs of storage/vm.yaml, its datastore on the
+# NAS, and the user every service backup logs in as, with DatastoreBackup on
+# that datastore only.
+service_backup_pbs_user: service-backup@pbs
+service_backup_pbs_repository: "{{ service_backup_pbs_user }}@192.168.0.211:nas"
+
+# The SHA-256 fingerprint of the server's certificate, which it signs itself:
+# the client trusts this one and no other. pbs.yaml stops the deploy when the
+# server's differs, after it is installed again
+# (docs/domains/storage.md#service-backups).
+service_backup_pbs_fingerprint: ""
+
+# When the timers start a backup, as a systemd calendar event, in the time
+# zone of the LXC (Europe/Madrid): before the prune job of the server, at
+# 05:00, and not with Engram's at 03:30.
+service_backup_schedule: "*-*-* 02:30:00"
+
+# How long a failed backup waits before it runs again, until it succeeds.
+service_backup_retry: 15min

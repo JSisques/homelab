@@ -1,0 +1,41 @@
+Objective: issue #286, daily backup of the data each service declares to Proxmox Backup Server and to S3, encrypted (ADR-0091).
+Branch: feat/service-data-backups (worktree homelab-worktrees/service-data-backups). Delivery: ask-on-risk, one PR. Test runner: CI jobs (promtool, ansible-lint, shellcheck, OpenTofu test, a new Service backup job) reproduced locally with Docker.
+
+## Specs
+
+- S1 (scope): "A way for a service to declare the paths to back up, and a daily backup of them to Proxmox Backup Server (#285) and to S3".
+- S2 (scope): "S3: a bucket of its own in `eu-south-2`, Standard, versioning, public access blocked, 30 days of retention, and an IAM user that can only list, read and write it, as Engram's (ADR-0064)".
+- S3 (scope): "age for a public recipient in Git, one key pair per service; the identity in the `.env`, declared by no LXC, and in the password manager".
+- S4 (scope): "The time of the last success per service and copy, written only when it succeeds; the alert when it is older than 26 hours or missing".
+- S5 (scope): "Engram's backup stays as it is".
+- S6 (scope): "The decisions are recorded in ADR-0091: do not write a new ADR; update it only if the implementation changes a decision".
+- S7 (AC): "A test service with declared data is backed up to both copies on a deploy, and its metrics appear". Owner's choice (L2): a small test LXC whose only job is to declare a small data path.
+- S8 (AC): "An LXC cannot decrypt its own backups in S3".
+- S9 (AC): "`promtool` tests for the stale alert, a missing metric included".
+
+Design (implementation choices inside ADR-0091, no decision changed):
+- Declaration: an LXC lists `service_backup` in `lxc_roles` and sets `service_backup_paths` and `service_backup_recipient` in its inventory. Service = LXC.
+- PBS: one user `service-backup@pbs`, password `PBS_SERVICE_BACKUP_PASSWORD`, `DatastoreBackup` on datastore `nas`, created by `storage/pbs/service-backup.yaml`, included last by `storage/pbs/pbs.yaml`. Client from the Proxmox `pbs-client` repository (not in Debian 13). Server certificate fingerprint pinned in Git; pbs.yaml fails when the server's differs. The deploy order stays (pbs.yaml last, L4): each copy is its own unit with `Restart=on-failure`, `RestartSec=15min`, so the first PBS copy succeeds once pbs.yaml created the user.
+- Keys: the role reads them from the deploy environment (as the tailscale role) into `/etc/service-backup/credentials` 0600, asserting the LXC declares them, so the first backup starts in the same deploy.
+- S3: bucket `jsisques-homelab-service-backup`, IAM user `homelab-service-backup`, keys `SERVICE_BACKUP_AWS_ACCESS_KEY_ID`/`_SECRET_ACCESS_KEY`, object `<lxc>/<UTC>.tar.age`. Made by hand, JSON in `storage/backup-bucket/`.
+- Metric `service_backup_last_success_timestamp_seconds{copy="pbs"|"s3"}`, one file per copy; alert `ServiceBackupStale` with one `absent()` per declared LXC and copy.
+- "On a deploy": the role starts the first backup when a copy has no metric yet.
+
+## Tasks
+
+- [x] T1 S2,S3,S8 inline: bucket JSON, `.env.example` keys, OpenTofu precondition refusing an LXC that declares `*_AGE_IDENTITY`. RED: new run failed (25 passed, 1 failed); GREEN: 42 passed.
+- [x] T2 S1,S7 inline: `storage/pbs/service-backup.yaml` (user, password check through the ticket API, `user remove` + create on change, ACL, fingerprint). Deploy order change tried and reverted (L4).
+- [x] T3 S1,S3,S4,S7,S8 inline: `service_backup` role, script, template units per copy, metrics; `Service backup` CI job (IAM scope, alert lines per LXC, `.github/scripts/service-backup-check.sh` with a real PBS in Debian 13 container + S3Mock). Check passes locally; it caught 3 real bugs (Jinja `'\1'`, missing pipefail, `user delete` is token delete). Mutation `|| true` on the upload: caught. Role applied in a systemd Debian 13 container: run 1 changed=12, run 2 changed=0, 0700/0600, timers 02:30, first backups in auto-restart, missing key refused.
+- [x] T4 S7 inline: `backup-test` LXC (CT 214) in `storage/lxc.yaml` + `backup_test` role (canary). OpenTofu 42 passed, validate OK. PENDING owner: real `service_backup_recipient` (placeholder `age1REPLACE`) and `service_backup_pbs_fingerprint`; the role rejects both.
+- [x] T5 S4,S9 inline: `ServiceBackupStale` + `monitoring/tests/service-backup.yaml` (stale one copy, daily, late, resolve, one copy missing, both missing). RED without rule; GREEN; all 13 test files pass, check rules OK. Alert-lines CI step RED on a copy without the s3 line.
+- [x] T6 S5,S6 inline: storage.md (service backups, back up a service, test service, bucket, before the first deploy, restore, checks), monitoring.md, repository.md, control.md, domains.md, ADR-0089 (fourth gated check), post-release checks. ADR-0091 untouched: no decision changed. lychee offline: 0 errors. Engram backup untouched (S5).
+
+Route evidence: the units depend on each other (PBS user and bucket → role → test LXC → alert → docs); no Writer trigger reason, all inline.
+
+## Log
+
+- L1 (2026-12-16, owner, verbatim): "Tenemos que hacer esta issue en un worktree propio https://github.com/JSisques/homelab/issues/286"
+- L2 (2026-12-16, owner): test service = "Small test LXC (Recommended)".
+- L4: Moving pbs.yaml before base.yaml would make any PBS failure (NAS down, new fingerprint) block every LXC deploy; reverted in favour of per-copy units that retry every 15 minutes.
+- L5: checks run: tofu test 42/42, control/ reverted to main, so untouched, promtool 13 files, ansible-lint 0 failures, shellcheck, actionlint, changed-areas-test 0 failures, lychee 0 errors, service-backup-check.sh passes.
+- L3: #285 merged as #316. `proxmox-backup-client` is not in Debian 13 (apt-cache in debian:trixie); `http://download.proxmox.com/debian/pbs-client` has `trixie main` with `proxmox-backup-client-static` 4.0.x.

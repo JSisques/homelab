@@ -1,0 +1,24 @@
+# The data of the backup-test LXC, the test service of the service backups
+# (ADR-0091, docs/domains/storage.md#the-test-service): one file with known
+# content, which a restore must give back. Applied before the service_backup
+# role, which backs up /var/lib/backup-test. Idempotent: a second run reports
+# no changes.
+
+- name: Create the data directory of the test service
+  ansible.builtin.file:
+    path: /var/lib/backup-test
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write the data of the test service
+  ansible.builtin.copy:
+    dest: /var/lib/backup-test/canary
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      The data of the backup-test LXC. A restore of its service backup, from
+      Proxmox Backup Server or from S3, must give back this file unchanged
+      (docs/domains/storage.md#the-test-service).

@@ -1,0 +1,148 @@
+# The daily backup of the data a service declares, to Proxmox Backup Server
+# and to S3, encrypted (ADR-0091): age and the AWS CLI from the Debian 13
+# packages, proxmox-backup-client from the Proxmox repository, the
+# service-backup script, and one systemd timer per copy. Applied by
+# platform/base.yaml to an LXC that lists it in lxc_roles, after the base
+# role, which creates the textfile directory of Alloy. Every task is
+# idempotent: a second run reports no changes.
+#
+# The keys are read from the deploy environment, as the tailscale role reads
+# its own, because platform/services.yaml writes /opt/services/.secrets after
+# this role: the first backup starts in the same deploy. The LXC must still
+# declare each one as a secret (ADR-0034).
+
+- name: Check the inventory sets the paths and the age recipient
+  ansible.builtin.assert:
+    that:
+      - service_backup_recipient is match('^age1[0-9a-z]{58}$')
+      - service_backup_paths | length > 0
+      - service_backup_paths | reject('match', '^/[^ ]*[^/ ]$') | list | length == 0
+      - service_backup_pbs_fingerprint is match('^([0-9a-f]{2}:){31}[0-9a-f]{2}$')
+    fail_msg: >-
+      {{ inventory_hostname }} lists the service_backup role without a valid
+      service_backup_recipient, the age1... public key, or service_backup_paths,
+      a list of absolute paths without spaces; or service_backup_pbs_fingerprint
+      is not set (ADR-0091, docs/domains/storage.md#service-backups)
+    quiet: true
+
+# Ansible runs with every key of the .env in its environment (ADR-0042).
+- name: Check the LXC declares and the .env sets every key of the backup
+  ansible.builtin.assert:
+    that:
+      - service_backup_keys | difference(secrets | default([])) | length == 0
+      - service_backup_unset | length == 0
+    fail_msg: >-
+      {{ inventory_hostname }} must declare as secrets, and the .env must set,
+      {{ service_backup_keys | join(', ') }}; missing or empty:
+      {{ (service_backup_keys | difference(secrets | default([])) + service_backup_unset) | unique | join(', ') }}
+      (ADR-0034, ADR-0091)
+    quiet: true
+  vars:
+    service_backup_unset: >-
+      {{ service_backup_keys | zip(query('ansible.builtin.env', *service_backup_keys))
+         | rejectattr('1') | map(attribute='0') | list }}
+
+- name: Create the apt keyring directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+# The checksum Proxmox publishes for its Debian 13 key
+# (https://pbs.proxmox.com/docs/installation.html). If Proxmox replaces the
+# key, this task fails until the checksum is updated.
+- name: Install the Proxmox repository key
+  ansible.builtin.get_url:
+    url: https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg
+    dest: /etc/apt/keyrings/proxmox.gpg
+    checksum: sha256:136673be77aba35dcce385b28737689ad64fd785a797e57897589aed08db6e45
+    mode: "0644"
+
+# The client alone, for Debian: Debian 13 does not package it.
+- name: Add the Proxmox Backup client repository
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/pbs-client.sources
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: http://download.proxmox.com/debian/pbs-client
+      Suites: trixie
+      Components: main
+      Signed-By: /etc/apt/keyrings/proxmox.gpg
+
+# Not pinned: the package updates of the base role upgrade them.
+- name: Install age, the AWS CLI and the Proxmox Backup client
+  ansible.builtin.apt:
+    name:
+      - age
+      - awscli
+      - proxmox-backup-client
+    update_cache: true
+
+- name: Create the configuration directory of the backup
+  ansible.builtin.file:
+    path: /etc/service-backup
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# Only these keys, never the rest of the .env. no_log and no diff, so no
+# value reaches the agent's log.
+- name: Write the keys of the backup
+  ansible.builtin.copy:
+    content: "{% for key in service_backup_keys %}{{ key }}={{ lookup('ansible.builtin.env', key) }}\n{% endfor %}"
+    dest: /etc/service-backup/credentials
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+
+- name: Install the backup script
+  ansible.builtin.copy:
+    src: service-backup.sh
+    dest: /usr/local/sbin/service-backup
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the systemd units of the backup
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - service-backup@.service
+    - service-backup@.timer
+  notify: Restart the backup timers
+
+# Only the timers are started: each starts its copy once a day.
+- name: Start the backup timers, now and at every boot
+  ansible.builtin.systemd_service:
+    name: service-backup@{{ item }}.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+  loop: "{{ service_backup_copies }}"
+
+# A copy without a metric has never succeeded: on the deploy that adds the
+# role, or after the metric was lost. Its first backup starts now instead of
+# at night, without waiting for it, and is retried until it succeeds.
+- name: Read the last success of each copy
+  ansible.builtin.stat:
+    path: /var/lib/alloy/textfile/service-backup-{{ item }}.prom
+  loop: "{{ service_backup_copies }}"
+  register: service_backup_metrics
+
+- name: Start the first backup of a copy that never succeeded
+  ansible.builtin.systemd_service:
+    name: service-backup@{{ item.item }}.service
+    state: started
+    no_block: true
+  loop: "{{ service_backup_metrics.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not item.stat.exists

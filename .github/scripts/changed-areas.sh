@@ -37,3 +37,4 @@ area() {
 area smith '^ai/smith/work-container/'
 area engram '^(ai/engram/|ai/backup-bucket/|platform/roles/engram_backup/|ai/smith/work-container/)'
 area squid '^(platform/|network/|ai/lxc\.yaml$|ai/smith/work-container/Dockerfile$)'
+area backup '^(platform/roles/service_backup/|storage/|monitoring/monitoring/prometheus/rules/service-backup\.yaml$|[^/]+/lxc\.yaml$)'

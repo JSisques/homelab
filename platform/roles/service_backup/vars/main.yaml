@@ -1,0 +1,13 @@
+# Fixed by ADR-0091: not settings of an LXC.
+
+# The two copies, each with its own timer, service and metric.
+service_backup_copies:
+  - pbs
+  - s3
+
+# The .env keys the backup reads, which the LXC must declare as secrets.
+service_backup_keys:
+  - PBS_SERVICE_BACKUP_PASSWORD
+  - PBS_ENCRYPTION_KEY
+  - SERVICE_BACKUP_AWS_ACCESS_KEY_ID
+  - SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY
