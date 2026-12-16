@@ -1,0 +1,25 @@
+# Publishes the heartbeat, the spend and the budget of Hermes Agent in
+# hermes.prom, in the textfile directory of the LXC's Alloy (ADR-0094,
+# #288). Started by hermes-metrics.timer; installed by the hermes role.
+[Unit]
+Description=Publish the heartbeat, spend and budget of Hermes Agent
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/monitoring.md#hermes-alerts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hermes-metrics
+# A oneshot unit has no start timeout by default: the run reads local files
+# only, so a run stalled on an unresponsive database is stopped, and the
+# next run of the timer can start.
+TimeoutStartSec=2min
+# Root, only to write the textfile directory of Alloy, which only root can.
+# The rest of the file system is read-only to it: it writes only
+# hermes.prom there, and reads the state file and the database of Hermes,
+# which it opens read-only. It needs no secret (ADR-0094).
+ProtectSystem=strict
+ReadWritePaths=/var/lib/alloy/textfile
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

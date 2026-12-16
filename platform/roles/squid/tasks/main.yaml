@@ -3,12 +3,13 @@
 # lxc_roles, after the base role, whose package updates also upgrade Squid.
 # Every task is idempotent: a second run reports no changes.
 
-- name: Check the inventory lists the clients and the allowlist
+- name: Check the inventory lists the clients and their allowlists
   ansible.builtin.assert:
     that:
-      - squid_clients | length > 0
-      - squid_allowlist | length > 0
-    fail_msg: "{{ inventory_hostname }} lists the squid role without squid_clients or squid_allowlist (ADR-0061)"
+      - squid_client_lists | length > 0
+      - squid_client_lists | rejectattr('ip') | list | length == 0
+      - squid_client_lists | rejectattr('allowlist') | list | length == 0
+    fail_msg: "{{ inventory_hostname }} lists the squid role without a client, a client IP or a client allowlist (ADR-0061, ADR-0094)"
     quiet: true
 
 # The configuration is written before the package is installed, so Squid
@@ -23,11 +24,14 @@
     - /etc/squid
     - "{{ squid_lists_dir }}"
 
-- name: Write the permanent allowlist
+- name: Write the permanent allowlists
   ansible.builtin.copy:
-    content: "{% for domain in squid_allowlist %}{{ domain }}\n{% endfor %}"
-    dest: "{{ squid_lists_dir }}/permanent.txt"
+    content: "{% for domain in item.allowlist %}{{ domain }}\n{% endfor %}"
+    dest: "{{ squid_lists_dir }}/permanent-{{ item.name }}.txt"
     mode: "0644"
+  loop: "{{ squid_client_lists }}"
+  loop_control:
+    label: "{{ item.name }}"
   register: squid_permanent
 
 # Only when missing: its entries belong to the approval bot, and a deploy

@@ -1,6 +1,6 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and its LXC overview, deploy agent and availability dashboards, the blackbox exporter, the deploy alerts, the disk alert, the container alerts and the dead man's switch.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and its LXC overview, deploy agent, availability and hermes dashboards, the blackbox exporter, the deploy alerts, the disk alert, the hermes alerts, the host memory alert, the container alerts and the dead man's switch.
 
 ## Monitoring LXC
 
@@ -247,6 +247,7 @@ The `Grafana provisioning` CI check starts Grafana from the pinned image with th
 | [LXC overview](#lxc-overview-dashboard) | [`lxc-overview.json`](../../monitoring/monitoring/grafana/dashboards/lxc-overview.json) | `lxc-overview` |
 | [Deploy agent](#deploy-agent-dashboard) | [`deploy-agent.json`](../../monitoring/monitoring/grafana/dashboards/deploy-agent.json) | `deploy-agent` |
 | [Availability](#availability-dashboard) | [`availability.json`](../../monitoring/monitoring/grafana/dashboards/availability.json) | `availability` |
+| [Hermes](#hermes-dashboard) | [`hermes.json`](../../monitoring/monitoring/grafana/dashboards/hermes.json) | `hermes` |
 
 ### LXC overview dashboard
 
@@ -392,6 +393,24 @@ curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: app
   | jq -r '.results.B.frames[] | "\(.schema.fields[1].labels.service) \(.data.values[1][0])"' | sort
 # AdGuard primary 120, ..., Proxmox 120   (about 120 each, plus any other downtime of the day)
 ```
+
+### Hermes dashboard
+
+The Hermes Agent of the [hermes LXC](ai.md#hermes-lxc) ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)), at `http://192.168.0.202:3000/d/hermes`. Its default time range is 30 days, the month the [Hermes alerts](#hermes-alerts) read. It reads the metrics the hermes role publishes, the container state of the LXC ([Container state](platform.md#container-state), [ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)), the system metrics of the LXC and of the host, and the gateway's logs from [Loki](#loki). The gateways of [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) join it later ([#292](https://github.com/JSisques/homelab/issues/292)).
+
+| Panel | What it shows |
+|-------|---------------|
+| Heartbeat age | The time since the gateway last rewrote its state file, which it does about every 30 seconds while it runs. Red past the 5 minutes of `HermesHeartbeatStale`, which also fires while the metric is missing. `No data` before the first start |
+| Telegram | `Connected` in green while the Telegram platform of the gateway is connected, `Not connected` in red otherwise. `No data` before the first start |
+| Unpriced tokens (1h) | The tokens of a model with no price in Git in the last hour, which the spend does not count. Red past 0, as `HermesSpendUnpriced` fires on any use |
+| Spend per day | The spend in USD of each day, in bars, of the tokens of the models priced in Git |
+| Tokens per day by kind | The tokens of each day by kind, `input`, `cache_read`, `cache_write` and `output`, of the priced models only |
+| Spend over the last 30 days | The spend of the last 30 days, the rolling month `HermesBudget` reads, with lines at 80% of the budget and at the budget, `hermes_budget_usd` |
+| Containers | The containers of the hermes LXC, from `containers.prom`: running, healthy, only for an image that defines a health check, and the restarts since they were created ([Container alerts](#container-alerts)) |
+| CPU used | The share of the 2 cores of the hermes LXC not idle |
+| Memory used | The share of the memory of the hermes LXC not available (`MemAvailable`), so the page cache counts as free. Its limit is 4 GiB |
+| Host memory share | The share of the memory of the Proxmox host not available, with the 85% line of `HostMemoryHigh` ([host memory alert](#host-memory-alert)) |
+| Hermes log | The journal of the gateway container of the hermes LXC, from [Loki](#loki), `{instance="hermes", container="services-hermes-1"}`, newest first |
 
 ### Admin user
 
@@ -659,6 +678,47 @@ The daemon polls every 5 minutes while idle, so 15 minutes are two missed polls,
 
 Its unit tests, [`monitoring/tests/smith.yaml`](../../monitoring/tests/smith.yaml), cover a heartbeat that stops, firing after 15 minutes and not at them, an idle daemon and a run of almost 2 hours that never fire, a poll that resolves it, and a missing metric.
 
+## Hermes alerts
+
+Prometheus alerts on the Hermes Agent of the [hermes LXC](ai.md#hermes-lxc): its heartbeat, its spend against its budget, and the tokens of a model it cannot price ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The metrics come from the collector the [hermes role](../../platform/roles/hermes/tasks/main.yaml) installs in the LXC, [`ai/hermes-metrics/hermes-metrics.py`](../../ai/hermes-metrics/hermes-metrics.py): it runs every minute, reads the gateway state file and the database of Hermes, both without writing to them, and writes `hermes.prom` to the textfile directory, so Alloy publishes the metrics like the rest of the LXC's ([Scrape targets](#scrape-targets)). The rules are in [`rules/hermes.yaml`](../../monitoring/monitoring/prometheus/rules/hermes.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `hermes`.
+
+| Metric | What it is |
+|--------|------------|
+| `hermes_heartbeat_timestamp_seconds` | The modification time of `gateway_state.json`, which the gateway rewrites about every 30 seconds while it runs. Published only while the file exists, parses and its state is `running`; omitted otherwise, so `HermesHeartbeatStale` fires on a missing metric |
+| `hermes_telegram_connected` | 1 while the Telegram platform of the gateway is connected, else 0 |
+| `hermes_spend_usd_total` | The cost in USD of the tokens of `session_model_usage` whose model has a price in Git. Hermes v1.0.4 has no price for `gpt-6.1-terra` and cannot reach models.dev, so the collector prices the tokens itself with the prices in [`platform/roles/hermes/defaults/main.yaml`](../../platform/roles/hermes/defaults/main.yaml): 1 USD per million input tokens, 0.05 cached input, 1.25 cache write and 5 output. Reasoning is billed as output. The collector opens the database read-only and immutable, so it cannot damage Hermes's data, nor create the `-shm` and `-wal` files that as root it would own and the gateway could not open after its next start. Immutable ignores what the write-ahead log holds until the gateway checkpoints it, every 50 writes, so the spend lags by a few messages |
+| `hermes_tokens_total{kind=...}` | The tokens of the priced rows only, by kind: `input`, `cache_read`, `cache_write` and `output` |
+| `hermes_unpriced_tokens_total` | All tokens of the rows whose model has no price in Git, which the spend does not count |
+| `hermes_budget_usd` | The monthly budget of the prepaid credit in Git: 15 USD, with no automatic recharge |
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `HermesHeartbeatStale` | `time() - hermes_heartbeat_timestamp_seconds{job="alloy", instance="hermes"} > 5 * 60`, or `absent()` of the same series | None | The gateway has not rewritten its state file for over 5 minutes: it is stopped, hangs, or the file does not parse. Also when the metric is missing, before the first start or while the `hermes` LXC is not scraped. The next beat resolves it |
+| `HermesBudget` | `increase(hermes_spend_usd_total{job="alloy", instance="hermes"}[30d]) > 0.8 * hermes_budget_usd{job="alloy", instance="hermes"}` | None | Hermes has spent over 80% of its 15 USD budget in the last 30 days. The credit does not recharge automatically, and Prometheus keeps 30 days ([ADR-0047](../decisions/0047-monitoring-stack.md)), so the rolling 30 days stands for the month. The spend only grows with use, so it needs no `for` |
+| `HermesSpendUnpriced` | `increase(hermes_unpriced_tokens_total{job="alloy", instance="hermes"}[1h]) > 0`, or the counter above 0 with no sample an hour earlier, as when it first appears already above 0 | None | Hermes has used tokens of a model with no price in Git, which the budget alert cannot count, so any use of one alerts |
+
+The collector runs every minute, so a healthy Hermes shows within a minute plus the scrape interval, and the 5 minutes of the heartbeat are several missed rewrites of the state file. Before the first start neither file exists: the collector removes `hermes.prom`, so `HermesHeartbeatStale` fires on the missing metric. Before the first message the database does not exist: the heartbeat and the budget stay, and the spend counters are omitted, not zero.
+
+Its unit tests, [`monitoring/tests/hermes.yaml`](../../monitoring/tests/hermes.yaml), cover a heartbeat that stops, firing after 5 minutes and not at them, a beat that resolves it, a missing metric, the spend over 80% of the budget firing and one cent below never firing, spend of more than 30 days ago leaving the window, and unpriced tokens firing on any increase of the last hour while a flat counter never fires.
+
+### Check the Hermes alerts acceptance criteria
+
+After a deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# The three rules are loaded and healthy, and none fires
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "hermes") | .rules[] | "\(.name) \(.health) \(.state)"'
+# HermesHeartbeatStale ok inactive, HermesBudget ok inactive, HermesSpendUnpriced ok inactive
+
+# The heartbeat is under 5 minutes old
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=time() - hermes_heartbeat_timestamp_seconds{job="alloy", instance="hermes"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+# hermes, a number of seconds below 300
+
+# The budget the HermesBudget alert reads
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=hermes_budget_usd{job="alloy", instance="hermes"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+# hermes 15
+```
+
 ## Tailscale alert
 
 Prometheus alerts when the Tailscale node is not connected, from the connection metrics the `tailscale` LXC publishes ([Connection metrics](network.md#connection-metrics), [#207](https://github.com/JSisques/homelab/issues/207)). The rule is in [`rules/tailscale.yaml`](../../monitoring/monitoring/prometheus/rules/tailscale.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `tailscale`.
@@ -707,6 +767,30 @@ curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.grou
 # Every watched filesystem, with its free space
 curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=node_filesystem_avail_bytes{job="alloy", fstype!="tmpfs"} / node_filesystem_size_bytes{job="alloy", fstype!="tmpfs"}' | jq -r '.data.result[] | "\(.metric.instance) \(.metric.mountpoint) \(.value[1])"'
 # host /, control /, monitoring / and the other mount points, each with a fraction
+```
+
+## Host memory alert
+
+Prometheus alerts when the Proxmox host uses more than 85% of its memory ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)), from the memory metrics Grafana Alloy collects ([Grafana Alloy](platform.md#grafana-alloy)). No host memory alert existed before. The rule is in [`rules/memory.yaml`](../../monitoring/monitoring/prometheus/rules/memory.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `host`.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `HostMemoryHigh` | `1 - node_memory_MemAvailable_bytes{job="alloy", instance="host"} / node_memory_MemTotal_bytes{job="alloy", instance="host"} > 0.85` | 15 minutes | The host has had over 85% of its memory used for 15 minutes. The share is of the memory not available (`MemAvailable`), so the page cache counts as free. The 15 minutes keep a short burst, such as a backup or a large build, from firing it. Freeing memory, or a reboot, resolves it |
+
+Its unit tests, [`monitoring/tests/memory.yaml`](../../monitoring/tests/memory.yaml), cover a host at 86% of its memory firing after 15 minutes and not at 14, a host at 84% that never fires, and a spike over 85% that is back under it before the 15 minutes are up.
+
+### Check the host memory alert acceptance criteria
+
+After a deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# The rule is loaded and healthy, and none fires
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "memory") | .rules[] | "\(.name) \(.health) \(.state)"'
+# HostMemoryHigh ok inactive
+
+# The share of the host's memory used
+curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=1 - node_memory_MemAvailable_bytes{job="alloy", instance="host"} / node_memory_MemTotal_bytes{job="alloy", instance="host"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
+# host, a fraction under 0.85
 ```
 
 ## Container alerts

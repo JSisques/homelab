@@ -58,14 +58,16 @@
     checksum: sha256:136673be77aba35dcce385b28737689ad64fd785a797e57897589aed08db6e45
     mode: "0644"
 
-# The client alone, for Debian: Debian 13 does not package it.
+# The client alone, for Debian: Debian 13 does not package it. Over HTTPS,
+# which the egress proxy of an LXC such as hermes can tunnel (ADR-0061); the
+# packages are still checked against the key above.
 - name: Add the Proxmox Backup client repository
   ansible.builtin.copy:
     dest: /etc/apt/sources.list.d/pbs-client.sources
     mode: "0644"
     content: |
       Types: deb
-      URIs: http://download.proxmox.com/debian/pbs-client
+      URIs: https://download.proxmox.com/debian/pbs-client
       Suites: trixie
       Components: main
       Signed-By: /etc/apt/keyrings/proxmox.gpg
@@ -117,6 +119,26 @@
   loop:
     - service-backup@.service
     - service-backup@.timer
+  notify: Restart the backup timers
+
+# An LXC whose only way out is the egress proxy, as hermes, sends the S3 copy
+# through it: the AWS CLI reads the proxy from its environment. The copy to
+# Proxmox Backup Server stays direct, as its firewall allows (ADR-0091).
+- name: Create the drop-in directory of the S3 copy
+  ansible.builtin.file:
+    path: /etc/systemd/system/service-backup@s3.service.d
+    state: "{{ 'directory' if egress_proxy is defined else 'absent' }}"
+    mode: "0755"
+
+- name: Send the S3 copy through the egress proxy
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/service-backup@s3.service.d/egress-proxy.conf
+    mode: "0644"
+    content: |
+      # Written by the service_backup role of the homelab repository (ADR-0091).
+      [Service]
+      Environment=HTTPS_PROXY=http://{{ egress_proxy.name }}:{{ egress_proxy.port }}
+  when: egress_proxy is defined
   notify: Restart the backup timers
 
 # Only the timers are started: each starts its copy once a day.

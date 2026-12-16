@@ -1,0 +1,178 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/hermes.yaml, run by the
+# Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+#
+# time() starts at 0 in every test, so a heartbeat of 0 means "the gateway
+# beat when the test began". 5 minutes are 300 seconds, 30 days are 720
+# hours.
+rule_files:
+  - ../monitoring/prometheus/rules/hermes.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A heartbeat that stops fires once it is over 5 minutes old, and not at
+  # 5 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_heartbeat_timestamp_seconds{job="alloy", instance="hermes"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HermesHeartbeatStale
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HermesHeartbeatStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes's gateway has not beaten for over 5 minutes, or its heartbeat is missing
+
+  # The gateway rewrites its state file about every 30 seconds while it runs,
+  # and never fires.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_heartbeat_timestamp_seconds{job="alloy", instance="hermes"}'
+        values: "0+60x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HermesHeartbeatStale
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: HermesHeartbeatStale
+        exp_alerts: []
+
+  # A beat after the alert resolves it at once. 0x9 is 0 for ten samples,
+  # t=0 to 9m, so the beat of 600 lands at 10m.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_heartbeat_timestamp_seconds{job="alloy", instance="hermes"}'
+        values: "0x9 600x5"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: HermesHeartbeatStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes's gateway has not beaten for over 5 minutes, or its heartbeat is missing
+      - eval_time: 10m
+        alertname: HermesHeartbeatStale
+        exp_alerts: []
+
+  # The metric is missing, as before the first start, while the state file
+  # does not parse, or while the hermes LXC is not scraped.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="alloy", instance="hermes"}'
+        values: "1x5"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: HermesHeartbeatStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes's gateway has not beaten for over 5 minutes, or its heartbeat is missing
+
+  # The budget: the spend of the last 30 days over 80% of the 15 USD budget
+  # fires, and one cent below does not. The counter is flat 0 for 30 days and
+  # then jumps, so the rise sits whole inside the window and the window holds
+  # it. The interval is 1h: at 1m the 30-day window holds some 43200 samples,
+  # past the 10000 promtool loads per query.
+  - interval: 1h
+    input_series:
+      - series: 'hermes_spend_usd_total{job="alloy", instance="hermes"}'
+        values: "0x718 12.01x4"
+      - series: 'hermes_budget_usd{job="alloy", instance="hermes"}'
+        values: "15x722"
+    alert_rule_test:
+      # The window at 30 days holds nothing but the flat zero: the rise is an
+      # hour ahead. No alert.
+      - eval_time: 718h
+        alertname: HermesBudget
+        exp_alerts: []
+      - eval_time: 721h
+        alertname: HermesBudget
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes has spent over 80% of its monthly budget in the last 30 days
+
+  # One cent below 80% of the budget never fires.
+  - interval: 1h
+    input_series:
+      - series: 'hermes_spend_usd_total{job="alloy", instance="hermes"}'
+        values: "0x718 11.99x4"
+      - series: 'hermes_budget_usd{job="alloy", instance="hermes"}'
+        values: "15x722"
+    alert_rule_test:
+      - eval_time: 721h
+        alertname: HermesBudget
+        exp_alerts: []
+
+  # Spend of more than 30 days ago is out of the window and no longer counts:
+  # the counter rose to 13 USD, over the threshold, 31 days before the eval,
+  # and is flat since.
+  - interval: 1h
+    input_series:
+      - series: 'hermes_spend_usd_total{job="alloy", instance="hermes"}'
+        values: "0 13x744"
+      - series: 'hermes_budget_usd{job="alloy", instance="hermes"}'
+        values: "15x744"
+    alert_rule_test:
+      - eval_time: 744h
+        alertname: HermesBudget
+        exp_alerts: []
+
+  # Unpriced tokens: any increase of the last hour fires, and a counter that
+  # is flat never fires.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_unpriced_tokens_total{job="alloy", instance="hermes"}'
+        values: "0x61 100x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: HermesSpendUnpriced
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: HermesSpendUnpriced
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes has used tokens of a model without a price, which the budget alert cannot count
+
+  # The counter first appears already above zero, as when the database and
+  # the first use of an unpriced model come within one run of the collector:
+  # increase() has no earlier sample, but the alert still fires.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_unpriced_tokens_total{job="alloy", instance="hermes"}'
+        values: "_x10 500x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HermesSpendUnpriced
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes has used tokens of a model without a price, which the budget alert cannot count
+
+  # The same counter flat at 100: the increase is 0, and no alert.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_unpriced_tokens_total{job="alloy", instance="hermes"}'
+        values: "100x180"
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: HermesSpendUnpriced
+        exp_alerts: []

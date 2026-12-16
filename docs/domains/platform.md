@@ -492,6 +492,7 @@ Without declaring them, every LXC with a firewall accepts the monitoring paths: 
 |-----|---------|----------|
 | [`engram`](ai.md#engram-lxc) | `443` from the LAN | Open |
 | [`smith`](ai.md#smith-lxc) | Nothing | The egress proxy and Engram Cloud |
+| [`hermes`](ai.md#hermes-lxc) | Nothing | The egress proxy and Proxmox Backup Server |
 
 A container's firewall works only while the datacenter firewall is on. `root` turns it on in [Configure the host](#configure-the-host), with every datacenter policy at `ACCEPT` and the host's own firewall off, so the host and every LXC without `firewall` keep their traffic. The OpenTofu token needs only `VM.Config.Network`, already in its role, for the rest.
 

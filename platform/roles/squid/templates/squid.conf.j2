@@ -2,40 +2,64 @@
 # homelab repository. Changes made here are lost on the next deploy.
 #
 # It only tunnels HTTPS: a client sends CONNECT <host>:443, and Squid opens
-# the connection when <host> is in one of the allowlists. TLS is never
-# decrypted, so the host of the CONNECT request is all it filters on.
+# the connection when <host> is in that client's own permanent allowlist. TLS
+# is never decrypted, so the host of the CONNECT request is all it filters on.
+# Every client has its own lists (ADR-0094, #288): a host in one client's list
+# is never allowed to another client.
 
 http_port {{ squid_port }} name=general
-{% if squid_registry_allowlist %}
-# Only smith's Docker daemon reaches this port: its containers are dropped on
-# the way by a DOCKER-USER rule of the LXC (ADR-0073).
+{% set registry_clients = squid_client_lists | selectattr('registry_allowlist') | list %}
+{% set temporary_clients = squid_client_lists | selectattr('temporary') | map(attribute='ip') | list %}
+{% if registry_clients %}
+# Only the Docker daemons reach this port: their containers are dropped on
+# the way by a DOCKER-USER rule of each LXC (ADR-0073).
 http_port {{ squid_registry_port }} name=registry
 {% endif %}
 
-acl clients src {{ squid_clients | join(' ') }}
+acl clients src {{ squid_client_lists | map(attribute='ip') | join(' ') }}
 acl CONNECT method CONNECT
 acl https_port port 443
-# -n: the host is compared as written, never resolved, so a CONNECT to an IP
-# address matches no entry.
-acl permanent dstdomain -n "{{ squid_lists_dir }}/permanent.txt"
+# Each client is its own src and reads its own permanent file. -n: the host is
+# compared as written, never resolved, so a CONNECT to an IP address matches
+# no entry, and a subdomain of an entry matches nothing either.
+{% for client in squid_client_lists %}
+acl {{ client.name }} src {{ client.ip }}
+acl permanent_{{ client.name }} dstdomain -n "{{ squid_lists_dir }}/permanent-{{ client.name }}.txt"
+{% endfor %}
+{% if temporary_clients %}
 acl temporary dstdomain -n "{{ squid_lists_dir }}/temporary.txt"
-{% if squid_registry_allowlist %}
+acl temporary_clients src {{ temporary_clients | join(' ') }}
+{% endif %}
+{% if registry_clients %}
 acl registry_port myportname registry
-acl registry dstdomain -n {{ squid_registry_allowlist | join(' ') }}
+{% for client in registry_clients %}
+acl registry_{{ client.name }} dstdomain -n {{ client.registry_allowlist | join(' ') }}
+{% endfor %}
 {% endif %}
 
 http_access deny !clients
 http_access deny !CONNECT
 http_access deny !https_port
-{% if squid_registry_allowlist %}
-# The registry port tunnels only to the registry, and the registry is reached
-# only through it: neither list allows it on the general port.
-http_access allow registry_port registry
+{% if registry_clients %}
+# The registry port tunnels only to the registry hosts of the client that
+# asks, and those hosts are reached only through it: no list allows them on
+# the general port.
+{% for client in registry_clients %}
+http_access allow registry_port {{ client.name }} registry_{{ client.name }}
+{% endfor %}
 http_access deny registry_port
-http_access deny registry
+{% for client in registry_clients %}
+http_access deny registry_{{ client.name }}
+{% endfor %}
 {% endif %}
-http_access allow permanent
-http_access allow temporary
+{% for client in squid_client_lists %}
+http_access allow {{ client.name }} permanent_{{ client.name }}
+{% endfor %}
+{% if temporary_clients %}
+# The temporary list is the approval bot's, and only the clients with
+# temporary: true may use it (#146, ADR-0094).
+http_access allow temporary_clients temporary
+{% endif %}
 http_access deny all
 
 # Nothing is cached: tunnels cannot be, and plain HTTP is denied.

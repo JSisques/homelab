@@ -1,0 +1,60 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/memory.yaml, run by the
+# Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+#
+# Sizes are in bytes, small numbers for readability: 14 available of 100 is
+# 86% used, 17 of 100 is 84%.
+rule_files:
+  - ../monitoring/prometheus/rules/memory.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # The host at 86% of its memory fires after 15 minutes, not before, and a
+  # host at 84% never fires.
+  - interval: 1m
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="alloy", instance="host"}'
+        values: "14x20"
+      - series: 'node_memory_MemTotal_bytes{job="alloy", instance="host"}'
+        values: "100x20"
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: HostMemoryHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HostMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: host
+            exp_annotations:
+              summary: the host has used over 85% of its memory for 15 minutes
+
+  # A host at 84% of its memory never fires, however long it stays there.
+  - interval: 1m
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="alloy", instance="host"}'
+        values: "17x20"
+      - series: 'node_memory_MemTotal_bytes{job="alloy", instance="host"}'
+        values: "100x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HostMemoryHigh
+        exp_alerts: []
+
+  # A short spike over 85% does not fire: the host is back under it before
+  # the 15 minutes are up.
+  - interval: 1m
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="alloy", instance="host"}'
+        values: "14x5 17x15"
+      - series: 'node_memory_MemTotal_bytes{job="alloy", instance="host"}'
+        values: "100x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HostMemoryHigh
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: HostMemoryHigh
+        exp_alerts: []

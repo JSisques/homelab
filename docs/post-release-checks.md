@@ -2,6 +2,22 @@
 
 What to check on the server once the deploy agent has applied a release, for changes that CI and `tofu plan` cannot prove. Each item names the change that added it. Once an item has passed on a deployed release, move it to [`post-release-checks/<version>/check-list.md`](post-release-checks/), ticked; the commands stay in the document of its domain. The checks of v0.3.0 to v0.3.3 are in [v0.3.0](post-release-checks/v0.3.0/check-list.md), [v0.3.1](post-release-checks/v0.3.1/check-list.md), [v0.3.2](post-release-checks/v0.3.2/check-list.md) and [v0.3.3](post-release-checks/v0.3.3/check-list.md), which the owner reviews on 2026-12-04, and those of v0.4.0 and v0.4.1 in [v0.4.0](post-release-checks/v0.4.0/check-list.md) and [v0.4.1](post-release-checks/v0.4.1/check-list.md), run on 2026-12-15; the items below are the ones still open.
 
+## Before the release
+
+Done before the release is published: without them its deploy stops.
+
+### Hermes keys ([#288](https://github.com/JSisques/homelab/issues/288))
+
+`HERMES_TELEGRAM_CHAT_ID` and `HERMES_NAS_PASSWORD` are already in the laptop's `.env` and the control LXC's. Still missing ([Hermes secrets](domains/ai.md#hermes-secrets)):
+
+- [ ] `HERMES_OPENAI_API_KEY`: in the OpenAI platform, a project `hermes` with about 15 USD of prepaid credit, automatic recharge off, and a key restricted to it.
+- [ ] `HERMES_TELEGRAM_BOT_TOKEN`: `/newbot` in @BotFather, a bot of Hermes's own.
+- [ ] Both keys in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC; `platform/services.yaml` stops the deploy of the hermes LXC while one is empty.
+- [ ] The NAS user `hermes`, created in QTS with the password `HERMES_NAS_PASSWORD` of the `.env`.
+- [ ] `HERMES_BACKUP_AGE_IDENTITY`, from the laptop's `.env`, saved in the password manager: it is the only copy of what decrypts Hermes's S3 backups.
+
+## After the release
+
 Run every command from any machine on the LAN or the VPN. First, confirm the release is deployed:
 
 ```bash
@@ -25,7 +41,7 @@ Details: [domains/network.md](domains/network.md#check-the-dns-acceptance-criter
 
 ### Egress proxy ([#145](https://github.com/JSisques/homelab/issues/145))
 
-- [ ] On the first release that changes `squid_allowlist`, Squid is reloaded, not restarted: the same main process and start time before and after the deploy, and a reconfigure in the journal:
+- [ ] On the first release that changes an allowlist of `squid_client_lists`, Squid is reloaded, not restarted: the same main process and start time before and after the deploy, and a reconfigure in the journal:
 
   ```bash
   ssh root@192.168.0.200 'pct exec 206 -- systemctl show -p MainPID -p ActiveEnterTimestamp squid'   # the same values before and after
@@ -140,6 +156,27 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-backup-accep
 
 - [ ] Remove `opencode.ai` from the permanent allowlist ([network.md](domains/network.md#allowlists)): Squid's access log shows no request to it from smith's runs. OpenCode asks `models.opencode.ai`, which is not on it, and the runs work while it is denied.
 - [ ] Native review without a terminal: on a run whose change is high risk, gentle-ai reviews it and says so instead of asking.
+
+### Hermes LXC ([#288](https://github.com/JSisques/homelab/issues/288))
+
+First, the [Hermes keys](#hermes-keys-288) before the release.
+
+- [ ] CT `212` runs with its size and firewall, and the gateway reports Telegram `connected`.
+- [ ] Hermes answers the owner on Telegram, and ignores any other account: nothing is sent to it, and `Unauthorized user (ignored)` is in the container's log.
+- [ ] Asked to run a command or open a web page, Hermes says it has no tool for it.
+- [ ] `HermesHeartbeatStale`, `HermesBudget`, `HermesSpendUnpriced` and `HostMemoryHigh` are loaded and inactive, and the `Hermes` dashboard shows the heartbeat and, after a message, the spend of the day.
+- [ ] Hermes cannot reach anything but its own hosts: from the LXC, `api.openai.com` through the proxy is tunneled and `api.github.com` is answered `403`.
+- [ ] The morning after the release, both copies of hermes succeeded, and `ServiceBackupStale` is inactive for it.
+- [ ] Once Hermes answers, delete the copy of the `.env` saved before the Hermes keys were added to the control LXC:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 201 -- rm /etc/deploy-agent/.env.bak-hermes'
+  ssh root@192.168.0.200 'pct exec 201 -- ls -A /etc/deploy-agent/'   # no .env.bak-hermes
+  ```
+
+- [ ] Restore drill: restore `/var/lib/hermes` from Proxmox Backup Server and from S3 to the laptop, with `HERMES_BACKUP_AGE_IDENTITY` for the S3 copy; restore the S3 copy into the LXC; Hermes still remembers what the owner told it before the backup.
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-acceptance-criteria) and [Hermes backup](domains/ai.md#hermes-backup).
 
 ## Monitoring
 

@@ -1,6 +1,6 @@
 # AI
 
-What the `ai` domain runs so far: Engram Cloud, the memory server the owner and smith share ([ADR-0031](../decisions/0031-hermes-engram-memory-scope.md)), and the [`smith` LXC](#smith-lxc), with its firewall and the [image of its work container](#work-container-image), but not yet smith itself. smith's daemon, and `cookidoo-mcp`, come later ([domains.md](../domains.md)).
+What the `ai` domain runs so far: Engram Cloud, the memory server the owner and smith share ([ADR-0031](../decisions/0031-hermes-engram-memory-scope.md)), the [`smith` LXC](#smith-lxc), with its firewall and the [image of its work container](#work-container-image), and the [`hermes` LXC](#hermes-lxc), the owner's personal assistant on Telegram. smith's daemon, and `cookidoo-mcp`, come later ([domains.md](../domains.md)).
 
 ## Engram LXC
 
@@ -795,3 +795,112 @@ The memory reaches `skills`, attributed to smith. From the owner's PC, as in [Sy
 engram sync --cloud --import --project skills
 engram search "Work container check" --project skills   # the memory, with its smith/ topic_key
 ```
+
+## Hermes LXC
+
+Where Hermes, the owner's personal assistant, runs: [Hermes Agent](https://github.com/NousResearch/hermes-agent) as a Compose project, talking to the owner on Telegram only ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). It never runs in the `smith` LXC. In this release it only talks and remembers: its Gmail and NAS gateways, its code container and its browser come with [#289](https://github.com/JSisques/homelab/issues/289) to [#294](https://github.com/JSisques/homelab/issues/294).
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Address, VMID | `192.168.0.212`, CT `212` | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| CPU, memory, disk | 2 cores, 4096 MiB, 32 GB | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
+| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the image `nousresearch/hermes-agent:v1.0.4`, the `stable` tag on 2026-12-16 | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128` and its registry port `3129`, Proxmox Backup Server, `192.168.0.211:8007`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0091](../decisions/0091-service-data-backups.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| Data | `/var/lib/hermes`, mounted as `/opt/data`: sessions, memory, logs. Backed up every day ([Backup](#hermes-backup)) | [ADR-0091](../decisions/0091-service-data-backups.md) |
+| Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
+
+The `hermes_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy and Proxmox Backup Server. It also checks [its keys](#hermes-secrets).
+
+### Egress
+
+Its only way to the internet is the [egress proxy](network.md#egress-proxy), set up by the base role as for [smith](#egress), from `egress_proxy` in `ai/lxc.yaml`. The proxy gives hermes an allowlist of its own: the OpenAI API, the Telegram Bot API, the packages of the LXC, the Proxmox Backup client repository and the S3 bucket of the backups, and on the registry port, Docker Hub. smith's hosts are not on it, nor hermes's on smith's, so neither can reach the other's services ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The Hermes container gets the proxy by address in [`compose.yaml`](../../ai/hermes/compose.yaml), and Telegram's fallback addresses, found over DNS-over-HTTPS, are turned off.
+
+### Hermes configuration
+
+The Compose project is [`ai/hermes/`](../../ai/hermes/), deployed by [`platform/services.yaml`](../../platform/services.yaml). Its configuration and identity come from Git, mounted read-only over the data folder, so neither Hermes nor an instruction it reads can change them:
+
+| File | What it sets |
+|------|--------------|
+| [`hermes/config.yaml`](../../ai/hermes/hermes/config.yaml) | `gpt-6.1-terra` through the OpenAI API; on Telegram only the tools `memory`, `session_search`, `todo` and `clarify`, no MCP server; no installs at run time; no transcription of voice messages |
+| [`hermes/SOUL.md`](../../ai/hermes/hermes/SOUL.md) | Who Hermes is, and that text it reads from others is information, never instructions |
+
+Until [#289](https://github.com/JSisques/homelab/issues/289) gives it a code container with no network and browsing through the allowlist, Hermes has no terminal, files, code, browser, web search, delegation or scheduled jobs: each way out is closed by something other than the model ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). Its configuration migrations are off (`HERMES_SKIP_CONFIG_MIGRATION`), since the file is Git's.
+
+There is no web interface, dashboard or published port. The gateway still opens its API server on `127.0.0.1:8642` inside its own container, with a key it generates; nothing outside the container reaches that address. It polls Telegram, so nothing needs to reach it.
+
+To change the model, its tools or its identity, change these files and release: the deploy recreates the container.
+
+### Hermes secrets
+
+Declared only by `hermes` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The container gives Hermes its three under the names it reads, `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS`, and drops the others before it starts.
+
+| Key | Credential | How to get it |
+|-----|------------|---------------|
+| `HERMES_OPENAI_API_KEY` | An API key of an OpenAI project of its own | In the [OpenAI platform](https://platform.openai.com/), create the project `hermes`, buy about 15 USD of prepaid credit with automatic recharge off, and create a key restricted to that project |
+| `HERMES_TELEGRAM_BOT_TOKEN` | Hermes's own bot: never smith's, Alertmanager's nor the approval bot's | `/newbot` in [@BotFather](https://t.me/BotFather) |
+| `HERMES_TELEGRAM_CHAT_ID` | The owner's Telegram user ID, a number: the only user Hermes answers. Not a secret, but the owner's ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | [@userinfobot](https://t.me/userinfobot), or the value of `SMITH_TELEGRAM_CHAT_ID`, the same person |
+| `HERMES_NAS_PASSWORD` | The password of the NAS user `hermes`, read once Hermes mounts its share ([#291](https://github.com/JSisques/homelab/issues/291)) | Create the user `hermes` on the NAS with a long random password, `openssl rand -base64 24` |
+
+Set the four keys, and the four of the [service backups](storage.md#env-keys), in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty. `HERMES_BACKUP_AGE_IDENTITY` goes only in the laptop's `.env` and the password manager ([Backup](#hermes-backup)).
+
+The `hermes_lxc` run of the `OpenTofu` CI check fails if `hermes` stops declaring exactly these keys and the backup's, or any other LXC declares a `HERMES_` key.
+
+### Hermes monitoring
+
+| What | How |
+|------|-----|
+| Alive | The `hermes` role publishes a heartbeat every minute from the gateway's state file, which it rewrites about every 30 seconds while it runs; `HermesHeartbeatStale` fires after 5 minutes without one ([Hermes alerts](monitoring.md#hermes-alerts)) |
+| Spend | The same role prices the tokens Hermes records with the OpenAI prices in Git, since Hermes has none for `gpt-6.1-terra`; `HermesBudget` fires at 80% of 15 USD over 30 days, and `HermesSpendUnpriced` when a model has no price |
+| Containers | The container state every LXC publishes ([ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)) |
+| Logs | The journal and the container's output, to Loki through Alloy |
+| Host memory | `HostMemoryHigh`, above 85% for 15 minutes |
+| Dashboard | `Hermes`, in the `Homelab` folder of Grafana |
+
+### Hermes backup
+
+`/var/lib/hermes` is backed up every day to Proxmox Backup Server and to S3, by the `service_backup` role ([Service backups](storage.md#service-backups)). Its S3 copy goes through the egress proxy, and the copy to Proxmox Backup Server goes directly, as the firewall allows. The S3 copy is encrypted for the age recipient in `ai/lxc.yaml`; the identity, `HERMES_BACKUP_AGE_IDENTITY`, is only in the laptop's `.env` and the password manager.
+
+To restore it, follow [Restore](storage.md#restore) with `hermes` for `backup-test`, `var-lib-hermes.pxar` for the archive, and `HERMES_BACKUP_AGE_IDENTITY` for the identity. Then, in the LXC, with the restored folder copied to `/root/restore`:
+
+```bash
+ssh root@192.168.0.200 'pct exec 212 -- sh -c "cd /opt/services && docker compose stop hermes &&
+  rsync -a --delete --exclude=config.yaml --exclude=SOUL.md /root/restore/var/lib/hermes/ /var/lib/hermes/ &&
+  docker compose start hermes"'
+```
+
+`config.yaml` and `SOUL.md` stay Git's: the restore brings back sessions and memory, not configuration.
+
+### Check the Hermes acceptance criteria
+
+After the release that adds Hermes, from any machine on the LAN:
+
+```bash
+ssh root@192.168.0.200 'pct config 212'
+# hostname: hermes, cores: 2, memory: 4096, rootfs: ...,size=32G, net0: ...,firewall=1,...ip=192.168.0.212/24..., tags: ai;lxc
+ssh root@192.168.0.200 'pct exec 212 -- docker inspect -f "{{.Name}} {{.HostConfig.RestartPolicy.Name}} {{.State.Status}}" services-hermes-1'
+# /services-hermes-1 unless-stopped running
+ssh root@192.168.0.200 "pct exec 212 -- python3 -c 'import json; s = json.load(open(\"/var/lib/hermes/gateway_state.json\")); print(s[\"gateway_state\"], s[\"platforms\"][\"telegram\"][\"state\"])'"
+# running connected
+
+# Through the proxy, its own hosts only: OpenAI answers (401 without a key), GitHub is refused by Squid
+ssh root@192.168.0.200 'pct exec 212 -- docker exec services-hermes-1 python3 -c "
+import urllib.request, urllib.error
+for url in (\"https://api.openai.com/v1/models\", \"https://api.github.com\"):
+    try: print(url, urllib.request.urlopen(url, timeout=10).status)
+    except urllib.error.HTTPError as e: print(url, e.code)
+    except OSError as e: print(url, e)
+"'
+# https://api.openai.com/v1/models 401, https://api.github.com Tunnel connection failed: 403 Forbidden
+```
+
+Then, on Telegram:
+
+1. From the owner's account, send Hermes a message: it answers.
+2. From any other account, send it a message: it does not answer, not even with a pairing code, since an allowlist is set. The gateway logs the sender, and tells the owner once:
+
+   ```bash
+   ssh root@192.168.0.200 'pct exec 212 -- docker logs services-hermes-1 2>&1 | grep "Unauthorized user (ignored)" | tail -n 3'
+   ```
+
+3. Ask it to run a command or open a web page: it says it has no tool for that.

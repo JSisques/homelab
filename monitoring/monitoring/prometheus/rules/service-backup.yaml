@@ -19,6 +19,8 @@ groups:
           time() - service_backup_last_success_timestamp_seconds{job="alloy"} > 26 * 3600
           or absent(service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"})
           or absent(service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"})
+          or absent(service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"})
+          or absent(service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"})
         for: 5m
         annotations:
           summary: "The last backup of {{ $labels.instance }} to {{ $labels.copy }} is over 26 hours old, or its metric is missing"

@@ -1,0 +1,63 @@
+# The service of the hermes LXC: Hermes Agent, the owner's personal assistant
+# (ADR-0094), as its gateway on Telegram. Deployed to /opt/services/ by
+# platform/services.yaml (ADR-0048). It publishes no port: it polls Telegram
+# and calls the OpenAI API, both through the egress proxy the Docker CLI gives
+# every container (ADR-0065), and has no web interface, API server or
+# dashboard. Its limits fit inside the 2 cores and 4 GiB of the LXC
+# (ADR-0002), and it restarts unless stopped (ADR-0052). See
+# docs/domains/ai.md#hermes.
+services:
+  hermes:
+    image: nousresearch/hermes-agent:v1.0.4
+    restart: unless-stopped
+    # The secrets of the LXC (ADR-0034). Hermes reads its key, its bot token
+    # and the owner's chat under its own names; the NAS password and the
+    # backup's keys are not its own.
+    env_file:
+      - path: .secrets
+        format: raw
+    environment:
+      # The configuration is Git's, mounted read-only below: Hermes must not
+      # rewrite it on start (docs/domains/ai.md#hermes-configuration).
+      HERMES_SKIP_CONFIG_MIGRATION: "1"
+      # The egress proxy by its address, its only way out: a container has
+      # neither DNS nor the LXC's /etc/hosts (ADR-0065). Set here as well as
+      # by the Docker CLI, so it never depends on how Compose reads that.
+      HTTP_PROXY: http://192.168.0.206:3128
+      HTTPS_PROXY: http://192.168.0.206:3128
+      NO_PROXY: localhost,127.0.0.1
+      # Telegram's fallback addresses are found over DNS-over-HTTPS, which the
+      # proxy denies: only api.telegram.org, through the proxy.
+      HERMES_TELEGRAM_DISABLE_FALLBACK_IPS: "true"
+    # The image's own entrypoint, after the secrets are renamed: it starts
+    # s6-overlay as PID 1, which supervises the gateway. Every other secret
+    # of the LXC is unset here: a key added to its `secrets` in ai/lxc.yaml
+    # must be added to this list too, or Hermes receives it.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        export OPENAI_API_KEY="$$HERMES_OPENAI_API_KEY"
+        TELEGRAM_BOT_TOKEN="$$HERMES_TELEGRAM_BOT_TOKEN"
+        TELEGRAM_ALLOWED_USERS="$$HERMES_TELEGRAM_CHAT_ID" &&
+        unset HERMES_OPENAI_API_KEY HERMES_TELEGRAM_BOT_TOKEN HERMES_TELEGRAM_CHAT_ID
+        HERMES_NAS_PASSWORD PBS_SERVICE_BACKUP_PASSWORD PBS_ENCRYPTION_KEY
+        SERVICE_BACKUP_AWS_ACCESS_KEY_ID SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY &&
+        exec /opt/hermes/docker/entrypoint-dispatch.sh "$$@"
+      - hermes
+    command:
+      - gateway
+      - run
+    volumes:
+      # Everything Hermes keeps, its sessions and memory included: a folder
+      # of the LXC, so the service backups read it (ADR-0091).
+      - /var/lib/hermes:/opt/data
+      # Its configuration and identity, from Git, read-only: neither Hermes
+      # nor an instruction it reads can change its tools or its model.
+      - ./hermes/config.yaml:/opt/data/config.yaml:ro
+      - ./hermes/SOUL.md:/opt/data/SOUL.md:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 3G

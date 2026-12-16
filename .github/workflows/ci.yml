@@ -810,9 +810,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # A Docker network stands in for the LAN, with the addresses ADR-0061
-      # gives the proxy and smith, and one more LAN client.
+      # and ADR-0094 give the proxy, smith and hermes, and one more LAN client.
       PROXY_IP: 192.168.0.206
       SMITH_IP: 192.168.0.207
+      HERMES_IP: 192.168.0.212
       OTHER_IP: 192.168.0.50
       CLIENT_IMAGE: python:3.14-slim
     steps:
@@ -906,9 +907,10 @@ jobs:
                   last = os.path.exists("/signal/go")
                   time.sleep(1)
           EOF
-      # From smith's address an allowed domain is tunneled and example.com
-      # is denied; from any other LAN address both are refused. The denial
-      # reaches the journal of squid.service, which Alloy ships to Loki.
+      # From smith's and hermes's addresses each tunnels the domains of its
+      # own allowlist and is denied the other's; from any other LAN address
+      # everything is refused. The denial reaches the journal of squid.service,
+      # which Alloy ships to Loki.
       - name: Check who may connect where
         run: |
           status=0
@@ -937,9 +939,19 @@ jobs:
           expect "$SMITH_IP" api.github.com@example.com 403
           expect "$SMITH_IP" api.github.com:80 403
           expect "$SMITH_IP" 140.82.121.6 403
+          # hermes reaches only its own hosts (ADR-0094, #288): the OpenAI API
+          # and Telegram, and nothing of smith's.
+          expect "$HERMES_IP" api.openai.com 200
+          expect "$HERMES_IP" api.telegram.org 200
+          expect "$HERMES_IP" api.github.com 403
+          expect "$HERMES_IP" registry.npmjs.org 403
+          expect "$HERMES_IP" example.com 403
+          # smith keeps exactly its hosts: OpenAI is not one of them.
+          expect "$SMITH_IP" api.openai.com 403
           expect "$OTHER_IP" api.github.com 403
-          # GHCR only on the registry port, which tunnels nothing else, and
-          # only for smith (ADR-0073).
+          expect "$OTHER_IP" api.telegram.org 403
+          # The registry port tunnels each client's own registry hosts and
+          # nothing else (ADR-0073): GHCR for smith, Docker Hub for hermes.
           registry="$PROXY_IP:3129"
           expect "$SMITH_IP" ghcr.io 403
           expect "$SMITH_IP" pkg-containers.githubusercontent.com 403
@@ -948,6 +960,12 @@ jobs:
           expect "$SMITH_IP" api.github.com 403 "$registry"
           expect "$SMITH_IP" sub.ghcr.io 403 "$registry"
           expect "$SMITH_IP" ghcr.io:80 403 "$registry"
+          # Docker Hub only on the registry port, for hermes's Docker daemon
+          # (ADR-0094): hermes does not reach GHCR, and smith does not reach
+          # Docker Hub.
+          expect "$HERMES_IP" registry-1.docker.io 200 "$registry"
+          expect "$HERMES_IP" ghcr.io 403 "$registry"
+          expect "$SMITH_IP" registry-1.docker.io 403 "$registry"
           expect "$OTHER_IP" ghcr.io 403 "$registry"
           if ! docker exec egress-proxy journalctl -u squid.service --no-pager | grep -q "TCP_DENIED/403 .* CONNECT example.com:443"; then
             docker exec egress-proxy journalctl -u squid.service --no-pager | tail -n 20
@@ -1140,8 +1158,12 @@ jobs:
           reconfigures() {
             docker exec egress-proxy journalctl -u squid.service -o cat --no-pager | grep -c 'Reconfiguring Squid Cache' || true
           }
-          yq '.all.hosts.egress-proxy.squid_allowlist += ["example.org"]' network/lxc.yaml > "$RUNNER_TEMP/lxc.yaml"
-          yq '.all.hosts.egress-proxy.squid_clients = ["192.168.0.999"]' "$RUNNER_TEMP/lxc.yaml" > "$RUNNER_TEMP/lxc-rejected.yaml"
+          yq '.all.hosts.egress-proxy.squid_client_lists |= map(
+            if .name == "smith" then .allowlist += ["example.org"] else . end
+          )' network/lxc.yaml > "$RUNNER_TEMP/lxc.yaml"
+          yq '.all.hosts.egress-proxy.squid_client_lists |= map(
+            if .name == "smith" then .ip = "192.168.0.999" else . end
+          )' "$RUNNER_TEMP/lxc.yaml" > "$RUNNER_TEMP/lxc-rejected.yaml"
           docker cp "$RUNNER_TEMP/lxc.yaml" egress-proxy:/lxc.yaml
           docker cp "$RUNNER_TEMP/lxc-rejected.yaml" egress-proxy:/lxc-rejected.yaml
           docker exec egress-proxy sh -c 'echo example.net > /etc/squid/allowlist/temporary.txt'
@@ -1332,6 +1354,13 @@ jobs:
             echo "::error file=$code::example.org is not allowed a minute after the owner approved it"
             exit 1
           fi
+          # The temporary list is smith's alone: hermes is refused the domain
+          # the owner just approved for smith (#288, ADR-0094).
+          case "$(docker run --rm --network lan --ip "$HERMES_IP" -v "$RUNNER_TEMP/signal:/signal:ro" "$CLIENT_IMAGE" \
+            python /signal/connect.py "$PROXY_IP" example.org)" in
+            *" 403 "*) ;;
+            *) echo "::error file=$code::hermes was allowed the temporary domain example.org, which is smith's alone (#288)"; status=1 ;;
+          esac
           if ! journal | grep -q '^INFO approved domain=example.org expires='; then
             echo "::error file=$code::the approval is not in the journal of approval-bot.service"
             status=1
@@ -2191,9 +2220,12 @@ jobs:
       # (ADR-0082), the WireGuard peer check and client script (ADR-0083),
       # the check of the shared Traefik's routes (ADR-0084), which the
       # Traefik config check runs on the files the deploy renders, and the
-      # check of the merges to main of the pilot repositories (ADR-0086).
+      # check of the merges to main of the pilot repositories (ADR-0086), and
+      # the collector of Hermes's heartbeat and spend (ADR-0094).
       # All pin the same tools: pip fails if they drift apart.
-      PROJECTS: control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard network/routes monitoring/pilot-merges
+      PROJECTS: >-
+        control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard
+        network/routes monitoring/pilot-merges ai/hermes-metrics
     steps:
       - uses: actions/checkout@v7.0.1
       # Debian 13, the template of every LXC, ships Python 3.13 (ADR-0028).
@@ -2205,7 +2237,7 @@ jobs:
           pip install -r control/agent/requirements-dev.txt -r network/approval-bot/requirements-dev.txt
           -r ai/smith/daemon/requirements-dev.txt -r network/tailscale/requirements-dev.txt
           -r network/wireguard/requirements-dev.txt -r network/routes/requirements-dev.txt
-          -r monitoring/pilot-merges/requirements-dev.txt
+          -r monitoring/pilot-merges/requirements-dev.txt -r ai/hermes-metrics/requirements-dev.txt
       # Lint, formatting and tests of every project, each run in its own
       # folder so it reads its own pyproject.toml.
       - name: Lint
