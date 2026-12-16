@@ -949,6 +949,7 @@ jobs:
           # smith keeps exactly its hosts: OpenAI is not one of them.
           expect "$SMITH_IP" api.openai.com 403
           expect "$OTHER_IP" api.github.com 403
+          expect "$OTHER_IP" api.telegram.org 403
           # The registry port tunnels each client's own registry hosts and
           # nothing else (ADR-0073): GHCR for smith, Docker Hub for hermes.
           registry="$PROXY_IP:3129"

@@ -34,8 +34,12 @@ groups:
       # Tokens of a model with no price in Git: the budget alert cannot count
       # them, so any use of one alerts. Hermes v1.0.4 prices no model it does
       # not know, and models.dev is unreachable from the LXC (ADR-0094).
+      # The second line covers a counter that first appears above zero, which
+      # increase() cannot see: it fires until the series is an hour old.
       - alert: HermesSpendUnpriced
         expr: >-
           increase(hermes_unpriced_tokens_total{job="alloy", instance="hermes"}[1h]) > 0
+          or (hermes_unpriced_tokens_total{job="alloy", instance="hermes"} > 0
+          unless hermes_unpriced_tokens_total{job="alloy", instance="hermes"} offset 1h)
         annotations:
           summary: "Hermes has used tokens of a model without a price, which the budget alert cannot count"

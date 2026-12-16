@@ -150,6 +150,23 @@ tests:
             exp_annotations:
               summary: Hermes has used tokens of a model without a price, which the budget alert cannot count
 
+  # The counter first appears already above zero, as when the database and
+  # the first use of an unpriced model come within one run of the collector:
+  # increase() has no earlier sample, but the alert still fires.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_unpriced_tokens_total{job="alloy", instance="hermes"}'
+        values: "_x10 500x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HermesSpendUnpriced
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes has used tokens of a model without a price, which the budget alert cannot count
+
   # The same counter flat at 100: the increase is 0, and no alert.
   - interval: 1m
     input_series:

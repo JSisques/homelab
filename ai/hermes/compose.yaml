@@ -30,7 +30,9 @@ services:
       # proxy denies: only api.telegram.org, through the proxy.
       HERMES_TELEGRAM_DISABLE_FALLBACK_IPS: "true"
     # The image's own entrypoint, after the secrets are renamed: it starts
-    # s6-overlay as PID 1, which supervises the gateway.
+    # s6-overlay as PID 1, which supervises the gateway. Every other secret
+    # of the LXC is unset here: a key added to its `secrets` in ai/lxc.yaml
+    # must be added to this list too, or Hermes receives it.
     entrypoint:
       - /bin/sh
       - -c
