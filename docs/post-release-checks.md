@@ -180,7 +180,7 @@ Details: [domains/monitoring.md](domains/monitoring.md#pilot-repositories-alerts
 
 ### VM of Proxmox Backup Server ([#284](https://github.com/JSisques/homelab/issues/284))
 
-Before the release is deployed, give the OpenTofu role `VM.Config.HWType` on the host, as `root`, or its `tofu apply` fails creating the VM and is retried on every run ([Create the Proxmox API token](domains/platform.md#create-the-proxmox-api-token)):
+Before the release is deployed, give the OpenTofu role `VM.Config.HWType` on the host, as `root`, or its `tofu apply` fails creating the VM and is retried on every run ([Create the Proxmox API token](domains/platform.md#create-the-proxmox-api-token)). Done on 2026-12-16, through the Proxmox API as `root@pam`; the second command confirms it:
 
 ```bash
 ssh root@192.168.0.200 'pveum role modify HomelabOpenTofu -privs VM.Config.HWType -append 1'
