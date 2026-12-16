@@ -10,9 +10,30 @@
 mock_provider "proxmox" {}
 mock_provider "tailscale" {}
 
-# Every */lxc.yaml in the repository passes the inventory rules (ADR-0025).
+# Every */lxc.yaml and */vm.yaml in the repository passes the inventory rules
+# (ADR-0025, ADR-0092).
 run "repository_inventories" {
   command = plan
+
+  # vm.tf wires storage/vm.yaml to the VM base module: the root plan creates
+  # the pbs VM with the size of ADR-0092.
+  assert {
+    condition     = keys(module.vm) == ["pbs"]
+    error_message = "The root plan must create one VM per entry of every vm.yaml: only pbs."
+  }
+
+  assert {
+    condition = module.vm["pbs"].planned == {
+      vm_id        = 211
+      name         = "pbs"
+      cores        = 2
+      memory       = 4096
+      floating     = 0
+      disk_size    = 32
+      datastore_id = "local-lvm"
+    }
+    error_message = "The root plan must create the pbs VM as VMID 211, with 2 cores, 4096 MiB without ballooning and a 32 GB disk on local-lvm (ADR-0092)."
+  }
 }
 
 # The tailnet policy is the file in Git (ADR-0082), and the split DNS resolves

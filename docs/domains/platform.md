@@ -445,7 +445,7 @@ Every LXC is defined in its domain's `<domain>/lxc.yaml` and created, empty, by 
 | [`lxc.tf`](../../lxc.tf) | Reads every inventory and creates one container per LXC, as `module.lxc["<name>"]` |
 | [`platform/lxc-inventory/main.tf`](../../platform/lxc-inventory/main.tf) | Collects every `*/lxc.yaml` with `fileset` and `yamldecode`, and stops the plan if an inventory breaks the rules below |
 | [`platform/lxc/main.tf`](../../platform/lxc/main.tf) | The base module: one container |
-| [`platform/lxc/tests/`](../../platform/lxc/tests/) | `tofu test` files and the fixture inventories they read. The fixtures are one folder deeper than a domain, so the root module never reads them |
+| [`platform/lxc/tests/`](../../platform/lxc/tests/) | `tofu test` files and the fixture inventories they read. The fixtures are one folder deeper than a domain, so the root module never reads them. A refused fixture's run asserts which check refused it, through the inventory module's `problems` output |
 
 ### Define an LXC
 
@@ -472,7 +472,7 @@ OpenTofu builds the container from the first five keys and `firewall`; all but `
 
 - a required key is missing, or `disk` is not a whole number of GB;
 - `secrets` is not a list of `.env` key names, or names a key that is not in [`.env.example`](../../.env.example) as a `KEY=` line ([ADR-0034](../decisions/0034-per-lxc-secrets.md));
-- a name, IP address or VMID is used twice, in one file or across files, `vm.yaml` files included ([VM base module](#vm-base-module));
+- a name is used in two files, or an IP address or VMID is used twice, in one file or across files, `vm.yaml` files included ([VM base module](#vm-base-module)). A name repeated in one file is not refused: YAML keeps only its last entry, and the earlier one is silently dropped;
 - an address is outside `192.168.0.201` – `192.168.0.250` ([ADR-0022](../decisions/0022-ip-addressing-plan.md));
 - the VMID is not the last octet of the address;
 - `firewall` is not the shape below, a rule's address is not an IPv4 address or network, or its port is not a number from 1 to 65535.
@@ -575,7 +575,7 @@ all:
       disk: 32       # GB, required: a VM has no default
 ```
 
-Every key is required; any other host variable is ignored by OpenTofu. Every plan, and the `OpenTofu` CI check, fails when a key is missing or not a number, `disk` is not a whole number of GB, or the VM breaks a rule of [Define an LXC](#define-an-lxc) that reads the address and the VMID: a name, address or VMID used twice across every `lxc.yaml` and `vm.yaml`, an address outside `192.168.0.201` – `192.168.0.250`, or a VMID that is not the last octet of the address. The error names the file, so it shows which is the VM: `A VMID is used twice: 205: web (web/lxc.yaml), backup (storage/vm.yaml).`
+Every key is required; any other host variable is ignored by OpenTofu. Every plan, and the `OpenTofu` CI check, fails when a key is missing or not a number, `disk` is not a whole number of GB, or the VM breaks a rule of [Define an LXC](#define-an-lxc) that reads the address and the VMID: a name used in two files, or an address or VMID used twice, across every `lxc.yaml` and `vm.yaml`, an address outside `192.168.0.201` – `192.168.0.250`, or a VMID that is not the last octet of the address. The error names the file, so it shows which is the VM: `A VMID is used twice: 205: web (web/lxc.yaml), backup (storage/vm.yaml).`
 
 ### VM settings
 

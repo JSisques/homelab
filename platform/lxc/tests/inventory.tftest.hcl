@@ -691,9 +691,16 @@ run "vm_and_lxc_share_a_name" {
   }
 
   expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.duplicate_names == ["web: web/lxc.yaml, store/vm.yaml"]
+    error_message = "An LXC and a VM with one name must be refused by the name check."
+  }
 }
 
-# A VM and an LXC share an address (ADR-0092).
+# A VM and an LXC share an address (ADR-0092). Two machines on one address
+# cannot both have the VMID of its last octet, so the VMID check fires too:
+# the assert names the address check.
 run "vm_and_lxc_share_an_address" {
   command = plan
 
@@ -706,9 +713,15 @@ run "vm_and_lxc_share_an_address" {
   }
 
   expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.duplicate_ips == ["192.168.0.205: web (web/lxc.yaml), backup (store/vm.yaml)"]
+    error_message = "An LXC and a VM on one address must be refused by the address check."
+  }
 }
 
-# A VM and an LXC share a VMID (ADR-0092).
+# A VM and an LXC share a VMID (ADR-0092). As above, the VMID of one of them
+# is not its last octet: the assert names the VMID check.
 run "vm_and_lxc_share_a_vmid" {
   command = plan
 
@@ -721,6 +734,11 @@ run "vm_and_lxc_share_a_vmid" {
   }
 
   expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.duplicate_vmids == ["205: web (web/lxc.yaml), backup (store/vm.yaml)"]
+    error_message = "An LXC and a VM with one VMID must be refused by the VMID check."
+  }
 }
 
 # The VMID of a VM is not the last octet of its address (ADR-0022, ADR-0092).
@@ -736,6 +754,11 @@ run "vm_vmid_not_the_last_octet" {
   }
 
   expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.vmid_mismatch == ["backup (store/vm.yaml): VMID 211, address 192.168.0.212"]
+    error_message = "A VM whose VMID is not its last octet must be refused by the octet check."
+  }
 }
 
 # A VM outside 192.168.0.201 - 192.168.0.250 (ADR-0022).
@@ -751,6 +774,11 @@ run "vm_address_outside_the_homelab_block" {
   }
 
   expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.outside_block == ["backup (store/vm.yaml): 192.168.0.100"]
+    error_message = "A VM outside the homelab block must be refused by the block check."
+  }
 }
 
 # A VM without disk: unlike an LXC, a VM has no default size.
@@ -766,6 +794,11 @@ run "vm_missing_key" {
   }
 
   expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.incomplete_vms == ["backup (store/vm.yaml)"]
+    error_message = "A VM without disk must be refused as incomplete."
+  }
 }
 
 # The disk of a VM in whole GB, as for an LXC.
@@ -781,6 +814,11 @@ run "vm_disk_not_a_whole_number_of_gb" {
   }
 
   expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.invalid_disk == ["backup (store/vm.yaml)"]
+    error_message = "A VM disk of 32.5 GB must be refused by the disk check."
+  }
 }
 
 # The same VM name in two vm.yaml files.
@@ -796,6 +834,11 @@ run "vm_name_in_two_vm_files" {
   }
 
   expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.duplicate_names == ["pbs: backup/vm.yaml, store/vm.yaml"]
+    error_message = "One VM name in two vm.yaml files must be refused by the name check."
+  }
 }
 
 # A VM disk of 0 GB.
@@ -811,9 +854,15 @@ run "vm_disk_zero" {
   }
 
   expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.invalid_disk == ["pbs (store/vm.yaml)"]
+    error_message = "A VM disk of 0 GB must be refused by the disk check."
+  }
 }
 
-# Two VMs of one vm.yaml share an address.
+# Two VMs of one vm.yaml share an address. The VMID of one is not its last
+# octet: the assert names the address check.
 run "two_vms_share_an_address" {
   command = plan
 
@@ -826,4 +875,9 @@ run "two_vms_share_an_address" {
   }
 
   expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.duplicate_ips == ["192.168.0.211: pbs (store/vm.yaml), pbs2 (store/vm.yaml)"]
+    error_message = "Two VMs on one address must be refused by the address check."
+  }
 }

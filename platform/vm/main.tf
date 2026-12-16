@@ -93,3 +93,18 @@ resource "proxmox_virtual_environment_vm" "this" {
     model  = "virtio"
   }
 }
+
+# Read by the root module's tests, which cannot see a resource inside a
+# module: what the plan gives the VM, from the resource itself.
+output "planned" {
+  description = "The VMID, name, cores, memory, ballooning floor and system disk the plan gives the VM."
+  value = {
+    vm_id        = proxmox_virtual_environment_vm.this.vm_id
+    name         = proxmox_virtual_environment_vm.this.name
+    cores        = proxmox_virtual_environment_vm.this.cpu[0].cores
+    memory       = proxmox_virtual_environment_vm.this.memory[0].dedicated
+    floating     = proxmox_virtual_environment_vm.this.memory[0].floating
+    disk_size    = proxmox_virtual_environment_vm.this.disk[0].size
+    datastore_id = proxmox_virtual_environment_vm.this.disk[0].datastore_id
+  }
+}

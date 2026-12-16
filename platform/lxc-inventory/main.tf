@@ -190,6 +190,26 @@ output "secrets" {
   }
 }
 
+# Read only by the tests, which assert which check refuses a fixture: a plan
+# refused by any precondition of hosts satisfies expect_failures alone. Each
+# list is what the precondition of the same name reports.
+output "problems" {
+  description = "What each check of hosts finds, by check; every list is empty when the inventories pass."
+  value = {
+    incomplete         = local.incomplete
+    incomplete_vms     = local.incomplete_vms
+    invalid_disk       = local.invalid_disk
+    invalid_firewalls  = local.invalid_firewalls
+    duplicate_names    = local.duplicate_names
+    duplicate_ips      = local.duplicate_ips
+    duplicate_vmids    = local.duplicate_vmids
+    outside_block      = local.outside_block
+    vmid_mismatch      = local.vmid_mismatch
+    invalid_secrets    = local.invalid_secrets
+    undeclared_secrets = local.undeclared_secrets
+  }
+}
+
 output "vms" {
   description = "Every VM, by name, with its domain, vmid, ip, cores, memory and disk. The checks over both files are on hosts."
   value       = { for name, vms in local.vm_by_name : name => vms[0] }
