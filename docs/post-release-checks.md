@@ -200,9 +200,13 @@ Details: [domains/platform.md](domains/platform.md#vm-base-module).
 
 ### Service backups ([#286](https://github.com/JSisques/homelab/issues/286))
 
-Before the release is deployed: create the bucket and its IAM user, the key pair of `backup-test` and `PBS_SERVICE_BACKUP_PASSWORD`, and set them, `PBS_ENCRYPTION_KEY` included, in the `.env` of the deploy agent and the password manager ([Create the service backup bucket](domains/storage.md#create-the-service-backup-bucket), [Before the first deploy](domains/storage.md#before-the-first-deploy)). Proxmox Backup Server must be installed, with its NAS share.
+Before the release is deployed: create the bucket and its IAM user, the key pair of `backup-test` and `PBS_SERVICE_BACKUP_PASSWORD`, and set them, `PBS_ENCRYPTION_KEY` included, in the `.env` of the deploy agent and the password manager ([Create the service backup bucket](domains/storage.md#create-the-service-backup-bucket), [Before the first deploy](domains/storage.md#before-the-first-deploy)). Done on 2026-12-16: the bucket, the IAM user and its key, and the four keys in `/etc/deploy-agent/.env`.
 
-- [ ] The test service is backed up to both copies on the deploy, and its metrics appear: `ServiceBackupStale` is inactive once the first copy to Proxmox Backup Server has been retried after `pbs.yaml` ([Check the service backup acceptance criteria](domains/storage.md#check-the-service-backup-acceptance-criteria)).
+Until Proxmox Backup Server is installed and Git has its fingerprint, only the S3 copy runs, and `ServiceBackupStale` fires for `copy="pbs"`.
+
+- [ ] The S3 copy of the test service runs on the deploy, and its metric appears ([Check the service backup acceptance criteria](domains/storage.md#check-the-service-backup-acceptance-criteria)).
+- [ ] Once Proxmox Backup Server is installed ([Install Proxmox Backup Server](domains/storage.md#install-proxmox-backup-server)), the next deploy prints `Set service_backup_pbs_fingerprint ... to <fingerprint>` in the journal of the deploy agent, at `Print the fingerprint Git does not have yet` of `pbs.yaml`. Set it in [`platform/roles/service_backup/defaults/main.yaml`](../platform/roles/service_backup/defaults/main.yaml) and release it ([Service backups](domains/storage.md#service-backups)).
+- [ ] With that release, the test service is backed up to both copies, and `ServiceBackupStale` is inactive once the first copy to Proxmox Backup Server has been retried after `pbs.yaml`.
 - [ ] The LXC `backup-test` holds no age identity, and its S3 copy is age's.
 - [ ] Both copies are restored on the laptop, and the canary is the one `backup_test` writes ([Restore](domains/storage.md#restore)).
 - [ ] The next night, both copies run at 02:30 by their timers, and a second snapshot is in `host/backup-test`.
