@@ -151,6 +151,13 @@ Before the release: the four `HERMES_` keys of [Hermes secrets](domains/ai.md#he
 - [ ] `HermesHeartbeatStale`, `HermesBudget`, `HermesSpendUnpriced` and `HostMemoryHigh` are loaded and inactive, and the `Hermes` dashboard shows the heartbeat and, after a message, the spend of the day.
 - [ ] Hermes cannot reach anything but its own hosts: from the LXC, `api.openai.com` through the proxy is tunneled and `api.github.com` is answered `403`.
 - [ ] The morning after the release, both copies of hermes succeeded, and `ServiceBackupStale` is inactive for it.
+- [ ] Once Hermes answers, delete the copy of the `.env` saved before the Hermes keys were added to the control LXC:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 201 -- rm /etc/deploy-agent/.env.bak-hermes'
+  ssh root@192.168.0.200 'pct exec 201 -- ls -A /etc/deploy-agent/'   # no .env.bak-hermes
+  ```
+
 - [ ] Restore drill: restore `/var/lib/hermes` from Proxmox Backup Server and from S3 to the laptop, with `HERMES_BACKUP_AGE_IDENTITY` for the S3 copy; restore the S3 copy into the LXC; Hermes still remembers what the owner told it before the backup.
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-acceptance-criteria) and [Hermes backup](domains/ai.md#hermes-backup).
