@@ -1,8 +1,8 @@
 """Ansible callback that publishes the state of each LXC of the running playbook to the
 deploy agent's progress (ADR-0088).
 
-The agent enables it for platform/host/host.yaml, platform/base.yaml and
-platform/services.yaml, with the environment progress.ansible_env sets. It only publishes:
+The agent enables it for platform/host/host.yaml, platform/base.yaml,
+platform/services.yaml and storage/pbs/pbs.yaml, with the environment progress.ansible_env sets. It only publishes:
 the output stays that of Ansible's default callback, and a playbook run outside a deploy, or
 a progress that cannot be written, runs as it would without it. Ansible turns an error in a
 method into a warning, but stops the playbook when a plugin cannot be loaded, so a missing

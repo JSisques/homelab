@@ -1,0 +1,217 @@
+# Configuration of Proxmox Backup Server, the VM pbs (ADR-0091, ADR-0092),
+# after its unattended installation (docs/domains/storage.md). Every task is
+# idempotent: a second run reports no changes. The deploy agent runs it on
+# every release; until the VM is installed it ends without a change.
+- name: Configure Proxmox Backup Server
+  hosts: pbs
+  # Facts need SSH, which an empty VM does not answer yet.
+  gather_facts: false
+  vars:
+    pbs_password: "{{ lookup('ansible.builtin.env', 'PBS_ROOT_PASSWORD') }}"
+    # The share pbs of the NAS, exported over NFS to this VM only: no PC can
+    # mount it (ADR-0092). The datastore is a folder inside the share, so
+    # while the share is not mounted the folder is missing, and nothing is
+    # written to the VM's own disk instead.
+    pbs_nfs_export: 192.168.0.111:/pbs
+    pbs_mount: /mnt/datastore/nas
+    pbs_datastore: nas
+    pbs_datastore_path: "{{ pbs_mount }}/datastore"
+    # Garbage collection frees the chunks the prune job leaves unused, after
+    # it, every day.
+    pbs_datastore_options:
+      gc-schedule: "05:30"
+    # Retention of ADR-0091: the last 7 daily, 4 weekly and 6 monthly
+    # backups, pruned every day after the nightly backups.
+    pbs_prune_job_id: daily
+    pbs_prune_job:
+      store: "{{ pbs_datastore }}"
+      schedule: "05:00"
+      keep-daily: 7
+      keep-weekly: 4
+      keep-monthly: 6
+    # The weekly verify job of ADR-0091, on Sunday: the host reboots on
+    # Saturday at 04:00 (ADR-0016).
+    pbs_verify_job_id: weekly
+    pbs_verify_job:
+      store: "{{ pbs_datastore }}"
+      schedule: sun 06:00
+  tasks:
+    # Read-only, so it also runs with --check.
+    - name: Check whether the VM answers on SSH
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 22
+        timeout: 10
+      delegate_to: localhost
+      register: pbs_ssh
+      failed_when: false
+      check_mode: false
+
+    - name: Stop here while Proxmox Backup Server is not installed
+      ansible.builtin.meta: end_host
+      # A timeout returns no state.
+      when: pbs_ssh.state | default('') != 'started'
+
+    # Checked before any change, so a missing key never leaves the VM half
+    # configured.
+    - name: Check the root password is in the .env
+      ansible.builtin.assert:
+        that: pbs_password | length > 0
+        fail_msg: PBS_ROOT_PASSWORD must be set in the .env
+        quiet: true
+
+    - name: Gather facts
+      ansible.builtin.setup:
+
+    # The enterprise repository needs a subscription; without one,
+    # `apt update` fails on it with 401 Unauthorized.
+    - name: Disable the pbs-enterprise repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/pbs-enterprise.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: https://enterprise.proxmox.com/debian/pbs
+          Suites: trixie
+          Components: pbs-enterprise
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+          Enabled: false
+
+    - name: Enable the pbs-no-subscription repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/proxmox.sources
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: http://download.proxmox.com/debian/pbs
+          Suites: trixie
+          Components: pbs-no-subscription
+          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+
+    # Never reboots, as the host (ADR-0016). The apt module answers every
+    # package question with its default, keeping the current configuration
+    # files.
+    - name: Install package updates
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+
+    - name: Install the NFS client
+      ansible.builtin.apt:
+        name: nfs-common
+
+    # A systemd mount unit, named after its path, mounts the share at every
+    # boot once the network is up, before the backup proxy starts. "hard"
+    # makes a write wait for the NAS instead of failing half a chunk.
+    - name: Install the datastore mount unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/mnt-datastore-nas.mount
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Proxmox Backup Server datastore on the NAS (ADR-0092)
+          Wants=network-online.target
+          After=network-online.target
+          Before=proxmox-backup-proxy.service
+
+          [Mount]
+          What={{ pbs_nfs_export }}
+          Where={{ pbs_mount }}
+          Type=nfs
+          Options=hard,noatime,_netdev
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Mount the datastore share, now and at every boot
+      ansible.builtin.systemd_service:
+        name: mnt-datastore-nas.mount
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    # Read-only, so it also runs with --check.
+    - name: Read the datastores
+      ansible.builtin.command: proxmox-backup-manager datastore list --output-format json
+      register: pbs_datastores
+      changed_when: false
+      check_mode: false
+
+    # A datastore left on the NAS by an earlier installation of the VM is
+    # reused, with its backups, instead of refused.
+    - name: Check whether the share already holds a datastore
+      ansible.builtin.stat:
+        path: "{{ pbs_datastore_path }}/.chunks"
+      register: pbs_chunks
+
+    - name: Create the datastore
+      ansible.builtin.command:
+        argv: >-
+          {{ ['proxmox-backup-manager', 'datastore', 'create', pbs_datastore, pbs_datastore_path]
+          + (['--reuse-datastore', 'true'] if pbs_chunks.stat.exists else []) }}
+      when: pbs_datastore not in (pbs_datastores.stdout | from_json | map(attribute='name') | list)
+      changed_when: true
+
+    - name: Read the datastore
+      ansible.builtin.command: proxmox-backup-manager datastore show {{ pbs_datastore }} --output-format json
+      register: pbs_datastore_config
+      changed_when: false
+      check_mode: false
+      # Missing only in a --check run that did not create it.
+      failed_when: false
+
+    - name: Set the garbage collection schedule
+      ansible.builtin.command:
+        argv: "{{ ['proxmox-backup-manager', 'datastore', 'update', pbs_datastore] + pbs_options }}"
+      vars:
+        pbs_options: >-
+          {{ pbs_datastore_options | dict2items | map(attribute='key') | map('regex_replace', '^', '--')
+          | zip(pbs_datastore_options.values() | map('string')) | flatten }}
+        pbs_current: "{{ pbs_datastore_config.stdout | default('{}', true) | from_json }}"
+      when: >-
+        pbs_datastore_config.rc == 0 and
+        pbs_current | dict2items | selectattr('key', 'in', pbs_datastore_options) | items2dict
+        != pbs_datastore_options
+      changed_when: true
+
+    # Read-only, so it also runs with --check.
+    - name: Read the prune and verify jobs
+      ansible.builtin.command: proxmox-backup-manager {{ item }} list --output-format json
+      loop:
+        - prune-job
+        - verify-job
+      register: pbs_jobs
+      changed_when: false
+      check_mode: false
+
+    # Each job is created when missing and updated when a setting differs
+    # from Git. A setting added by hand that Git does not name is left as is.
+    - name: Create or update the prune and verify jobs
+      ansible.builtin.command:
+        argv: "{{ ['proxmox-backup-manager', item.kind, 'update' if item.current else 'create', item.id] + pbs_options }}"
+      vars:
+        pbs_options: >-
+          {{ item.desired | dict2items | map(attribute='key') | map('regex_replace', '^', '--')
+          | zip(item.desired.values() | map('string')) | flatten }}
+      loop:
+        - kind: prune-job
+          id: "{{ pbs_prune_job_id }}"
+          desired: "{{ pbs_prune_job }}"
+          current: "{{ pbs_jobs.results[0].stdout | from_json | selectattr('id', 'eq', pbs_prune_job_id) | first | default({}) }}"
+        - kind: verify-job
+          id: "{{ pbs_verify_job_id }}"
+          desired: "{{ pbs_verify_job }}"
+          current: "{{ pbs_jobs.results[1].stdout | from_json | selectattr('id', 'eq', pbs_verify_job_id) | first | default({}) }}"
+      loop_control:
+        label: "{{ item.kind }} {{ item.id }}"
+      when: item.current | dict2items | selectattr('key', 'in', item.desired) | items2dict != item.desired
+      changed_when: true
+
+    # Grafana Alloy, with the same role and settings as the host and every
+    # LXC (ADR-0048), by path: platform/roles is not on Ansible's role search
+    # path from storage/pbs/. Its logs and metrics carry instance="pbs".
+    - name: Apply the Alloy role # noqa: role-name[path]
+      ansible.builtin.include_role:
+        name: ../../platform/roles/alloy

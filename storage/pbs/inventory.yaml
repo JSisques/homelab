@@ -1,0 +1,13 @@
+# Proxmox Backup Server, the VM pbs of storage/vm.yaml (ADR-0092). Ansible
+# connects as root with the password from the .env, as to the host
+# (platform/host/inventory.yaml); the installer sets no SSH key.
+all:
+  hosts:
+    pbs:
+      ansible_host: 192.168.0.211
+      ansible_user: root
+      ansible_python_interpreter: /usr/bin/python3
+      ansible_password: "{{ lookup('ansible.builtin.env', 'PBS_ROOT_PASSWORD') }}"
+      # The first connection records the host key instead of asking for it;
+      # a later change of key still fails.
+      ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new

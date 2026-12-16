@@ -30,6 +30,10 @@ HOST_PLAYBOOK = "platform/host/host.yaml"
 BASE_PLAYBOOK = "platform/base.yaml"
 # The Compose project of every LXC that has one (ADR-0048).
 SERVICES_PLAYBOOK = "platform/services.yaml"
+# Proxmox Backup Server, the VM pbs, reached over SSH as the host is (ADR-0092). The
+# playbook ends without a change while the VM does not answer, before it is installed.
+PBS_INVENTORY = "storage/pbs/inventory.yaml"
+PBS_PLAYBOOK = "storage/pbs/pbs.yaml"
 # Every domain inventory; platform/lxc/tests holds fixtures one level deeper.
 LXC_INVENTORIES = "*/lxc.yaml"
 
@@ -222,6 +226,7 @@ def _configure(
         (HOST_PLAYBOOK, [HOST_INVENTORY]),
         (BASE_PLAYBOOK, lxc_inventories),
         (SERVICES_PLAYBOOK, lxc_inventories),
+        (PBS_PLAYBOOK, [PBS_INVENTORY]),
     ):
         command = [
             *ANSIBLE_PLAYBOOK,

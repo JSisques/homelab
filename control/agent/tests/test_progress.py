@@ -24,6 +24,8 @@ STEPS = [
     "base.yaml",
     "services.yaml check",
     "services.yaml",
+    "pbs.yaml check",
+    "pbs.yaml",
     "health check",
 ]
 # The step each tool call of a deploy runs in.
@@ -40,6 +42,8 @@ TOOL_STEPS = [
     ("ansible-playbook", "base.yaml"),
     ("ansible-playbook --check", "services.yaml check"),
     ("ansible-playbook services", "services.yaml"),
+    ("ansible-playbook --check", "pbs.yaml check"),
+    ("ansible-playbook", "pbs.yaml"),
     ("ansible-playbook health", "health check"),
 ]
 
