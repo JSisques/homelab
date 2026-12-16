@@ -1,0 +1,24 @@
+# Service backup alerts (ADR-0091), from the metric the service-backup script
+# writes in each LXC that backs up its data, one series per copy, once that
+# copy succeeds. Tested by monitoring/tests/service-backup.yaml. See
+# docs/domains/monitoring.md.
+groups:
+  - name: service-backup
+    rules:
+      # Each copy runs once a day, so its last success is never older than
+      # 24 hours plus the time a backup takes; 26 hours leaves two for it.
+      # The first line covers every LXC that ever published the metric.
+      #
+      # A metric that is missing, before the first backup of a copy, or while
+      # the LXC is not scraped, also fires: absent() cannot know which LXC
+      # back up their data, so each one adds a line per copy below, as
+      # docs/domains/storage.md#back-up-a-service says. The 5 minutes keep a
+      # Prometheus restart or one missed scrape from firing it.
+      - alert: ServiceBackupStale
+        expr: >-
+          time() - service_backup_last_success_timestamp_seconds{job="alloy"} > 26 * 3600
+          or absent(service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"})
+          or absent(service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"})
+        for: 5m
+        annotations:
+          summary: "The last backup of {{ $labels.instance }} to {{ $labels.copy }} is over 26 hours old, or its metric is missing"

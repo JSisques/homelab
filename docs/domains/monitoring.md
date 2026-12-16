@@ -623,6 +623,18 @@ The backup runs once a day, so a healthy last success is never older than 24 hou
 
 Its unit tests, [`monitoring/tests/backup.yaml`](../../monitoring/tests/backup.yaml), cover a backup that ages past 26 hours, firing only 5 minutes after, a daily backup and one 25 hours late that never fire, a late backup that resolves it, and a missing metric.
 
+## Service backup alert
+
+Prometheus alerts when a copy of the data of a service has not succeeded for over a day ([ADR-0091](../decisions/0091-service-data-backups.md)), from the metric `service-backup` writes in each LXC that backs up its data, one series per copy, once that copy succeeds ([Service backups](storage.md#service-backups)). The rule is in [`rules/service-backup.yaml`](../../monitoring/monitoring/prometheus/rules/service-backup.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC, and `copy`, `pbs` or `s3`.
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `ServiceBackupStale` | `time() - service_backup_last_success_timestamp_seconds{job="alloy"} > 26 * 3600`, or `absent()` of the series of each LXC and copy, which the rule names one by one | 5 minutes | A copy has not succeeded for over 26 hours: its timer stopped, or every run fails, such as with the NAS or Proxmox Backup Server down, a fingerprint that changed, or a revoked access key. Also when the metric of a copy is missing, before its first success or while the LXC is not scraped. The next success of that copy resolves it |
+
+`absent()` cannot know which LXC back up their data, so each one adds its two lines to the rule, and the `Service backup` CI check fails when an LXC that lists the `service_backup` role has not ([Back up a service](storage.md#back-up-a-service)). A failed copy runs again every 15 minutes, so the alert fires only when a copy keeps failing.
+
+Its unit tests, [`monitoring/tests/service-backup.yaml`](../../monitoring/tests/service-backup.yaml), cover a copy that ages past 26 hours while the other stays fresh, firing only 5 minutes after and only for that copy, a daily backup and one 25 hours late that never fire, a late backup that resolves it, one copy that never succeeded, and both metrics missing.
+
 ## Certificate alert
 
 Prometheus alerts when a certificate the [blackbox exporter](#checks) verifies is about to expire, such as Engram's ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)), from the expiry each `http_2xx` check reads. It also covers the wildcard the [shared Traefik](network.md#traefik) serves: the probes of its routes and of the homepage ([#215](https://github.com/JSisques/homelab/issues/215)) verify that certificate. The rule is in [`rules/certificates.yaml`](../../monitoring/monitoring/prometheus/rules/certificates.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the URL, `module`, and `service`, the probed host.

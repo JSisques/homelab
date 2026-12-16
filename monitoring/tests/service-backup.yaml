@@ -1,0 +1,119 @@
+# Unit tests of monitoring/monitoring/prometheus/rules/service-backup.yaml,
+# run by the Prometheus config CI check with promtool test rules. Outside
+# monitoring/monitoring/, so they are not deployed to the LXC.
+#
+# time() starts at 0 in every test, so a timestamp of 0 means "the last
+# backup of the copy succeeded when the test began". 26 hours are 1560
+# minutes.
+rule_files:
+  - ../monitoring/prometheus/rules/service-backup.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A copy that is never refreshed fires once it is over 26 hours old and has
+  # been for 5 more minutes, and not before. The other copy, refreshed every
+  # day, does not.
+  - interval: 1m
+    input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
+        values: "0x1600"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
+        values: "0x1439 86400x200"
+    alert_rule_test:
+      - eval_time: 1560m
+        alertname: ServiceBackupStale
+        exp_alerts: []
+      - eval_time: 1565m
+        alertname: ServiceBackupStale
+        exp_alerts: []
+      - eval_time: 1566m
+        alertname: ServiceBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: backup-test
+              copy: pbs
+            exp_annotations:
+              summary: The last backup of backup-test to pbs is over 26 hours old, or its metric is missing
+
+  # A backup every 24 hours never fires, nor one that ends 25 hours after the
+  # previous one, as a run after a boot that missed its slot.
+  - interval: 1m
+    input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
+        values: "0x1439 86400x59 90000x1500"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
+        values: "0x1439 86400x59 90000x1500"
+    alert_rule_test:
+      - eval_time: 1500m
+        alertname: ServiceBackupStale
+        exp_alerts: []
+      - eval_time: 2900m
+        alertname: ServiceBackupStale
+        exp_alerts: []
+
+  # A late backup resolves the alert at once.
+  - interval: 1m
+    input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
+        values: "0x1579 96000x20"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
+        values: "0x1439 86400x200"
+    alert_rule_test:
+      - eval_time: 1579m
+        alertname: ServiceBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: backup-test
+              copy: s3
+            exp_annotations:
+              summary: The last backup of backup-test to s3 is over 26 hours old, or its metric is missing
+      - eval_time: 1580m
+        alertname: ServiceBackupStale
+        exp_alerts: []
+
+  # One copy has never succeeded, as the first backup to Proxmox Backup
+  # Server while its user does not exist yet: its metric is missing, and it
+  # fires for that copy alone, after 5 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
+        values: "0x10"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ServiceBackupStale
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ServiceBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: backup-test
+              copy: pbs
+            exp_annotations:
+              summary: The last backup of backup-test to pbs is over 26 hours old, or its metric is missing
+
+  # Both metrics are missing, as before the first deploy of the LXC or while
+  # it is not scraped: both copies fire.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="alloy", instance="backup-test"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ServiceBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: backup-test
+              copy: pbs
+            exp_annotations:
+              summary: The last backup of backup-test to pbs is over 26 hours old, or its metric is missing
+          - exp_labels:
+              job: alloy
+              instance: backup-test
+              copy: s3
+            exp_annotations:
+              summary: The last backup of backup-test to s3 is over 26 hours old, or its metric is missing
