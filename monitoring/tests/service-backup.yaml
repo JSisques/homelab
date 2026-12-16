@@ -117,3 +117,46 @@ tests:
               copy: s3
             exp_annotations:
               summary: The last backup of backup-test to s3 is over 26 hours old, or its metric is missing
+
+  # A second LXC goes stale while one copy of backup-test never succeeded:
+  # each fires on its own, with its own labels.
+  - interval: 1m
+    input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
+        values: "0x1600"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
+        values: "0+60x1600"
+    alert_rule_test:
+      - eval_time: 1566m
+        alertname: ServiceBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+              copy: s3
+            exp_annotations:
+              summary: The last backup of hermes to s3 is over 26 hours old, or its metric is missing
+          - exp_labels:
+              job: alloy
+              instance: backup-test
+              copy: pbs
+            exp_annotations:
+              summary: The last backup of backup-test to pbs is over 26 hours old, or its metric is missing
+
+  # A series of another job never counts as the LXC's own.
+  - interval: 1m
+    input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="other", instance="backup-test", copy="pbs"}'
+        values: "0+60x20"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
+        values: "0+60x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ServiceBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: backup-test
+              copy: pbs
+            exp_annotations:
+              summary: The last backup of backup-test to pbs is over 26 hours old, or its metric is missing

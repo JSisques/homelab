@@ -224,6 +224,12 @@ age --decrypt --identity "$scratch/identity" "$scratch/backup.tar.age" | tar --e
 ! client grep -rqs AGE-SECRET-KEY- /etc /opt /var/lib /usr/local ||
   fail platform/roles/service_backup/tasks/main.yaml "the LXC holds an age identity, which would decrypt its copies in S3"
 
+# A copy that cannot publish its metric fails, so it is retried and alerts.
+! docker exec -e TEXTFILE_DIR=/nonexistent -e SERVICE_BACKUP_NAME=backup-test -e SERVICE_BACKUP_PATHS="$DATA" \
+  -e SERVICE_BACKUP_RECIPIENT="$recipient" -e SERVICE_BACKUP_BUCKET="$BUCKET" -e AWS_DEFAULT_REGION=eu-south-2 \
+  -e AWS_ENDPOINT_URL=http://s3:9090 "$run_id-client" bash "/repo/$SCRIPT" s3 >/dev/null 2>&1 ||
+  fail "$SCRIPT" "an unwritable textfile directory did not fail the copy"
+
 # A password changed in the .env: the next run sets it on the server, and the
 # backups made with the old one are still the user's.
 password=$(openssl rand -hex 16)

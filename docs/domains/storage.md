@@ -35,7 +35,7 @@ The jobs are read from Git: a job that is missing is created, and a setting that
 | `PBS_ENCRYPTION_KEY` | The client-side encryption key of the backups, as base64 ([Encryption key](#encryption-key)). A secret of every LXC that backs up its data |
 | `PBS_SERVICE_BACKUP_PASSWORD` | Password of `service-backup@pbs`, the user the service backups log in as. `pbs.yaml` sets it on the server, and every LXC that backs up its data declares it. `openssl rand -hex 32` |
 | `SERVICE_BACKUP_AWS_ACCESS_KEY_ID`, `SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY` | Access key of the IAM user `homelab-service-backup` ([Create the service backup bucket](#create-the-service-backup-bucket)). Secrets of every LXC that backs up its data |
-| `<LXC>_BACKUP_AGE_IDENTITY` | The age identity that decrypts the S3 copy of one LXC, `BACKUP_TEST_BACKUP_AGE_IDENTITY` for `backup-test`. Declared by no LXC: OpenTofu refuses one that does. Also in the password manager |
+| `<LXC>_BACKUP_AGE_IDENTITY` | The age identity that decrypts the S3 copy of one LXC, `BACKUP_TEST_BACKUP_AGE_IDENTITY` for `backup-test`. Declared by no LXC: OpenTofu refuses one that does. Only in the laptop's `.env`, not the deploy agent's, and in the password manager |
 
 The script reads the `.env` as shell code, so a password with spaces, `$`, `&` or quotes goes in single quotes: `PBS_ROOT_PASSWORD='...'`.
 
@@ -271,7 +271,7 @@ aws iam create-access-key --user-name homelab-service-backup  # SERVICE_BACKUP_A
 
 ### Before the first deploy
 
-The release that adds the service backups needs, in the `.env` of the deploy agent and the laptop: `PBS_ENCRYPTION_KEY`, `PBS_SERVICE_BACKUP_PASSWORD`, the access key, and `BACKUP_TEST_BACKUP_AGE_IDENTITY`; and in Git, the recipient of `backup-test` and the server's fingerprint. The role stops the deploy of an LXC whose keys are empty, or whose recipient or fingerprint is not set.
+The release that adds the service backups needs, in the `.env` of the deploy agent and the laptop: `PBS_ENCRYPTION_KEY`, `PBS_SERVICE_BACKUP_PASSWORD` and the access key. `BACKUP_TEST_BACKUP_AGE_IDENTITY` goes only in the laptop's `.env` and the password manager: only a restore reads it, and the control LXC would hold it for nothing. And in Git, the recipient of `backup-test` and the server's fingerprint. The role stops the deploy of an LXC whose keys are empty, or whose recipient or fingerprint is not set.
 
 ### Restore
 

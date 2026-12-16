@@ -29,7 +29,7 @@ all:
       # The public age key its S3 copy is encrypted for. Not a secret: the
       # identity that decrypts is BACKUP_TEST_BACKUP_AGE_IDENTITY in the .env,
       # which no LXC receives (docs/domains/storage.md#service-backups).
-      service_backup_recipient: age1REPLACE
+      service_backup_recipient: age1clz4c6c762sjcff00rcr7l79hq6jgmyyxdlsm6ncrgfyznnp5czqh8ynvz
       # The Proxmox firewall (ADR-0065): nothing reaches it, besides
       # Prometheus, which the LXC module adds. Its outbound stays open, for
       # Proxmox Backup Server, the backup bucket and its packages.
