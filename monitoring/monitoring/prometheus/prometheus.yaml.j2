@@ -16,15 +16,19 @@ rule_files:
   - rules/*.yaml
 
 scrape_configs:
-  # Grafana Alloy on the Proxmox host and in every LXC: system metrics plus
-  # the textfile directory (docs/domains/platform.md#grafana-alloy). The
-  # instance label is the LXC's name, or "host" for the Proxmox host.
+  # Grafana Alloy on the Proxmox host, in the VM pbs and in every LXC: system
+  # metrics plus the textfile directory
+  # (docs/domains/platform.md#grafana-alloy). The instance label is the
+  # machine's name, or "host" for the Proxmox host.
   - job_name: alloy
     metrics_path: /api/v0/component/prometheus.exporter.unix.system/metrics
     static_configs:
       - targets: ["192.168.0.200:12345"]
         labels:
           instance: host
+      - targets: ["192.168.0.211:12345"]
+        labels:
+          instance: pbs
 {% for lxc in groups['all'] | sort %}
       - targets: ["{{ hostvars[lxc].ip }}:12345"]
         labels:
@@ -87,6 +91,12 @@ scrape_configs:
         labels:
           module: http_2xx_self_signed
           service: Proxmox
+      # Proxmox Backup Server's web interface, with its self-signed
+      # certificate (ADR-0091, ADR-0092).
+      - targets: ["https://192.168.0.211:8007/"]
+        labels:
+          module: http_2xx_self_signed
+          service: Proxmox Backup Server
       - targets: ["{{ hostvars['adguard-home-1'].ip }}:53"]
         labels:
           module: dns_engram
