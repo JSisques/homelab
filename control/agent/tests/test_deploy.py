@@ -581,6 +581,38 @@ def test_plan_that_grows_keeps_or_creates_a_disk_is_applied(
     assert failed_versions(tmp_path) == ""
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ([{"interface": "scsi0", "size": 32}], [{"interface": "scsi0"}]),
+        ([{"interface": "scsi0", "size": 32}], [{"interface": "scsi0", "size": True}]),
+        ([{"interface": "scsi0", "size": 32}], []),
+        (
+            [{"interface": "scsi0", "size": 32}, {"interface": "scsi1", "size": 100}],
+            [{"interface": "scsi1", "size": 100}, {"interface": "scsi0", "size": 32}],
+        ),
+    ],
+    ids=["unknown-after", "bool-size", "disk-removed", "reordered"],
+)
+def test_vm_disk_changes_that_are_not_a_shrink(before, after):
+    plan = json.dumps({"resource_changes": [vm(PBS_VM, before, after)]})
+
+    assert deploy.shrunk_disks(plan) == []
+
+
+def test_vm_shrink_is_reported_with_a_replace_and_beside_an_lxc():
+    shrunk_vm = vm(
+        PBS_VM,
+        [{"interface": "scsi0", "size": 32}],
+        [{"interface": "scsi0", "size": 16}],
+        "delete",
+        "create",
+    )
+    plan = json.dumps({"resource_changes": [shrunk_vm, container(WEB_LXC, 16, 8)]})
+
+    assert deploy.shrunk_disks(plan) == sorted([PBS_VM, WEB_LXC])
+
+
 @pytest.mark.parametrize("show", ["not json", '["a list"]', '{"resource_changes": [{}]}'])
 def test_unreadable_plan_is_not_applied(github, run, tools, tmp_path, show):
     tools.behave(show=show)

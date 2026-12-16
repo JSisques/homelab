@@ -782,3 +782,48 @@ run "vm_disk_not_a_whole_number_of_gb" {
 
   expect_failures = [output.hosts]
 }
+
+# The same VM name in two vm.yaml files.
+run "vm_name_in_two_vm_files" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/vm-name-in-two-vm-files"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# A VM disk of 0 GB.
+run "vm_disk_zero" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/vm-disk-zero"
+  }
+
+  expect_failures = [output.hosts]
+}
+
+# Two VMs of one vm.yaml share an address.
+run "two_vms_share_an_address" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/two-vms-share-an-address"
+  }
+
+  expect_failures = [output.hosts]
+}
