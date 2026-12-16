@@ -174,7 +174,7 @@ Each copy runs on its own, so one failing does not stop the other. A copy writes
 
 The role reads its keys from the deploy environment, as the [Tailscale role](network.md) does, and writes only those four to `/etc/service-backup/credentials`, mode `0600`, so the first backup starts in the same deploy: the role starts a copy that has no metric yet instead of waiting for the night. The deploy runs `pbs.yaml` after the LXC, so on the release that adds `service-backup@pbs`, the first copy to the server fails until `pbs.yaml` has created the user, and succeeds on its next try, 15 minutes later.
 
-The server's certificate is its own, self-signed. The LXC trust only the fingerprint in `service_backup_pbs_fingerprint` of the role's [defaults](../../platform/roles/service_backup/defaults/main.yaml), and `pbs.yaml` fails the deploy when the server's differs: after the VM is installed again, set the new one there. `pbs.yaml` prints it in its error, and on the server:
+The server's certificate is its own, self-signed. The LXC trust only the fingerprint in `service_backup_pbs_fingerprint` of the role's [defaults](../../platform/roles/service_backup/defaults/main.yaml), and `pbs.yaml` fails the deploy when the server's differs: after the VM is installed again, set the new one there. While the value is empty, the copy to the server does not run, and `pbs.yaml` prints the fingerprint to set instead of failing. Both print it, and so does the server:
 
 ```bash
 ssh root@192.168.0.211 'openssl x509 -in /etc/proxmox-backup/proxy.pem -noout -fingerprint -sha256' | sed 's/.*=//' | tr 'A-F' 'a-f'
@@ -271,7 +271,7 @@ aws iam create-access-key --user-name homelab-service-backup  # SERVICE_BACKUP_A
 
 ### Before the first deploy
 
-The release that adds the service backups needs, in the `.env` of the deploy agent and the laptop: `PBS_ENCRYPTION_KEY`, `PBS_SERVICE_BACKUP_PASSWORD` and the access key. `BACKUP_TEST_BACKUP_AGE_IDENTITY` goes only in the laptop's `.env` and the password manager: only a restore reads it, and the control LXC would hold it for nothing. And in Git, the recipient of `backup-test` and the server's fingerprint. The role stops the deploy of an LXC whose keys are empty, or whose recipient or fingerprint is not set.
+The release that adds the service backups needs, in the `.env` of the deploy agent and the laptop: `PBS_ENCRYPTION_KEY`, `PBS_SERVICE_BACKUP_PASSWORD` and the access key. `BACKUP_TEST_BACKUP_AGE_IDENTITY` goes only in the laptop's `.env` and the password manager: only a restore reads it, and the control LXC would hold it for nothing. And in Git, the recipient of `backup-test` and the server's fingerprint. The role stops the deploy of an LXC whose keys are empty or whose recipient is not set. While the fingerprint is empty, as before Proxmox Backup Server is installed, only the S3 copy runs, `ServiceBackupStale` fires for `copy="pbs"`, and `pbs.yaml` prints the fingerprint to set once the server answers.
 
 ### Restore
 

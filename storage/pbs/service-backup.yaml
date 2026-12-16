@@ -116,3 +116,14 @@
     quiet: true
   vars:
     pbs_fingerprint: "{{ pbs_cert.stdout.split('=')[-1] | trim | lower }}"
+  when: service_backup_pbs_fingerprint | length > 0
+
+# Before Git has one, as on the first install, the LXC do not back up to the
+# server yet: print the fingerprint to set, without failing the deploy.
+- name: Print the fingerprint Git does not have yet
+  ansible.builtin.debug:
+    msg: >-
+      Set service_backup_pbs_fingerprint in platform/roles/service_backup/defaults/main.yaml
+      to {{ pbs_cert.stdout.split('=')[-1] | trim | lower }}, so the LXC back up to
+      Proxmox Backup Server (docs/domains/storage.md#service-backups)
+  when: service_backup_pbs_fingerprint | length == 0

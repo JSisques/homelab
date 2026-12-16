@@ -124,6 +124,10 @@ recap=$(configure "$password" "$fingerprint") || fail "$TASKS" "the second run f
 acl=$(pbs proxmox-backup-manager acl list --output-format json)
 [ "$(jq -c '[.[] | select(.ugid == "service-backup@pbs") | [.path, .roleid]]' <<<"$acl")" = '[["/datastore/nas","DatastoreBackup"]]' ] ||
   fail "$TASKS" "service-backup@pbs does not have exactly DatastoreBackup on /datastore/nas: $acl"
+# No fingerprint in Git yet, as before the server is installed: the tasks
+# print it instead of failing the deploy.
+configure "$password" "" >/dev/null 2>&1 || fail "$TASKS" "an empty fingerprint in Git failed the tasks"
+pbs grep -qF "to $fingerprint, so the LXC" /tmp/play.log || fail "$TASKS" "an empty fingerprint in Git does not print the server's"
 other_fingerprint=$(printf '%s' "$fingerprint" | tr '0-9a-f' '1-9a-f0')
 if recap=$(configure "$password" "$other_fingerprint" 2>&1); then
   pbs tail -n 30 /tmp/play.log

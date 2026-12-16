@@ -24,9 +24,10 @@ service_backup_pbs_user: service-backup@pbs
 service_backup_pbs_repository: "{{ service_backup_pbs_user }}@192.168.0.211:nas"
 
 # The SHA-256 fingerprint of the server's certificate, which it signs itself:
-# the client trusts this one and no other. pbs.yaml stops the deploy when the
-# server's differs, after it is installed again
-# (docs/domains/storage.md#service-backups).
+# the client trusts this one and no other. While empty, as before the server
+# is installed, the copy to it does not run and pbs.yaml prints the server's;
+# once set, pbs.yaml stops the deploy when the server's differs, after it is
+# installed again (docs/domains/storage.md#service-backups).
 service_backup_pbs_fingerprint: ""
 
 # When the timers start a backup, as a systemd calendar event, in the time

@@ -17,12 +17,12 @@
       - service_backup_recipient is match('^age1[0-9a-z]{58}$')
       - service_backup_paths | length > 0
       - service_backup_paths | reject('match', '^/[^ ]*[^/ ]$') | list | length == 0
-      - service_backup_pbs_fingerprint is match('^([0-9a-f]{2}:){31}[0-9a-f]{2}$')
+      - service_backup_pbs_fingerprint == '' or service_backup_pbs_fingerprint is match('^([0-9a-f]{2}:){31}[0-9a-f]{2}$')
     fail_msg: >-
       {{ inventory_hostname }} lists the service_backup role without a valid
       service_backup_recipient, the age1... public key, or service_backup_paths,
       a list of absolute paths without spaces; or service_backup_pbs_fingerprint
-      is not set (ADR-0091, docs/domains/storage.md#service-backups)
+      is not a SHA-256 fingerprint (ADR-0091, docs/domains/storage.md#service-backups)
     quiet: true
 
 # Ansible runs with every key of the .env in its environment (ADR-0042).
@@ -127,6 +127,15 @@
     enabled: true
     daemon_reload: true
   loop: "{{ service_backup_copies }}"
+
+# Without the server's fingerprint in Git, as before Proxmox Backup Server is
+# installed, its copy does not run at all.
+- name: Stop the copy to Proxmox Backup Server while Git has no fingerprint
+  ansible.builtin.systemd_service:
+    name: service-backup@pbs.timer
+    state: stopped
+    enabled: false
+  when: "'pbs' not in service_backup_copies"
 
 # A copy without a metric has never succeeded: on the deploy that adds the
 # role, or after the metric was lost. Its first backup starts now instead of

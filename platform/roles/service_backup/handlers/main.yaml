@@ -3,6 +3,4 @@
     name: service-backup@{{ item }}.timer
     state: restarted
     daemon_reload: true
-  loop:
-    - pbs
-    - s3
+  loop: "{{ service_backup_copies }}"
