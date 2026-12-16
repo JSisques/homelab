@@ -175,3 +175,25 @@ Details, with the commands: [domains/monitoring.md](domains/monitoring.md#check-
 - [ ] That merge is the owner's, so `PilotMainMergedByNonOwner` stays inactive.
 
 Details: [domains/monitoring.md](domains/monitoring.md#pilot-repositories-alerts) and [domains/ai.md](domains/ai.md#protect-main-of-the-pilot-repositories).
+
+## Storage
+
+### VM of Proxmox Backup Server ([#284](https://github.com/JSisques/homelab/issues/284))
+
+Before the release is deployed, give the OpenTofu role `VM.Config.HWType` on the host, as `root`, or its `tofu apply` fails creating the VM and is retried on every run ([Create the Proxmox API token](domains/platform.md#create-the-proxmox-api-token)):
+
+```bash
+ssh root@192.168.0.200 'pveum role modify HomelabOpenTofu -privs VM.Config.HWType -append 1'
+ssh root@192.168.0.200 'pveum role list --output-format json' | jq -r '.[] | select(.roleid == "HomelabOpenTofu") | .privs'   # includes VM.Config.HWType
+```
+
+- [ ] VM 211 exists with the size of ADR-0092, and is running. It has no system yet: Proxmox Backup Server is installed by [#285](https://github.com/JSisques/homelab/issues/285).
+
+  ```bash
+  ssh root@192.168.0.200 'qm config 211'   # name: pbs, cores: 2, memory: 4096, balloon: 0, scsi0: local-lvm:vm-211-disk-0,...,size=32G, tags: storage;vm
+  ssh root@192.168.0.200 'qm status 211'   # status: running
+  ```
+
+- [ ] If the apply failed on a missing privilege other than `VM.Config.HWType`, the deploy journal names it: add it to the role here and in [platform.md](domains/platform.md#create-the-proxmox-api-token).
+
+Details: [domains/platform.md](domains/platform.md#vm-base-module).
