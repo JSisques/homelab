@@ -1,0 +1,17 @@
+# Written by the service_backup role of the homelab repository (ADR-0091).
+# Changes made here are lost on the next deploy.
+#
+# Once a day, for one copy, the instance: pbs or s3. Persistent: a run missed
+# while the LXC was off starts at the next boot, so the ServiceBackupStale
+# alert (26 hours) fires only when runs fail, not for one missed slot.
+[Unit]
+Description=Back up the data of the LXC to %i, every day
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/storage.md#service-backups
+
+[Timer]
+OnCalendar={{ service_backup_schedule }}
+Persistent=true
+Unit=service-backup@%i.service
+
+[Install]
+WantedBy=timers.target

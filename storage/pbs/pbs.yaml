@@ -8,6 +8,7 @@
   gather_facts: false
   vars:
     pbs_password: "{{ lookup('ansible.builtin.env', 'PBS_ROOT_PASSWORD') }}"
+    pbs_service_backup_password: "{{ lookup('ansible.builtin.env', 'PBS_SERVICE_BACKUP_PASSWORD') }}"
     # The share pbs of the NAS, exported over NFS to this VM only: no PC can
     # mount it (ADR-0092). The datastore is a folder inside the share, so
     # while the share is not mounted the folder is missing, and nothing is
@@ -215,3 +216,16 @@
     - name: Apply the Alloy role # noqa: role-name[path]
       ansible.builtin.include_role:
         name: ../../platform/roles/alloy
+
+    # Last, after Alloy, so a fingerprint that differs from Git stops only
+    # this: the user the service backups log in as, and the fingerprint they
+    # trust (ADR-0091). The deploy runs this playbook after the LXC, so the
+    # first backup of an LXC to the server is retried until the user exists.
+    # Skipped in a --check run that did not create the datastore.
+    - name: Read what the service backups share with the LXC
+      ansible.builtin.include_vars:
+        file: ../../platform/roles/service_backup/defaults/main.yaml
+
+    - name: Configure the service backups
+      ansible.builtin.include_tasks: service-backup.yaml
+      when: pbs_datastore_config.rc == 0

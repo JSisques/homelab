@@ -102,6 +102,15 @@ locals {
     ]
   ])
 
+  # An age identity decrypts the backups of a service. It stays in the .env
+  # and the owner's password manager, and no LXC receives it, so a taken LXC
+  # cannot read its own backups (ADR-0064, ADR-0091).
+  age_identity_secrets = flatten([
+    for lxc in local.secrets : [
+      for key in coalesce(lxc.keys, []) : "${lxc.label}: ${key}" if endswith(key, "_AGE_IDENTITY")
+    ]
+  ])
+
   incomplete = [
     for host in local.hosts : "${host.name} (${host.file})"
     if anytrue([for value in [host.vmid, host.ip, host.cores, host.memory] : value == null])
@@ -196,17 +205,18 @@ output "secrets" {
 output "problems" {
   description = "What each check of hosts finds, by check; every list is empty when the inventories pass."
   value = {
-    incomplete         = local.incomplete
-    incomplete_vms     = local.incomplete_vms
-    invalid_disk       = local.invalid_disk
-    invalid_firewalls  = local.invalid_firewalls
-    duplicate_names    = local.duplicate_names
-    duplicate_ips      = local.duplicate_ips
-    duplicate_vmids    = local.duplicate_vmids
-    outside_block      = local.outside_block
-    vmid_mismatch      = local.vmid_mismatch
-    invalid_secrets    = local.invalid_secrets
-    undeclared_secrets = local.undeclared_secrets
+    incomplete           = local.incomplete
+    incomplete_vms       = local.incomplete_vms
+    invalid_disk         = local.invalid_disk
+    invalid_firewalls    = local.invalid_firewalls
+    duplicate_names      = local.duplicate_names
+    duplicate_ips        = local.duplicate_ips
+    duplicate_vmids      = local.duplicate_vmids
+    outside_block        = local.outside_block
+    vmid_mismatch        = local.vmid_mismatch
+    invalid_secrets      = local.invalid_secrets
+    undeclared_secrets   = local.undeclared_secrets
+    age_identity_secrets = local.age_identity_secrets
   }
 }
 
@@ -272,5 +282,10 @@ output "hosts" {
   precondition {
     condition     = length(local.undeclared_secrets) == 0
     error_message = "Every secret an LXC declares must be in .env.example (ADR-0034): ${join("; ", local.undeclared_secrets)}."
+  }
+
+  precondition {
+    condition     = length(local.age_identity_secrets) == 0
+    error_message = "No LXC may receive an age identity, which decrypts backups (ADR-0064, ADR-0091): ${join("; ", local.age_identity_secrets)}."
   }
 }

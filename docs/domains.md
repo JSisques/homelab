@@ -26,7 +26,7 @@ From [ADR-0002](decisions/0002-lxc-grouping-rule.md):
 | `tools` | it-tools, stirling-pdf | — |
 | `automation` | n8n | — |
 | `ai` | engram \| smith \| hermes \| hermes-gateway \| cookidoo-mcp | smith processes text from public repositories and must not reach the Engram database directly ([ADR-0031](decisions/0031-hermes-engram-memory-scope.md), [ADR-0058](decisions/0058-smith-agent-daemon-and-work-container.md)). Engram shares its LXC with no other service, so a flaw in `cookidoo-mcp` cannot reach the memory of every project ([ADR-0057](decisions/0057-engram-cloud-lxc-tls-and-backup.md)). hermes holds the owner's private data, so it shares neither an LXC nor Engram with smith; hermes-gateway holds the Gmail token and write access to the NAS, out of hermes's reach ([ADR-0094](decisions/0094-hermes-personal-assistant.md), [ADR-0095](decisions/0095-hermes-gateways-for-gmail-and-the-nas.md)) |
-| `storage` | rustfs \| pbs | PBS must be a VM |
+| `storage` | rustfs \| pbs \| backup-test | PBS must be a VM. backup-test only proves the service backups, from an LXC to both copies ([ADR-0091](decisions/0091-service-data-backups.md)) |
 | `games` | minecraft + friends VPN \| soulfire | Minecraft is reached by people outside the household |
 
 ### What goes in `platform`

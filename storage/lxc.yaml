@@ -1,0 +1,37 @@
+# The LXC containers of the storage domain. Proxmox Backup Server is a VM,
+# in storage/vm.yaml. See docs/domains/storage.md.
+all:
+  hosts:
+    # A service whose only data is a file the deploy writes, so the service
+    # backups (ADR-0091) are proven on every deploy, from the LXC to both
+    # copies, before a real service such as hermes depends on them
+    # (docs/domains/storage.md#the-test-service).
+    backup-test:
+      vmid: 214
+      ip: 192.168.0.214
+      cores: 1
+      memory: 256
+      disk: 8
+      # The keys of the backup, written by the service_backup role (ADR-0034,
+      # ADR-0091). Never BACKUP_TEST_BACKUP_AGE_IDENTITY, which decrypts the S3
+      # copy: OpenTofu refuses an LXC that declares an age identity.
+      secrets:
+        - PBS_SERVICE_BACKUP_PASSWORD
+        - PBS_ENCRYPTION_KEY
+        - SERVICE_BACKUP_AWS_ACCESS_KEY_ID
+        - SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY
+      # backup_test writes the data, then service_backup backs it up.
+      lxc_roles:
+        - backup_test
+        - service_backup
+      service_backup_paths:
+        - /var/lib/backup-test
+      # The public age key its S3 copy is encrypted for. Not a secret: the
+      # identity that decrypts is BACKUP_TEST_BACKUP_AGE_IDENTITY in the .env,
+      # which no LXC receives (docs/domains/storage.md#service-backups).
+      service_backup_recipient: age1clz4c6c762sjcff00rcr7l79hq6jgmyyxdlsm6ncrgfyznnp5czqh8ynvz
+      # The Proxmox firewall (ADR-0065): nothing reaches it, besides
+      # Prometheus, which the LXC module adds. Its outbound stays open, for
+      # Proxmox Backup Server, the backup bucket and its packages.
+      firewall:
+        inbound: []

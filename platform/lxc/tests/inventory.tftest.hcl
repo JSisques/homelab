@@ -591,6 +591,27 @@ run "secret_missing_from_env_example" {
   expect_failures = [output.hosts]
 }
 
+# An age identity decrypts the backups of a service: no LXC may receive one,
+# so a taken LXC cannot read its own backups in S3 (ADR-0064, ADR-0091).
+run "age_identity_declared_as_secret" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "platform/lxc/tests/fixtures/age-identity-secret"
+  }
+
+  expect_failures = [output.hosts]
+
+  assert {
+    condition     = output.problems.age_identity_secrets == ["web (web/lxc.yaml): WEB_BACKUP_AGE_IDENTITY"]
+    error_message = "An age identity declared as a secret must be refused by the age identity check."
+  }
+}
+
 run "firewall_port_not_a_number" {
   command = plan
 

@@ -29,6 +29,7 @@ jobs:
       smith: ${{ steps.paths.outputs.smith }}
       engram: ${{ steps.paths.outputs.engram }}
       squid: ${{ steps.paths.outputs.squid }}
+      backup: ${{ steps.paths.outputs.backup }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -1662,6 +1663,56 @@ jobs:
           grep -qF "$memory" "$backup/after.json" || fail docs/domains/ai.md "smith does not pull its memory from the restored database"
           cmp -s "$backup/before.json" "$backup/after.json" ||
             fail docs/domains/ai.md "smith pulls other chunks, authors or content from the restored database"
+
+  # The service backups of ADR-0091: the role's script against a real Proxmox
+  # Backup Server and a local S3, and what the deploy needs to alert on them.
+  service-backup:
+    name: Service backup
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.backup == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      # The access key reaches its bucket and nothing else: every statement
+      # allows, so whatever no statement names is denied, and each one names
+      # only the bucket of the service_backup role or its objects, with only
+      # list, read and write.
+      - name: Check the IAM policy of the backups reaches only their bucket
+        run: |
+          bucket=$(yq '.service_backup_bucket' platform/roles/service_backup/defaults/main.yaml)
+          wrong=$(jq -r --arg arn "arn:aws:s3:::$bucket" '
+            .Statement[]
+            | select(.Effect != "Allow"
+                or ([.Resource] | flatten | any(. != $arn and . != ($arn + "/*")))
+                or ([.Action] | flatten | any(IN("s3:ListBucket", "s3:GetObject", "s3:PutObject") | not))
+                or has("NotAction") or has("NotResource"))
+            | .Sid' storage/backup-bucket/iam-policy.json)
+          if [ -n "$wrong" ]; then
+            echo "::error file=storage/backup-bucket/iam-policy.json::statements that reach beyond s3://$bucket or allow more than list, read and write: $wrong"
+            exit 1
+          fi
+      # absent() cannot know which LXC back up their data, so the rule names
+      # each one and copy: an LXC added without its lines would never alert
+      # before its first backup.
+      - name: Check every LXC that backs up its data has its stale alerts
+        run: |
+          rules=monitoring/monitoring/prometheus/rules/service-backup.yaml
+          status=0
+          for file in */lxc.yaml; do
+            for name in $(yq '.all.hosts | to_entries | .[] | select(.value.lxc_roles // [] | contains(["service_backup"])) | .key' "$file"); do
+              for copy in pbs s3; do
+                if ! grep -qF "absent(service_backup_last_success_timestamp_seconds{job=\"alloy\", instance=\"$name\", copy=\"$copy\"})" "$rules"; then
+                  echo "::error file=$rules::ServiceBackupStale does not fire when the $copy metric of $name ($file) is missing"
+                  status=1
+                fi
+              done
+            done
+          done
+          exit "$status"
+      - name: Back up the test service and restore it
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+          .github/scripts/service-backup-check.sh
 
   smith-work-container:
     name: smith work container
