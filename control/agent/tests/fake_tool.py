@@ -27,6 +27,8 @@ def step_of(tool: str, args: list[str]) -> str:
         return "ansible-playbook health"
     if tool == "ansible-playbook" and "platform/services.yaml" in args:
         return "ansible-playbook services"
+    if tool == "ansible-playbook" and "storage/pbs/pbs.yaml" in args:
+        return "ansible-playbook pbs"
     return tool
 
 

@@ -43,7 +43,7 @@ TOOL_STEPS = [
     ("ansible-playbook --check", "services.yaml check"),
     ("ansible-playbook services", "services.yaml"),
     ("ansible-playbook --check", "pbs.yaml check"),
-    ("ansible-playbook", "pbs.yaml"),
+    ("ansible-playbook pbs", "pbs.yaml"),
     ("ansible-playbook health", "health check"),
 ]
 

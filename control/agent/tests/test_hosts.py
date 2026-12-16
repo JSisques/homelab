@@ -271,7 +271,7 @@ def test_playbooks_of_the_deploy_run_with_the_callback(github, run, tools):
             (step, "deploy_progress")
             for step in ["ansible-playbook --check", "ansible-playbook"] * 2
             + ["ansible-playbook --check", "ansible-playbook services"]
-            + ["ansible-playbook --check", "ansible-playbook"]
+            + ["ansible-playbook --check", "ansible-playbook pbs"]
         ],
         ("ansible-playbook health", ""),
     ]

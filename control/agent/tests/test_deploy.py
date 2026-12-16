@@ -22,7 +22,7 @@ PLAYBOOK_STEPS = [
     "ansible-playbook --check",
     "ansible-playbook services",
     "ansible-playbook --check",
-    "ansible-playbook",
+    "ansible-playbook pbs",
 ]
 TOFU_STEPS = ["tofu init", "tofu plan", "tofu show", "tofu apply"]
 # platform/health.yaml: the snapshot before the deploy, then one round per poll.
@@ -140,6 +140,12 @@ def test_failing_tofu_apply_stops_before_ansible_and_reports(github, run, tools,
             "ansible-playbook services",
             "ansible-playbook platform/services.yaml failed with exit status 3",
             TOFU_STEPS + PLAYBOOK_STEPS[:7],
+        ),
+        # Proxmox Backup Server, such as a NAS share not set up yet, fails the release too.
+        (
+            "ansible-playbook pbs",
+            "ansible-playbook storage/pbs/pbs.yaml failed with exit status 3",
+            TOFU_STEPS + PLAYBOOK_STEPS,
         ),
     ],
 )

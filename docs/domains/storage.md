@@ -111,16 +111,16 @@ From the empty VM that OpenTofu creates to an installed server. Every command on
    qm start 211
    ```
 
-   OpenTofu sees the VM as it created it again, so the next plan shows no change.
+   The VM is back as OpenTofu created it. Check it once: the next `tofu plan` should show no change for `module.vm["pbs"]`.
 
 6. Check it from the laptop: `https://192.168.0.211:8007/` shows the login page. Then configure it: the next deploy runs `pbs.yaml`, or run it now, as for the host ([platform](platform.md#proxmox-host-configuration)), with the [NAS share](#the-nas-share) ready:
 
    ```bash
-   docker run --rm -v "$PWD:/repo" -w /repo --env-file .env debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core sshpass openssh-client >/dev/null; ansible-playbook -i storage/pbs/inventory.yaml storage/pbs/pbs.yaml'
+   docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core sshpass; set -a; . ./.env; set +a; ansible-playbook -i storage/pbs/inventory.yaml storage/pbs/pbs.yaml'
    ```
 
    ```powershell
-   docker run --rm -v "${PWD}:/repo" -w /repo --env-file .env debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core sshpass openssh-client >/dev/null; ansible-playbook -i storage/pbs/inventory.yaml storage/pbs/pbs.yaml'
+   docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "${PWD}:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core sshpass; set -a; . ./.env; set +a; ansible-playbook -i storage/pbs/inventory.yaml storage/pbs/pbs.yaml'
    ```
 
 The ISO holds the root password hash: delete the built ISO and `storage/pbs/answer.toml` on the laptop once the VM is installed.
@@ -133,7 +133,7 @@ sudo rm storage/pbs/proxmox-backup-server_4.2-1-auto-from-iso.iso storage/pbs/an
 Remove-Item storage/pbs/proxmox-backup-server_4.2-1-auto-from-iso.iso, storage/pbs/answer.toml
 ```
 
-A reinstalled VM has a new SSH host key, which Ansible refuses. Remove the old one where the playbook runs, on the laptop and in the control LXC (`pct exec 201 -- ssh-keygen -R 192.168.0.211` on the host). A datastore already on the share is reused, with its backups: `pbs.yaml` creates it with `--reuse-datastore`.
+A reinstalled VM has a new SSH host key, which Ansible refuses. Remove the old one where the playbook runs: in the `homelab-ssh` volume on the laptop (`docker run --rm -v homelab-ssh:/root/.ssh debian:trixie bash -c 'apt-get update -qq; apt-get install -y -qq openssh-client >/dev/null; ssh-keygen -R 192.168.0.211'`), and in the control LXC (`pct exec 201 -- ssh-keygen -R 192.168.0.211` on the host). A datastore already on the share is reused, with its backups: `pbs.yaml` creates it with `--reuse-datastore`.
 
 ## Encryption key
 
