@@ -952,7 +952,7 @@ jobs:
           expect "$OTHER_IP" api.github.com 403
           expect "$OTHER_IP" api.telegram.org 403
           # The registry port tunnels each client's own registry hosts and
-          # nothing else (ADR-0073): GHCR for smith, Docker Hub for hermes.
+          # nothing else (ADR-0073): GHCR for smith and hermes.
           registry="$PROXY_IP:3129"
           expect "$SMITH_IP" ghcr.io 403
           expect "$SMITH_IP" pkg-containers.githubusercontent.com 403
@@ -961,11 +961,14 @@ jobs:
           expect "$SMITH_IP" api.github.com 403 "$registry"
           expect "$SMITH_IP" sub.ghcr.io 403 "$registry"
           expect "$SMITH_IP" ghcr.io:80 403 "$registry"
-          # Docker Hub only on the registry port, for hermes's Docker daemon
-          # (ADR-0094): hermes does not reach GHCR, and smith does not reach
-          # Docker Hub.
-          expect "$HERMES_IP" registry-1.docker.io 200 "$registry"
-          expect "$HERMES_IP" ghcr.io 403 "$registry"
+          # GHCR only on the registry port, for hermes's Docker daemon, which
+          # pulls ghcr.io/jsisques/hermes (ADR-0094, #289). Docker Hub, which
+          # served its image before, is reached by neither.
+          expect "$HERMES_IP" ghcr.io 403
+          expect "$HERMES_IP" pkg-containers.githubusercontent.com 403
+          expect "$HERMES_IP" ghcr.io 200 "$registry"
+          expect "$HERMES_IP" pkg-containers.githubusercontent.com 200 "$registry"
+          expect "$HERMES_IP" registry-1.docker.io 403 "$registry"
           expect "$SMITH_IP" registry-1.docker.io 403 "$registry"
           expect "$OTHER_IP" ghcr.io 403 "$registry"
           if ! docker exec egress-proxy journalctl -u squid.service --no-pager | grep -q "TCP_DENIED/403 .* CONNECT example.com:443"; then
