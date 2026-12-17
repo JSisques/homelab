@@ -131,6 +131,59 @@ tests:
         alertname: HermesBudget
         exp_alerts: []
 
+  # The spend of the Hindsight memory daemon counts in the same budget
+  # (#289): 7 USD of Hermes and 5.01 of Hindsight are over 80% of 15 USD,
+  # though neither is alone.
+  - interval: 1h
+    input_series:
+      - series: 'hermes_spend_usd_total{job="alloy", instance="hermes"}'
+        values: "0x718 7x4"
+      - series: 'hermes_hindsight_spend_usd_total{job="alloy", instance="hermes"}'
+        values: "0x718 5.01x4"
+      - series: 'hermes_budget_usd{job="alloy", instance="hermes"}'
+        values: "15x722"
+    alert_rule_test:
+      - eval_time: 721h
+        alertname: HermesBudget
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes has spent over 80% of its monthly budget in the last 30 days
+
+  # The two together one cent below 80% never fire.
+  - interval: 1h
+    input_series:
+      - series: 'hermes_spend_usd_total{job="alloy", instance="hermes"}'
+        values: "0x718 7x4"
+      - series: 'hermes_hindsight_spend_usd_total{job="alloy", instance="hermes"}'
+        values: "0x718 4.99x4"
+      - series: 'hermes_budget_usd{job="alloy", instance="hermes"}'
+        values: "15x722"
+    alert_rule_test:
+      - eval_time: 721h
+        alertname: HermesBudget
+        exp_alerts: []
+
+  # The Hindsight counter restarts from zero with its daemon: increase()
+  # absorbs the reset, so 6 + 6.01 USD across a restart still fire.
+  - interval: 1h
+    input_series:
+      - series: 'hermes_hindsight_spend_usd_total{job="alloy", instance="hermes"}'
+        values: "0x360 6x10 0x10 6.01x340"
+      - series: 'hermes_budget_usd{job="alloy", instance="hermes"}'
+        values: "15x720"
+    alert_rule_test:
+      - eval_time: 720h
+        alertname: HermesBudget
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes has spent over 80% of its monthly budget in the last 30 days
+
   # Unpriced tokens: any increase of the last hour fires, and a counter that
   # is flat never fires.
   - interval: 1m
@@ -176,3 +229,43 @@ tests:
       - eval_time: 90m
         alertname: HermesSpendUnpriced
         exp_alerts: []
+
+  # Unpriced tokens of the Hindsight daemon fire the same way, beside a flat
+  # Hermes counter.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_unpriced_tokens_total{job="alloy", instance="hermes"}'
+        values: "0x120"
+      - series: 'hermes_hindsight_unpriced_tokens_total{job="alloy", instance="hermes"}'
+        values: "0x61 100x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: HermesHindsightSpendUnpriced
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: HermesHindsightSpendUnpriced
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes's Hindsight memory has used tokens of a model without a price, which the budget alert cannot count
+      - eval_time: 90m
+        alertname: HermesSpendUnpriced
+        exp_alerts: []
+
+  # A Hindsight counter that first appears above zero, as after a restart of
+  # its daemon with an unpriced model in use, still fires.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_hindsight_unpriced_tokens_total{job="alloy", instance="hermes"}'
+        values: "_x10 500x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HermesHindsightSpendUnpriced
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes's Hindsight memory has used tokens of a model without a price, which the budget alert cannot count

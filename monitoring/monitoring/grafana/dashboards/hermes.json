@@ -99,14 +99,14 @@
       "id": 13,
       "type": "stat",
       "title": "Unpriced tokens (1h)",
-      "description": "Tokens of a model with no price in Git in the last hour, which the spend does not count. Any use of them fires the HermesSpendUnpriced alert.",
+      "description": "Tokens of a model with no price in Git in the last hour, of Hermes and of its Hindsight memory, which the spend does not count. Any use of them fires the HermesSpendUnpriced or HermesHindsightSpendUnpriced alert.",
       "gridPos": { "x": 16, "y": 1, "w": 8, "h": 4 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "increase(hermes_unpriced_tokens_total{job=\"alloy\", instance=\"hermes\"}[1h])",
+          "expr": "sum(label_replace(increase(hermes_unpriced_tokens_total{job=\"alloy\", instance=\"hermes\"}[1h]), \"source\", \"hermes\", \"\", \"\") or label_replace(increase(hermes_hindsight_unpriced_tokens_total{job=\"alloy\", instance=\"hermes\"}[1h]), \"source\", \"hindsight\", \"\", \"\"))",
           "instant": true,
           "range": false
         }
@@ -142,7 +142,7 @@
       "id": 21,
       "type": "timeseries",
       "title": "Spend per day",
-      "description": "The spend in USD of each day: the cost of the tokens of the models priced in Git, priced by the collector of the hermes LXC.",
+      "description": "The spend in USD of each day: the cost of the tokens of the models priced in Git, priced by the collector of the hermes LXC, for Hermes and for its Hindsight memory daemon, whose spend counts in the same budget.",
       "gridPos": { "x": 0, "y": 6, "w": 12, "h": 9 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "interval": "1d",
@@ -151,7 +151,14 @@
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "expr": "increase(hermes_spend_usd_total{job=\"alloy\", instance=\"hermes\"}[1d])",
-          "legendFormat": "Spend",
+          "legendFormat": "Hermes",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "increase(hermes_hindsight_spend_usd_total{job=\"alloy\", instance=\"hermes\"}[1d])",
+          "legendFormat": "Hindsight",
           "range": true
         }
       ],
@@ -200,14 +207,14 @@
       "id": 23,
       "type": "timeseries",
       "title": "Spend over the last 30 days",
-      "description": "The spend in USD of the last 30 days, the rolling month the HermesBudget alert reads: it fires above the 80% line. The two reference lines are 80% of the budget and the budget itself, hermes_budget_usd, the monthly budget of the config file in Git.",
+      "description": "The spend in USD of the last 30 days, Hermes's and its Hindsight memory's together, the rolling month the HermesBudget alert reads: it fires above the 80% line. The two reference lines are 80% of the budget and the budget itself, hermes_budget_usd, the monthly budget of the config file in Git.",
       "gridPos": { "x": 0, "y": 15, "w": 24, "h": 9 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "increase(hermes_spend_usd_total{job=\"alloy\", instance=\"hermes\"}[30d])",
+          "expr": "sum(label_replace(increase(hermes_spend_usd_total{job=\"alloy\", instance=\"hermes\"}[30d]), \"source\", \"hermes\", \"\", \"\") or label_replace(increase(hermes_hindsight_spend_usd_total{job=\"alloy\", instance=\"hermes\"}[30d]), \"source\", \"hindsight\", \"\", \"\"))",
           "legendFormat": "Spend",
           "range": true
         },

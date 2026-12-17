@@ -1,6 +1,7 @@
 # Hermes alerts (ADR-0094, #288), from the metrics hermes-metrics publishes in
 # the hermes LXC: the heartbeat of the gateway, the spend of the tokens it
-# prices, and the tokens of the models it does not. Tested by
+# prices, Hermes's and its Hindsight memory's (#289), and the tokens of the
+# models it does not. Tested by
 # monitoring/tests/hermes.yaml. See docs/domains/monitoring.md.
 #
 # The collector runs every minute, so a healthy Hermes shows within a minute
@@ -24,10 +25,23 @@ groups:
       # The budget is prepaid credit without automatic recharge, and
       # Prometheus keeps 30 days (ADR-0047), so a rolling 30 days stands for
       # the month. The spend only grows with use, so it needs no `for`.
+      #
+      # The spend of the Hindsight memory daemon counts in the same budget
+      # (#289). Its counter restarts from zero with the daemon, which
+      # increase() absorbs per series. Each increase gets a `source` label
+      # before the sum: without the metric name the two would share a label
+      # set, which `or` would collapse to one. A missing Hindsight series,
+      # before the daemon's first start, leaves Hermes's spend alone.
       - alert: HermesBudget
         expr: >-
-          increase(hermes_spend_usd_total{job="alloy", instance="hermes"}[30d])
-          > 0.8 * hermes_budget_usd{job="alloy", instance="hermes"}
+          sum by (job, instance) (
+            label_replace(increase(hermes_spend_usd_total{job="alloy", instance="hermes"}[30d]),
+              "source", "hermes", "", "")
+            or label_replace(
+              increase(hermes_hindsight_spend_usd_total{job="alloy", instance="hermes"}[30d]),
+              "source", "hindsight", "", "")
+          )
+          > on (job, instance) 0.8 * hermes_budget_usd{job="alloy", instance="hermes"}
         annotations:
           summary: "Hermes has spent over 80% of its monthly budget in the last 30 days"
 
@@ -43,3 +57,14 @@ groups:
           unless hermes_unpriced_tokens_total{job="alloy", instance="hermes"} offset 1h)
         annotations:
           summary: "Hermes has used tokens of a model without a price, which the budget alert cannot count"
+
+      # The same for the Hindsight memory daemon (#289), whose spend the
+      # budget alert counts too. A restart of the daemon brings its counter
+      # back from zero, so the second line fires as on a first appearance.
+      - alert: HermesHindsightSpendUnpriced
+        expr: >-
+          increase(hermes_hindsight_unpriced_tokens_total{job="alloy", instance="hermes"}[1h]) > 0
+          or (hermes_hindsight_unpriced_tokens_total{job="alloy", instance="hermes"} > 0
+          unless hermes_hindsight_unpriced_tokens_total{job="alloy", instance="hermes"} offset 1h)
+        annotations:
+          summary: "Hermes's Hindsight memory has used tokens of a model without a price, which the budget alert cannot count"
