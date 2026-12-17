@@ -1,0 +1,22 @@
+# Writes the daily consistent dump of the Hindsight database into
+# /var/lib/hindsight-dump/, before the service backups of 02:30 copy it
+# (ADR-0094, #289). Started by hindsight-dump.timer; installed by the hermes
+# role.
+[Unit]
+Description=Dump the Hindsight database of Hermes for the backups
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#hermes-backup
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hindsight-dump
+# The dump of the memory database takes seconds: a run stalled on an
+# unresponsive Docker daemon or database is stopped, and the next run of the
+# timer can start.
+TimeoutStartSec=10min
+# Root, to use Docker and write the dump directory and the textfile
+# directory of Alloy, with /usr and /etc read-only and its own /tmp, as
+# engram-backup.service does for its dump.
+ProtectSystem=full
+PrivateTmp=true
+NoNewPrivileges=true

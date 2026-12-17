@@ -12,6 +12,14 @@ model:
   default: gpt-6.1-terra
   base_url: https://api.openai.com/v1
 
+# Hindsight memory in local embedded mode (#289, ADR-0094): the plugin runs a
+# Hindsight daemon inside this container, over the same OpenAI key, so no
+# memory leaves the LXC and none is kept by a third party. The plugin's own
+# config — mode, bank, LLM, always-on daemon — is hindsight.json, mounted
+# read-only beside this file.
+memory:
+  provider: hindsight
+
 # Only these tools on Telegram, its only channel. No terminal, files, code,
 # browser, web, delegation, scheduled jobs or MCP servers until Hermes has a
 # code container with no network and browsing through the allowlist (#289):

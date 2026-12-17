@@ -1,0 +1,94 @@
+# The service of the hermes LXC: Hermes Agent, the owner's personal assistant
+# (ADR-0094), as its gateway on Telegram. Deployed to /opt/services/ by
+# platform/services.yaml (ADR-0048), which renders this template with the
+# inventory: the image tag is the Git tree of ai/hermes/image, read from the
+# clone Ansible runs from, as for smith's work container (ADR-0067). It
+# publishes no port: it polls Telegram and calls the OpenAI API, both through
+# the egress proxy the Docker CLI gives every container (ADR-0065), and has no
+# web interface, API server or dashboard. It restarts unless stopped
+# (ADR-0052). See docs/domains/ai.md#hermes.
+services:
+  hermes:
+    # The custom Hermes image of this commit (#289): the base agent image with
+    # the Hindsight memory plugin, its CPU-only stack and the embedding models
+    # baked in, built and published by CI like smith's work container. The tag
+    # is the Git tree of the image's folder, so the deploy runs the image of
+    # the very commit that changed it.
+    image: ghcr.io/jsisques/hermes:{{ lookup('ansible.builtin.pipe', 'git -C ' ~ (playbook_dir ~ '/..') | quote ~ ' rev-parse HEAD:ai/hermes/image') }}
+    restart: unless-stopped
+    # The secrets of the LXC (ADR-0034). Hermes reads its key, its bot token
+    # and the owner's chat under its own names; the NAS password and the
+    # backup's keys are not its own.
+    env_file:
+      - path: .secrets
+        format: raw
+    environment:
+      # The configuration is Git's, mounted read-only below: Hermes must not
+      # rewrite it on start (docs/domains/ai.md#hermes-configuration).
+      HERMES_SKIP_CONFIG_MIGRATION: "1"
+      # The egress proxy by its address, its only way out: a container has
+      # neither DNS nor the LXC's /etc/hosts (ADR-0065). Set here as well as
+      # by the Docker CLI, so it never depends on how Compose reads that.
+      HTTP_PROXY: http://192.168.0.206:3128
+      HTTPS_PROXY: http://192.168.0.206:3128
+      NO_PROXY: localhost,127.0.0.1
+      # Telegram's fallback addresses are found over DNS-over-HTTPS, which the
+      # proxy denies: only api.telegram.org, through the proxy.
+      HERMES_TELEGRAM_DISABLE_FALLBACK_IPS: "true"
+      # Hindsight records the LLM calls its daemon makes when tracing is on,
+      # and the spend collector reads them (#289, T5). The daemon inherits the
+      # container's environment, so setting it here reaches the daemon.
+      HINDSIGHT_API_LLM_TRACE_ENABLED: "true"
+    # The image's own entrypoint, after the secrets are renamed: it starts
+    # s6-overlay as PID 1, which supervises the gateway. Two things happen
+    # here, as root, before the dispatch: the Hindsight plugin is copied from
+    # the image into the data volume on every start, so an image upgrade
+    # replaces it, and the plugin's LLM key is exported from the OpenAI key
+    # while HERMES_OPENAI_API_KEY still holds it â€” the plugin reads
+    # HINDSIGHT_LLM_API_KEY from the environment, and the key stays out of
+    # every file this entrypoint writes. Every other secret of the LXC is
+    # unset here: a key added to its `secrets` in ai/lxc.yaml must be added to
+    # this list too, or Hermes receives it.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        export OPENAI_API_KEY="$$HERMES_OPENAI_API_KEY"
+        HINDSIGHT_LLM_API_KEY="$$HERMES_OPENAI_API_KEY"
+        TELEGRAM_BOT_TOKEN="$$HERMES_TELEGRAM_BOT_TOKEN"
+        TELEGRAM_ALLOWED_USERS="$$HERMES_TELEGRAM_CHAT_ID" &&
+        mkdir -p /opt/data/plugins &&
+        rm -rf /opt/data/plugins/hindsight &&
+        cp -a /opt/hindsight/plugin /opt/data/plugins/hindsight &&
+        chown -R hermes:hermes /opt/data/plugins/hindsight &&
+        unset HERMES_OPENAI_API_KEY HERMES_TELEGRAM_BOT_TOKEN HERMES_TELEGRAM_CHAT_ID
+        HERMES_NAS_PASSWORD PBS_SERVICE_BACKUP_PASSWORD PBS_ENCRYPTION_KEY
+        SERVICE_BACKUP_AWS_ACCESS_KEY_ID SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY &&
+        exec /opt/hermes/docker/entrypoint-dispatch.sh "$$@"
+      - hermes
+    command:
+      - gateway
+      - run
+    volumes:
+      # Everything Hermes keeps, its sessions and memory included: a folder
+      # of the LXC, so the service backups read it (ADR-0091). The Hindsight
+      # daemon's pg0 database lives under it too (/opt/data/.pg0), so the
+      # memory is backed up with the rest.
+      - /var/lib/hermes:/opt/data
+      # Its configuration and identity, from Git, read-only: neither Hermes
+      # nor an instruction it reads can change its tools, its model or its
+      # memory. hindsight.json is the Hindsight plugin's config: local
+      # embedded mode (the daemon runs inside this container, so no memory
+      # leaves the LXC), the hermes bank, the LLM the daemon calls and an
+      # always-on daemon (#289).
+      - ./hermes/config.yaml:/opt/data/config.yaml:ro
+      - ./hermes/hindsight.json:/opt/data/hindsight/config.json:ro
+      - ./hermes/SOUL.md:/opt/data/SOUL.md:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          # 5G, not 3G: the Hindsight daemon and the pg0 database run inside
+          # this container (#289). Hermes ~1 GB, the daemon ~1.5 GB, pg0
+          # ~0.5-1 GB; #289 grows the LXC to 6 GiB for them.
+          memory: 5G

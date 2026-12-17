@@ -117,15 +117,15 @@ all:
             - enterprise.proxmox.com
             # The S3 copy of the service backups (ADR-0091).
             - jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com
-          # Docker Hub, for the image nousresearch/hermes-agent (ADR-0094):
-          # the registry, the host it authenticates against, and the CDN its
-          # layers are downloaded from. Only on squid_registry_port, which
-          # only hermes's Docker daemon reaches, never its containers
-          # (ADR-0073).
+          # The Hermes image on GHCR, ghcr.io/jsisques/hermes, built in CI
+          # with its Hindsight memory baked in (ADR-0094, #289): the
+          # registry, and the host its layers are downloaded from. Only on
+          # squid_registry_port, which only hermes's Docker daemon reaches,
+          # never its containers (ADR-0073). Docker Hub, which served
+          # nousresearch/hermes-agent before, is no longer needed.
           registry_allowlist:
-            - registry-1.docker.io
-            - auth.docker.io
-            - production.cloudflare.docker.com
+            - ghcr.io
+            - pkg-containers.githubusercontent.com
       # The registry port, which the Docker daemons of smith and hermes use to
       # pull images, and nothing else tunnels there (ADR-0073).
       squid_registry_port: 3129

@@ -446,8 +446,8 @@ run "hermes_lxc" {
   }
 
   assert {
-    condition     = output.hosts["hermes"].cores == 2 && output.hosts["hermes"].memory == 4096 && output.hosts["hermes"].disk == 32
-    error_message = "The hermes LXC must have 2 cores, 4096 MiB of memory and 32 GB of disk (ADR-0094)."
+    condition     = output.hosts["hermes"].cores == 2 && output.hosts["hermes"].memory == 6144 && output.hosts["hermes"].disk == 32
+    error_message = "The hermes LXC must have 2 cores, 6144 MiB of memory and 32 GB of disk (ADR-0094, #289)."
   }
 
   assert {

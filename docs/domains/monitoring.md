@@ -402,10 +402,10 @@ The Hermes Agent of the [hermes LXC](ai.md#hermes-lxc) ([ADR-0094](../decisions/
 |-------|---------------|
 | Heartbeat age | The time since the gateway last rewrote its state file, which it does about every 30 seconds while it runs. Red past the 5 minutes of `HermesHeartbeatStale`, which also fires while the metric is missing. `No data` before the first start |
 | Telegram | `Connected` in green while the Telegram platform of the gateway is connected, `Not connected` in red otherwise. `No data` before the first start |
-| Unpriced tokens (1h) | The tokens of a model with no price in Git in the last hour, which the spend does not count. Red past 0, as `HermesSpendUnpriced` fires on any use |
-| Spend per day | The spend in USD of each day, in bars, of the tokens of the models priced in Git |
+| Unpriced tokens (1h) | The tokens of a model with no price in Git in the last hour, Hermes's and its Hindsight memory's, which the spend does not count. Red past 0, as `HermesSpendUnpriced` and `HermesHindsightSpendUnpriced` fire on any use |
+| Spend per day | The spend in USD of each day, in bars, of the tokens of the models priced in Git: one bar for Hermes, one for its Hindsight memory |
 | Tokens per day by kind | The tokens of each day by kind, `input`, `cache_read`, `cache_write` and `output`, of the priced models only |
-| Spend over the last 30 days | The spend of the last 30 days, the rolling month `HermesBudget` reads, with lines at 80% of the budget and at the budget, `hermes_budget_usd` |
+| Spend over the last 30 days | The spend of the last 30 days, Hermes's and its Hindsight memory's together, the rolling month `HermesBudget` reads, with lines at 80% of the budget and at the budget, `hermes_budget_usd` |
 | Containers | The containers of the hermes LXC, from `containers.prom`: running, healthy, only for an image that defines a health check, and the restarts since they were created ([Container alerts](#container-alerts)) |
 | CPU used | The share of the 2 cores of the hermes LXC not idle |
 | Memory used | The share of the memory of the hermes LXC not available (`MemAvailable`), so the page cache counts as free. Its limit is 4 GiB |
@@ -690,25 +690,31 @@ Prometheus alerts on the Hermes Agent of the [hermes LXC](ai.md#hermes-lxc): its
 | `hermes_tokens_total{kind=...}` | The tokens of the priced rows only, by kind: `input`, `cache_read`, `cache_write` and `output` |
 | `hermes_unpriced_tokens_total` | All tokens of the rows whose model has no price in Git, which the spend does not count |
 | `hermes_budget_usd` | The monthly budget of the prepaid credit in Git: 15 USD, with no automatic recharge |
+| `hermes_hindsight_spend_usd_total` | The cost in USD of the tokens of Hermes's [Hindsight memory](ai.md#hermes-memory), which counts in the same budget ([#289](https://github.com/JSisques/homelab/issues/289)). Read from the `/metrics` of its daemon, inside the Hermes container, through `docker compose exec`, at the port its profile file records: the input, cached input and output token counters, summed over every label but the model, and priced as Hermes's. The input counter includes the cached tokens. Failed calls are counted too, since a failed call may still have been billed. The counters restart from zero with the daemon, which `increase()` absorbs. Omitted while the daemon cannot be read: before its first start, or while it is down (one line on stderr) |
+| `hermes_hindsight_unpriced_tokens_total` | The daemon's tokens of the models with no price in Git |
+| `hermes_hindsight_dump_last_success_timestamp_seconds` | When the `hindsight-dump` timer last dumped Hindsight's database for the backups, or found it at rest, in `hermes-hindsight-dump.prom` ([Backup](ai.md#hermes-backup)) |
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
 | `HermesHeartbeatStale` | `time() - hermes_heartbeat_timestamp_seconds{job="alloy", instance="hermes"} > 5 * 60`, or `absent()` of the same series | None | The gateway has not rewritten its state file for over 5 minutes: it is stopped, hangs, or the file does not parse. Also when the metric is missing, before the first start or while the `hermes` LXC is not scraped. The next beat resolves it |
-| `HermesBudget` | `increase(hermes_spend_usd_total{job="alloy", instance="hermes"}[30d]) > 0.8 * hermes_budget_usd{job="alloy", instance="hermes"}` | None | Hermes has spent over 80% of its 15 USD budget in the last 30 days. The credit does not recharge automatically, and Prometheus keeps 30 days ([ADR-0047](../decisions/0047-monitoring-stack.md)), so the rolling 30 days stands for the month. The spend only grows with use, so it needs no `for` |
+| `HermesBudget` | The sum of `increase(hermes_spend_usd_total{job="alloy", instance="hermes"}[30d])` and of the same over `hermes_hindsight_spend_usd_total`, each given a `source` label first, `> 0.8 * hermes_budget_usd{job="alloy", instance="hermes"}` | None | Hermes and its Hindsight memory have spent over 80% of the 15 USD budget in the last 30 days. The credit does not recharge automatically, and Prometheus keeps 30 days ([ADR-0047](../decisions/0047-monitoring-stack.md)), so the rolling 30 days stands for the month. The spend only grows with use, so it needs no `for`. Without the `source` label the two increases would share a label set, which `or` collapses to one; a missing Hindsight series leaves Hermes's spend alone |
 | `HermesSpendUnpriced` | `increase(hermes_unpriced_tokens_total{job="alloy", instance="hermes"}[1h]) > 0`, or the counter above 0 with no sample an hour earlier, as when it first appears already above 0 | None | Hermes has used tokens of a model with no price in Git, which the budget alert cannot count, so any use of one alerts |
+| `HermesHindsightSpendUnpriced` | The same over `hermes_hindsight_unpriced_tokens_total` | None | Hermes's Hindsight memory has used tokens of a model with no price in Git. A restart of its daemon brings the counter back from zero, and the second line fires as on a first appearance |
+| `HermesMemoryDumpStale` | `time() - hermes_hindsight_dump_last_success_timestamp_seconds{job="alloy", instance="hermes"} > 26 * 3600`, or `absent()` of the same series | None | Hindsight's database has not been dumped for the backups for over 26 hours, one late run allowed, so the backups may carry an old or torn copy of it. The deploy runs the dump once, so a missing metric means it never succeeded, or the LXC is not scraped |
 
 The collector runs every minute, so a healthy Hermes shows within a minute plus the scrape interval, and the 5 minutes of the heartbeat are several missed rewrites of the state file. Before the first start neither file exists: the collector removes `hermes.prom`, so `HermesHeartbeatStale` fires on the missing metric. Before the first message the database does not exist: the heartbeat and the budget stay, and the spend counters are omitted, not zero.
 
-Its unit tests, [`monitoring/tests/hermes.yaml`](../../monitoring/tests/hermes.yaml), cover a heartbeat that stops, firing after 5 minutes and not at them, a beat that resolves it, a missing metric, the spend over 80% of the budget firing and one cent below never firing, spend of more than 30 days ago leaving the window, and unpriced tokens firing on any increase of the last hour while a flat counter never fires.
+Its unit tests, [`monitoring/tests/hermes.yaml`](../../monitoring/tests/hermes.yaml), cover a heartbeat that stops, firing after 5 minutes and not at them, a beat that resolves it, a missing metric, the spend over 80% of the budget firing and one cent below never firing, spend of more than 30 days ago leaving the window, and unpriced tokens firing on any increase of the last hour while a flat counter never fires. For [#289](https://github.com/JSisques/homelab/issues/289) they add the spend of Hermes and Hindsight firing together though neither does alone, one cent below never firing, a Hindsight counter reset absorbed, Hindsight's unpriced tokens firing apart from Hermes's, and a dump over 26 hours old or missing firing while a nightly one never does.
 
 ### Check the Hermes alerts acceptance criteria
 
 After a deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
 
 ```bash
-# The three rules are loaded and healthy, and none fires
+# The five rules are loaded and healthy, and none fires
 curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "hermes") | .rules[] | "\(.name) \(.health) \(.state)"'
-# HermesHeartbeatStale ok inactive, HermesBudget ok inactive, HermesSpendUnpriced ok inactive
+# HermesHeartbeatStale ok inactive, HermesBudget ok inactive, HermesSpendUnpriced ok inactive,
+# HermesHindsightSpendUnpriced ok inactive, HermesMemoryDumpStale ok inactive
 
 # The heartbeat is under 5 minutes old
 curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=time() - hermes_heartbeat_timestamp_seconds{job="alloy", instance="hermes"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'

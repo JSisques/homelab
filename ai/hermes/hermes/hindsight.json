@@ -1,0 +1,9 @@
+{
+  "mode": "local_embedded",
+  "bank_id": "hermes",
+  "llm_provider": "openai",
+  "llm_model": "gpt-6.1-terra",
+  "idle_timeout": 0,
+  "profile": "hermes",
+  "memory_mode": "hybrid"
+}
