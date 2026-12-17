@@ -2233,8 +2233,11 @@ jobs:
             fail "Hermes' venv cannot import hindsight_client or hindsight_embed"
           fi
           platlib=$(version /opt/hermes/.venv/bin/python 'import sysconfig; print(sysconfig.get_path("platlib"))')
-          link=$(docker run --rm --entrypoint sh "$IMAGE" -c "readlink -f '$platlib/bin/hindsight-api'")
-          if [ "$link" != /opt/hindsight/venv/bin/hindsight-api ]; then
+          # readlink -e, not -f: -f prints the target path even when it is
+          # missing, so a dangling symlink would pass this check.
+          if ! link=$(docker run --rm --entrypoint sh "$IMAGE" -c "readlink -e '$platlib/bin/hindsight-api'"); then
+            fail "the hindsight-api symlink of Hermes' venv does not resolve to an existing file (readlink -e failed)"
+          elif [ "$link" != /opt/hindsight/venv/bin/hindsight-api ]; then
             fail "the hindsight-api symlink of Hermes' venv resolves to '$link', not /opt/hindsight/venv/bin/hindsight-api"
           fi
           exit "$status"
@@ -2265,6 +2268,33 @@ jobs:
           esac
           expect torch "$torch" "$(pin TORCH_VERSION)"
           expect torchvision "$(version /opt/hindsight/venv/bin/python 'import torchvision; print(torchvision.__version__)')" "$(pin TORCHVISION_VERSION)"
+          exit "$status"
+      # Offline regression probe (#289 S7): as the unprivileged user, with no
+      # network, the daemon manager resolves the baked binary rather than
+      # `uvx`, `uvx` is not in the image, and the embedder loads its model
+      # from the baked cache. A failure of any of the three is a run-time
+      # download, which Hermes' LXC must never make.
+      - name: The offline probe resolves the baked daemon and model
+        run: |
+          status=0
+          fail() { echo "::error file=$CONTEXT/Dockerfile::$1"; status=1; }
+          pin() { sed -n "s/^ARG $1=//p" "$CONTEXT/Dockerfile"; }
+          # The image's ENTRYPOINT starts Hermes, so every check replaces it,
+          # and every probe runs with no network: the posture Hermes runs in
+          # its LXC.
+          probe() { docker run --rm --user 10000 --network none --entrypoint "$1" "$IMAGE" -c "$2"; }
+          embed_version=$(pin HINDSIGHT_EMBED_VERSION)
+          cmd=$(probe /opt/hermes/.venv/bin/python "from hindsight_embed.daemon_embed_manager import DaemonEmbedManager; print(DaemonEmbedManager.__new__(DaemonEmbedManager)._find_api_command('$embed_version')[0])")
+          case "$cmd" in
+            uvx*|"")
+              fail "the daemon manager resolves '$cmd' to start hindsight-api, not the baked binary (S7: no run-time downloads)"
+              ;;
+          esac
+          if uvx=$(probe sh 'command -v uvx'); then
+            fail "uvx is in the image at '$uvx' (S7: no run-time downloads)"
+          fi
+          probe /opt/hindsight/venv/bin/python 'from sentence_transformers import SentenceTransformer; SentenceTransformer("BAAI/bge-small-en-v1.5")' >/dev/null ||
+            fail "the embedder cannot load BAAI/bge-small-en-v1.5 offline from the baked cache"
           exit "$status"
 
   compose-restart:

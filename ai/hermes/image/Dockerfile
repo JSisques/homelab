@@ -63,6 +63,9 @@ RUN python3.13 -m venv /opt/hindsight/venv \
 FROM daemon AS models
 ENV HF_HOME=/opt/hindsight/models
 RUN <<EOF
+# set -eu: the chmod below would otherwise mask a failed download or a pin
+# drift with exit 0, baking a broken cache into the image.
+set -eu
 /opt/hindsight/venv/bin/python <<'PY'
 import os
 import sys
