@@ -188,6 +188,15 @@ First, before the release: once the `hermes image` workflow has published `ghcr.
 - [ ] After that conversation, `hermes_hindsight_spend_usd_total` is above zero and the `Hermes` dashboard shows a Hindsight bar in **Spend per day**; `HermesHindsightSpendUnpriced` and `HermesMemoryDumpStale` are loaded and inactive.
 - [ ] The morning after the release, `/var/lib/hindsight-dump/hindsight.dump` is from 02:15, and both copies of hermes succeeded after it, with `var-lib-hindsight-dump.pxar` beside `var-lib-hermes.pxar` on Proxmox Backup Server.
 - [ ] Restore drill: restore `/var/lib/hermes` and `/var/lib/hindsight-dump` from Proxmox Backup Server and from S3 to the laptop, as for [#288](#hermes-lxc-288): `.pg0/instances/hindsight-embed-hermes/` and `hindsight.dump` are in both; restore the S3 copy into the LXC, and Hermes still recalls the fact.
+- [ ] With Hindsight running, a day after the release, `HostMemoryHigh` is inactive and the hermes container stays under its 5G limit in the `Hermes` dashboard.
+- [ ] Delete the image Hermes ran before, which the new one no longer needs, so the 32 GB disk keeps room for the next image:
+
+  ```bash
+  ssh root@192.168.0.200 'pct exec 212 -- docker image rm nousresearch/hermes-agent:v1.0.4'
+  ssh root@192.168.0.200 'pct exec 212 -- df -h /'
+  ```
+
+- [ ] After a month of use, the budget holds: **Spend over the last 30 days** of the `Hermes` dashboard, Hermes's and Hindsight's together, stays under 15 USD. If it does not, open the issue that replaces Hindsight with Holographic and updates ADR-0094, as #289 asks.
 - [ ] After the first run of `hermes image` on `main`, add it to the required checks of `main` ([Branch protection](repository.md#branch-protection)).
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-memory-acceptance-criteria).
