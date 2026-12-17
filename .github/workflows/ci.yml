@@ -163,7 +163,12 @@ jobs:
             debian:trixie bash -s <<'EOF'
           set -e
           apt-get update -qq
-          apt-get install -y -qq ansible-core >/dev/null
+          apt-get install -y -qq ansible-core git >/dev/null
+          # The hermes template reads its image tag from the Git tree of
+          # ai/hermes/image. The checkout belongs to the runner's user and git
+          # runs as root in here, which git refuses (dubious ownership): in
+          # this throwaway container, trust every path.
+          git config --system safe.directory '*'
           inventories=()
           for f in */lxc.yaml; do inventories+=(-i "$f"); done
           ansible-playbook "${inventories[@]}" -e services_render_dest=/rendered platform/services-render.yaml
@@ -379,7 +384,12 @@ jobs:
             debian:trixie bash -s <<'EOF'
           set -e
           apt-get update -qq
-          apt-get install -y -qq ansible-core >/dev/null
+          apt-get install -y -qq ansible-core git >/dev/null
+          # The hermes template reads its image tag from the Git tree of
+          # ai/hermes/image. The checkout belongs to the runner's user and git
+          # runs as root in here, which git refuses (dubious ownership): in
+          # this throwaway container, trust every path.
+          git config --system safe.directory '*'
           inventories=()
           for f in */lxc.yaml; do inventories+=(-i "$f"); done
           ansible-playbook "${inventories[@]}" -e services_render_dest=/rendered platform/services-render.yaml
@@ -515,7 +525,12 @@ jobs:
             debian:trixie bash -s <<'EOF'
           set -e
           apt-get update -qq
-          apt-get install -y -qq ansible-core >/dev/null
+          apt-get install -y -qq ansible-core git >/dev/null
+          # The hermes template reads its image tag from the Git tree of
+          # ai/hermes/image. The checkout belongs to the runner's user and git
+          # runs as root in here, which git refuses (dubious ownership): in
+          # this throwaway container, trust every path.
+          git config --system safe.directory '*'
           inventories=()
           for f in */lxc.yaml; do inventories+=(-i "$f"); done
           ansible-playbook "${inventories[@]}" -e services_render_dest=/rendered platform/services-render.yaml
