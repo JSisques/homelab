@@ -27,6 +27,20 @@ Alloy publishes the metrics and the alerts of ADR-0094 fire:
         not count
     hermes_budget_usd
         the monthly budget of the config file
+    hermes_hindsight_spend_usd_total
+        the cost in USD of the OpenAI tokens of the Hindsight memory daemon
+        (#289), whose spend counts in the budget: its /metrics counters of
+        input, cached input and output tokens, priced with the same prices.
+        Its input counter includes the cached tokens, as OpenAI's
+        prompt_tokens does. Failed calls are counted too: a call the daemon
+        marks failed may still have been billed. The counters restart from
+        zero with the daemon, which Prometheus' increase() absorbs
+    hermes_hindsight_unpriced_tokens_total
+        the daemon's tokens of the models with no price
+
+The Hindsight series are omitted while the daemon cannot be read: before its
+first start no profile records its port, and while it is down the docker exec
+fails (one line on stderr). Hermes's own metrics are written either way.
 
 Before the first start neither file exists: hermes.prom is removed, so
 HermesHeartbeatStale fires on a missing metric, and the run exits 0, as
@@ -39,13 +53,16 @@ read: one line on stderr and exit 1, keeping the previous file untouched.
 Hermes v1.0.4 has no price for gpt-6.1-terra and cannot reach models.dev, so
 the collector prices the tokens itself, with the prices of the hermes role.
 The paths can be changed through the environment, for the tests:
-HERMES_GATEWAY_STATE, HERMES_DATABASE, HERMES_METRICS_CONFIG and
-TEXTFILE_DIR.
+HERMES_GATEWAY_STATE, HERMES_DATABASE, HERMES_METRICS_CONFIG, TEXTFILE_DIR,
+HINDSIGHT_PROFILE_ENV and HINDSIGHT_METRICS_COMMAND (a JSON list whose
+"{port}" items become the daemon's port).
 """
 
 import json
 import os
+import re
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -54,6 +71,38 @@ DATABASE = Path(os.environ.get("HERMES_DATABASE", "/var/lib/hermes/state.db"))
 CONFIG = Path(os.environ.get("HERMES_METRICS_CONFIG", "/etc/hermes-metrics/config.json"))
 TEXTFILE_DIR = Path(os.environ.get("TEXTFILE_DIR", "/var/lib/alloy/textfile"))
 OUTPUT = TEXTFILE_DIR / "hermes.prom"
+# The profile env file of the daemon records its port, allocated at its first
+# start. It also holds the OpenAI key: only the port line is ever read.
+HINDSIGHT_PROFILE_ENV = Path(
+    os.environ.get("HINDSIGHT_PROFILE_ENV", "/var/lib/hermes/.hindsight/profiles/hermes.env")
+)
+# The daemon listens on 127.0.0.1 inside the hermes container, so its
+# /metrics is fetched from there, with Hermes's own Python.
+HINDSIGHT_FETCH = (
+    "import sys, urllib.request;"
+    " sys.stdout.write(urllib.request.urlopen("
+    "'http://127.0.0.1:' + sys.argv[1] + '/metrics', timeout=20).read().decode())"
+)
+HINDSIGHT_COMMAND = json.loads(
+    os.environ.get(
+        "HINDSIGHT_METRICS_COMMAND",
+        json.dumps(
+            [
+                "docker",
+                "compose",
+                "--project-directory",
+                "/opt/services",
+                "exec",
+                "-T",
+                "hermes",
+                "/opt/hermes/.venv/bin/python",
+                "-c",
+                HINDSIGHT_FETCH,
+                "{port}",
+            ]
+        ),
+    )
+)
 
 HEARTBEAT = "hermes_heartbeat_timestamp_seconds"
 TELEGRAM = "hermes_telegram_connected"
@@ -68,6 +117,20 @@ SPEND_HELP = "The cost in USD of the tokens Hermes used of the models priced in 
 TOKENS_HELP = "The tokens Hermes used of the models priced in Git, by kind."
 UNPRICED_HELP = "The tokens Hermes used of the models with no price in Git."
 BUDGET_HELP = "The monthly budget of Hermes, in USD."
+HINDSIGHT_SPEND = "hermes_hindsight_spend_usd_total"
+HINDSIGHT_UNPRICED = "hermes_hindsight_unpriced_tokens_total"
+HINDSIGHT_SPEND_HELP = "The cost in USD of the tokens Hindsight used of the models priced in Git."
+HINDSIGHT_UNPRICED_HELP = "The tokens Hindsight used of the models with no price in Git."
+
+# The daemon's token counters, by the kind they count. Each sample is
+# summed over every label but the model.
+HINDSIGHT_COUNTERS = {
+    "hindsight_llm_tokens_input_tokens_total": "input",
+    "hindsight_llm_tokens_cached_input_tokens_total": "cached_input",
+    "hindsight_llm_tokens_output_tokens_total": "output",
+}
+SAMPLE = re.compile(r"^(?P<name>[a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(?P<labels>.*)\})?\s+(?P<value>\S+)")
+MODEL_LABEL = re.compile(r'(?:^|,)model="((?:[^"\\]|\\.)*)"')
 
 # The kinds of tokens, in the order of their columns of session_model_usage,
 # and the key of each price in the config file. input_tokens excludes the
@@ -182,6 +245,84 @@ def price(rows, prices):
     return spend / 1_000_000, tokens, unpriced
 
 
+def read_hindsight_port():
+    """The daemon's port from its profile env file, or None before its first
+    start. Only the port line is parsed: the file also holds the key."""
+    try:
+        text = HINDSIGHT_PROFILE_ENV.read_text()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        print(
+            f"hermes-metrics: cannot read the Hindsight profile {HINDSIGHT_PROFILE_ENV}:"
+            f" {exc.strerror}",
+            file=sys.stderr,
+        )
+        return None
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == "HINDSIGHT_API_PORT":
+            port = value.strip().strip("'\"")
+            if port.isdigit():
+                return port
+    return None
+
+
+def read_hindsight():
+    """The daemon's tokens by model and kind, or None when it cannot be read:
+    no port recorded yet, or the container or the daemon down."""
+    port = read_hindsight_port()
+    if port is None:
+        return None
+    command = [item.replace("{port}", port) for item in HINDSIGHT_COMMAND]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"hermes-metrics: cannot read the Hindsight metrics: {exc}", file=sys.stderr)
+        return None
+    if result.returncode != 0:
+        detail = result.stderr.strip().splitlines()[-1:] or ["no output"]
+        print(
+            f"hermes-metrics: cannot read the Hindsight metrics (exit {result.returncode}):"
+            f" {detail[0]}",
+            file=sys.stderr,
+        )
+        return None
+    usage = {}
+    for line in result.stdout.splitlines():
+        match = SAMPLE.match(line)
+        if match is None or match["name"] not in HINDSIGHT_COUNTERS:
+            continue
+        model = MODEL_LABEL.search(match["labels"] or "")
+        try:
+            count = float(match["value"])
+        except ValueError:
+            continue
+        per_model = usage.setdefault(
+            model[1] if model else "", {"input": 0.0, "cached_input": 0.0, "output": 0.0}
+        )
+        per_model[HINDSIGHT_COUNTERS[match["name"]]] += count
+    return usage
+
+
+def price_hindsight(usage, prices):
+    """The daemon's spend in USD and its tokens of the models with no price.
+    The input counter includes the cached tokens, so only the rest is billed
+    at the input price."""
+    spend = 0.0
+    unpriced = 0.0
+    for model, counts in usage.items():
+        uncached = max(counts["input"] - counts["cached_input"], 0.0)
+        per_million = prices.get(model)
+        if per_million is None:
+            unpriced += counts["input"] + counts["output"]
+            continue
+        spend += uncached * per_million["input"]
+        spend += counts["cached_input"] * per_million["cached_input"]
+        spend += counts["output"] * per_million["output"]
+    return spend / 1_000_000, int(unpriced)
+
+
 def remove():
     """Removes hermes.prom when neither file exists, so the heartbeat alert
     fires on a missing metric, as smith-heartbeat does before its first beat."""
@@ -199,7 +340,7 @@ def remove():
     )
 
 
-def write(state, rows, prices, budget):
+def write(state, rows, prices, budget, hindsight=None):
     lines = []
     if state is not None and state["running"]:
         lines += [
@@ -229,6 +370,16 @@ def write(state, rows, prices, budget):
             f"# TYPE {UNPRICED} counter",
             f"{UNPRICED} {unpriced}",
         ]
+    if hindsight is not None:
+        hindsight_spend, hindsight_unpriced = price_hindsight(hindsight, prices)
+        lines += [
+            f"# HELP {HINDSIGHT_SPEND} {HINDSIGHT_SPEND_HELP}",
+            f"# TYPE {HINDSIGHT_SPEND} counter",
+            f"{HINDSIGHT_SPEND} {hindsight_spend}",
+            f"# HELP {HINDSIGHT_UNPRICED} {HINDSIGHT_UNPRICED_HELP}",
+            f"# TYPE {HINDSIGHT_UNPRICED} counter",
+            f"{HINDSIGHT_UNPRICED} {hindsight_unpriced}",
+        ]
     lines += [
         f"# HELP {BUDGET} {BUDGET_HELP}",
         f"# TYPE {BUDGET} gauge",
@@ -253,7 +404,7 @@ def main():
     if state is None and rows is None:
         remove()
         return
-    write(state, rows, prices, budget)
+    write(state, rows, prices, budget, read_hindsight())
 
 
 if __name__ == "__main__":

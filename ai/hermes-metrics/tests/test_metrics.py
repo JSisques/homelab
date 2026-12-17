@@ -24,6 +24,10 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "hermes-metrics.py"
+# The /metrics of a real Hindsight daemon (hindsight-api 1.3.2), trimmed:
+# two calls of gpt-6.1-terra, each 1000 input tokens of which 300 cached,
+# and 200 output tokens.
+HINDSIGHT_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "hindsight-metrics.txt"
 
 MODEL = "gpt-6.1-terra"
 # The prices of the hermes role's defaults, USD per million tokens, from
@@ -39,6 +43,8 @@ SPEND = "hermes_spend_usd_total"
 TOKENS = "hermes_tokens_total"
 UNPRICED = "hermes_unpriced_tokens_total"
 BUDGET_METRIC = "hermes_budget_usd"
+HINDSIGHT_SPEND = "hermes_hindsight_spend_usd_total"
+HINDSIGHT_UNPRICED = "hermes_hindsight_unpriced_tokens_total"
 
 # A fixed mtime for the state file, far from the time of any test run.
 BEAT = 1765000000
@@ -138,19 +144,44 @@ def make_files(
     return paths
 
 
-def run_metrics(paths):
-    return subprocess.run(
-        [sys.executable, str(SCRIPT)],
-        capture_output=True,
-        text=True,
-        env={
-            **os.environ,
-            "HERMES_GATEWAY_STATE": str(paths["state"]),
-            "HERMES_DATABASE": str(paths["database"]),
-            "HERMES_METRICS_CONFIG": str(paths["config"]),
-            "TEXTFILE_DIR": str(paths["textfile"]),
-        },
+def write_hindsight(tmp_path, metrics=None, port="9177", exit_code=0):
+    """The Hindsight daemon as the collector sees it: the profile env file
+    that records its port, beside the OpenAI key, and a command standing in
+    for the docker exec that prints its /metrics. metrics=None leaves the
+    profile file out, as before the daemon's first start."""
+    profile = tmp_path / "hermes.env"
+    if metrics is not None:
+        profile.write_text(f"HINDSIGHT_LLM_API_KEY=sk-not-a-secret\nHINDSIGHT_API_PORT={port}\n")
+    body = tmp_path / "metrics.txt"
+    body.write_text(metrics or "")
+    # The command receives the port as its last argument, and records it.
+    printer = (
+        "import sys; from pathlib import Path;"
+        f" Path({str(tmp_path / 'port')!r}).write_text(sys.argv[1]);"
+        f" sys.stdout.write(Path({str(body)!r}).read_text());"
+        f" sys.exit({exit_code})"
     )
+    return {
+        "profile": profile,
+        "command": json.dumps([sys.executable, "-c", printer, "{port}"]),
+        "port_seen": tmp_path / "port",
+    }
+
+
+def run_metrics(paths, hindsight=None):
+    env = {
+        **os.environ,
+        "HERMES_GATEWAY_STATE": str(paths["state"]),
+        "HERMES_DATABASE": str(paths["database"]),
+        "HERMES_METRICS_CONFIG": str(paths["config"]),
+        "TEXTFILE_DIR": str(paths["textfile"]),
+        # Never the real profile of the machine running the tests.
+        "HINDSIGHT_PROFILE_ENV": str(paths["textfile"].parent / "no-hindsight.env"),
+    }
+    if hindsight is not None:
+        env["HINDSIGHT_PROFILE_ENV"] = str(hindsight["profile"])
+        env["HINDSIGHT_METRICS_COMMAND"] = hindsight["command"]
+    return subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True, env=env)
 
 
 def output_path(paths):
@@ -385,3 +416,110 @@ def test_an_unreadable_config_keeps_the_previous_file(tmp_path):
     assert result.returncode != 0
     assert result.stderr.strip()
     assert output_path(paths).read_text() == previous
+
+
+# The spend of Hindsight's daemon (#289): its OpenAI calls count in the
+# budget of Hermes, read from the daemon's own /metrics counters.
+
+
+def test_without_hindsight_the_output_is_unchanged(tmp_path):
+    # Pins the output of #288 byte for byte: a Hermes without a Hindsight
+    # daemon publishes exactly what it published before #289.
+    paths = make_files(tmp_path, rows=[row(input_tokens=1_000_000, output_tokens=1_000)])
+    result = run_metrics(paths, write_hindsight(tmp_path))
+    assert result.returncode == 0, result.stderr
+    assert output_path(paths).read_text() == (
+        f"# HELP {HEARTBEAT} The modification time of the Hermes gateway state file,"
+        " while it runs.\n"
+        f"# TYPE {HEARTBEAT} gauge\n"
+        f"{HEARTBEAT} {BEAT}\n"
+        f"# HELP {TELEGRAM} 1 while the Telegram platform of the Hermes gateway is connected.\n"
+        f"# TYPE {TELEGRAM} gauge\n"
+        f"{TELEGRAM} 1\n"
+        f"# HELP {SPEND} The cost in USD of the tokens Hermes used of the models priced in Git.\n"
+        f"# TYPE {SPEND} counter\n"
+        f"{SPEND} 1.005\n"
+        f"# HELP {TOKENS} The tokens Hermes used of the models priced in Git, by kind.\n"
+        f"# TYPE {TOKENS} counter\n"
+        f'{TOKENS}{{kind="input"}} 1000000\n'
+        f'{TOKENS}{{kind="cache_read"}} 0\n'
+        f'{TOKENS}{{kind="cache_write"}} 0\n'
+        f'{TOKENS}{{kind="output"}} 1000\n'
+        f"# HELP {UNPRICED} The tokens Hermes used of the models with no price in Git.\n"
+        f"# TYPE {UNPRICED} counter\n"
+        f"{UNPRICED} 0\n"
+        f"# HELP {BUDGET_METRIC} The monthly budget of Hermes, in USD.\n"
+        f"# TYPE {BUDGET_METRIC} gauge\n"
+        f"{BUDGET_METRIC} {BUDGET}\n"
+    )
+
+
+def test_the_hindsight_spend_prices_the_daemon_counters(tmp_path):
+    paths = make_files(tmp_path, rows=[row(input_tokens=10)])
+    hindsight = write_hindsight(tmp_path, HINDSIGHT_FIXTURE.read_text())
+    result = run_metrics(paths, hindsight)
+    assert result.returncode == 0, result.stderr
+    # Two calls: 2 x 700 uncached input at $1, 2 x 300 cached at $0.05 and
+    # 2 x 200 output at $5, per million. The input counter includes the
+    # cached tokens, as OpenAI's prompt_tokens does.
+    expected = (1400 * 1.0 + 600 * 0.05 + 400 * 5.0) / 1_000_000
+    assert value_of(paths, HINDSIGHT_SPEND) == pytest.approx(expected)
+    assert value_of(paths, HINDSIGHT_UNPRICED) == 0
+    # The port comes from the profile env file.
+    assert hindsight["port_seen"].read_text() == "9177"
+    # Hermes's own spend is untouched.
+    assert value_of(paths, SPEND) == pytest.approx(10 / 1_000_000)
+    # The key beside the port never reaches the output or the logs.
+    assert "sk-not-a-secret" not in output_path(paths).read_text() + result.stderr
+
+
+def test_the_hindsight_spend_counts_failed_calls_too(tmp_path):
+    # A call the daemon marks failed may still have been billed, so the
+    # budget counts its tokens: success is summed over, not filtered.
+    metrics = (
+        'hindsight_llm_tokens_input_tokens_total{model="gpt-6.1-terra",scope="a",'
+        'success="false",token_bucket="1k-5k"} 1000000.0\n'
+    )
+    paths = make_files(tmp_path)
+    result = run_metrics(paths, write_hindsight(tmp_path, metrics))
+    assert result.returncode == 0, result.stderr
+    assert value_of(paths, HINDSIGHT_SPEND) == pytest.approx(1.0)
+
+
+def test_hindsight_tokens_of_an_unpriced_model_are_counted_apart(tmp_path):
+    metrics = (
+        'hindsight_llm_tokens_input_tokens_total{model="gpt-6-luna",success="true"} 1000.0\n'
+        'hindsight_llm_tokens_cached_input_tokens_total{model="gpt-6-luna",success="true"} 400.0\n'
+        'hindsight_llm_tokens_output_tokens_total{model="gpt-6-luna",success="true"} 50.0\n'
+        'hindsight_llm_tokens_output_tokens_total{model="gpt-6.1-terra",success="true"} 1000000.0\n'
+    )
+    paths = make_files(tmp_path)
+    result = run_metrics(paths, write_hindsight(tmp_path, metrics))
+    assert result.returncode == 0, result.stderr
+    # The cached tokens are part of the input ones, so not added again.
+    assert value_of(paths, HINDSIGHT_UNPRICED) == 1050
+    assert value_of(paths, HINDSIGHT_SPEND) == pytest.approx(5.0)
+
+
+@pytest.mark.parametrize("case", ["no profile", "no port", "command fails"])
+def test_an_unreachable_daemon_omits_the_hindsight_series(tmp_path, case):
+    # Before the daemon's first start there is no profile; a daemon that is
+    # down fails the command. Either way Hermes's metrics are still written,
+    # and the run succeeds.
+    paths = make_files(tmp_path, rows=[row(input_tokens=10)])
+    if case == "no profile":
+        hindsight = write_hindsight(tmp_path)
+    elif case == "no port":
+        hindsight = write_hindsight(tmp_path, HINDSIGHT_FIXTURE.read_text())
+        hindsight["profile"].write_text("HINDSIGHT_LLM_API_KEY=sk-not-a-secret\n")
+    else:
+        hindsight = write_hindsight(tmp_path, HINDSIGHT_FIXTURE.read_text(), exit_code=1)
+    result = run_metrics(paths, hindsight)
+    assert result.returncode == 0, result.stderr
+    assert not has_metric(paths, HINDSIGHT_SPEND)
+    assert not has_metric(paths, HINDSIGHT_UNPRICED)
+    assert value_of(paths, SPEND) == pytest.approx(10 / 1_000_000)
+    assert value_of(paths, HEARTBEAT) == BEAT
+    if case == "command fails":
+        assert result.stderr.strip()
+    assert "sk-not-a-secret" not in result.stderr
