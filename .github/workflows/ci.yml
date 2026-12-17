@@ -30,6 +30,7 @@ jobs:
       engram: ${{ steps.paths.outputs.engram }}
       squid: ${{ steps.paths.outputs.squid }}
       backup: ${{ steps.paths.outputs.backup }}
+      hermes: ${{ steps.paths.outputs.hermes }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -2162,6 +2163,108 @@ jobs:
               status=1
             fi
           done
+          exit "$status"
+
+  hermes-image:
+    name: hermes image
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.hermes == 'true') }}
+    runs-on: ubuntu-latest
+    env:
+      CONTEXT: ai/hermes/image
+      IMAGE: hermes-hindsight
+      # The image measures 6518 MB: the base Hermes image, the CPU-only torch
+      # stack and the baked-in embedding and reranker models. The limit keeps
+      # headroom for small changes; one that grows the image much raises this
+      # value and the reason with it.
+      SIZE_LIMIT_MB: 7000
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Lint the Dockerfile
+        run: docker run --rm -i hadolint/hadolint:v2.15.1 hadolint - < "$CONTEXT/Dockerfile"
+      # The image is 6.5 GB (CPU torch and the baked-in models), and its build
+      # layers plus the loaded image need more than the ~14 GB free on
+      # ubuntu-latest. The SDKs the runner preinstalls and no build here reads
+      # go first; the smith image is 2 GB and needs none of this.
+      - name: Free disk space for the image
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      # Layers come from the GitHub Actions cache, which only main's run
+      # writes: a pull request reads it, and never uploads the image's
+      # gigabytes.
+      - name: Build the image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ${{ env.CONTEXT }}
+          tags: ${{ env.IMAGE }}
+          load: true
+          cache-from: type=gha,scope=hermes-image
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=hermes-image,ignore-error=true' || '' }}
+      # The image stays below its size limit, measured as they measure it:
+      # du -sxm / in a container of the image, as root. The limit lives once,
+      # in SIZE_LIMIT_MB.
+      - name: The image stays below its size limit
+        run: |
+          size=$(docker run --rm --user root --entrypoint du "$IMAGE" -sxm / | cut -f1)
+          case "$size" in
+            ''|*[!0-9]*)
+              echo "::error file=$CONTEXT/Dockerfile::the image size could not be measured with du -sxm / in a container of the image: '$size'"
+              exit 1
+              ;;
+          esac
+          if [ "$size" -gt "$SIZE_LIMIT_MB" ]; then
+            message="the hermes image is $size MB, above its limit of $SIZE_LIMIT_MB MB"
+            message="$message (SIZE_LIMIT_MB in .github/workflows/ci.yml). Make it smaller, or raise"
+            message="$message the limit with the reason the SIZE_LIMIT_MB comment describes"
+            echo "::error file=$CONTEXT/Dockerfile::$message"
+            exit 1
+          fi
+          echo "The hermes image is $size MB, below its limit of $SIZE_LIMIT_MB MB"
+      # The plugin's two packages import in Hermes' venv, and the symlink
+      # hindsight-embed's daemon manager follows first resolves to the daemon
+      # venv's console script: without it the manager falls back to `uvx
+      # hindsight-api`, a run-time download (S7, #289).
+      - name: Check the plugin imports and the daemon symlinks
+        run: |
+          status=0
+          fail() { echo "::error file=$CONTEXT/Dockerfile::$1"; status=1; }
+          # The image's ENTRYPOINT starts Hermes, so every check replaces it.
+          version() { docker run --rm --entrypoint "$1" "$IMAGE" -c "$2"; }
+          if ! version /opt/hermes/.venv/bin/python 'import hindsight_client, hindsight_embed'; then
+            fail "Hermes' venv cannot import hindsight_client or hindsight_embed"
+          fi
+          platlib=$(version /opt/hermes/.venv/bin/python 'import sysconfig; print(sysconfig.get_path("platlib"))')
+          link=$(docker run --rm --entrypoint sh "$IMAGE" -c "readlink -f '$platlib/bin/hindsight-api'")
+          if [ "$link" != /opt/hindsight/venv/bin/hindsight-api ]; then
+            fail "the hindsight-api symlink of Hermes' venv resolves to '$link', not /opt/hindsight/venv/bin/hindsight-api"
+          fi
+          exit "$status"
+      # Each package answers with the version the Dockerfile pins: the three
+      # Hindsight packages move in lockstep, and torch with the CPU-only
+      # build, since a bare version would pull the CUDA wheels back in,
+      # gigabytes the image never runs (#289).
+      - name: Check the pinned versions
+        run: |
+          status=0
+          pin() { sed -n "s/^ARG $1=//p" "$CONTEXT/Dockerfile"; }
+          expect() {
+            if [ "$2" != "$3" ]; then
+              echo "::error file=$CONTEXT/Dockerfile::$1 is '$2' in the image, not '$3'"
+              status=1
+            fi
+          }
+          # The image's ENTRYPOINT starts Hermes, so every check replaces it.
+          version() { docker run --rm --entrypoint "$1" "$IMAGE" -c "$2"; }
+          expect hindsight-client "$(version /opt/hermes/.venv/bin/python 'import importlib.metadata as m; print(m.version("hindsight-client"))')" "$(pin HINDSIGHT_CLIENT_VERSION)"
+          expect hindsight-embed "$(version /opt/hermes/.venv/bin/python 'import importlib.metadata as m; print(m.version("hindsight-embed"))')" "$(pin HINDSIGHT_EMBED_VERSION)"
+          expect hindsight-api "$(version /opt/hindsight/venv/bin/python 'import importlib.metadata as m; print(m.version("hindsight-api"))')" "$(pin HINDSIGHT_API_VERSION)"
+          torch=$(version /opt/hindsight/venv/bin/python 'import torch; print(torch.__version__)')
+          case "$torch" in *+cpu) ;; *)
+            echo "::error file=$CONTEXT/Dockerfile::torch is '$torch', not a +cpu build"
+            status=1
+            ;;
+          esac
+          expect torch "$torch" "$(pin TORCH_VERSION)"
+          expect torchvision "$(version /opt/hindsight/venv/bin/python 'import torchvision; print(torchvision.__version__)')" "$(pin TORCHVISION_VERSION)"
           exit "$status"
 
   compose-restart:
