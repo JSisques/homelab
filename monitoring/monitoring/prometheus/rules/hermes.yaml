@@ -68,3 +68,16 @@ groups:
           unless hermes_hindsight_unpriced_tokens_total{job="alloy", instance="hermes"} offset 1h)
         annotations:
           summary: "Hermes's Hindsight memory has used tokens of a model without a price, which the budget alert cannot count"
+
+      # The Hindsight memory's database is dumped every night at 02:15, before
+      # the 02:30 service backups, so the backups carry a consistent copy of
+      # it (#289). 26 hours allow one late run. The deploy runs the dump once,
+      # so a missing metric means the dump never succeeded, or the LXC is not
+      # scraped.
+      - alert: HermesMemoryDumpStale
+        expr: >-
+          time() - hermes_hindsight_dump_last_success_timestamp_seconds{job="alloy", instance="hermes"}
+          > 26 * 3600
+          or absent(hermes_hindsight_dump_last_success_timestamp_seconds{job="alloy", instance="hermes"})
+        annotations:
+          summary: "Hermes's Hindsight memory has not been dumped for the backups in over 26 hours, or the dump is missing"

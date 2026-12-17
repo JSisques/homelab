@@ -254,6 +254,53 @@ tests:
         alertname: HermesSpendUnpriced
         exp_alerts: []
 
+  # The nightly dump of the Hindsight memory (#289): a success of under 26
+  # hours ago is fresh, one over 26 hours old fires. The interval is 1h, so
+  # the 26 hours are 26 samples. The timestamp stays at 0, the start of the
+  # test, so its age is the eval time.
+  - interval: 1h
+    input_series:
+      - series: 'hermes_hindsight_dump_last_success_timestamp_seconds{job="alloy", instance="hermes"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 26h
+        alertname: HermesMemoryDumpStale
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: HermesMemoryDumpStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes's Hindsight memory has not been dumped for the backups in over 26 hours, or the dump is missing
+
+  # A nightly dump keeps it quiet: 86400 is the next night's success.
+  - interval: 1h
+    input_series:
+      - series: 'hermes_hindsight_dump_last_success_timestamp_seconds{job="alloy", instance="hermes"}'
+        values: "0x23 86400x10"
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: HermesMemoryDumpStale
+        exp_alerts: []
+
+  # The metric is missing while the hermes LXC is scraped, as when the dump
+  # service never ran: it fires.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="alloy", instance="hermes"}'
+        values: "1x5"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: HermesMemoryDumpStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes
+            exp_annotations:
+              summary: Hermes's Hindsight memory has not been dumped for the backups in over 26 hours, or the dump is missing
+
   # A Hindsight counter that first appears above zero, as after a restart of
   # its daemon with an unpriced model in use, still fires.
   - interval: 1m
