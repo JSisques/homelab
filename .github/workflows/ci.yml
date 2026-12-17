@@ -2257,9 +2257,15 @@ jobs:
           }
           # The image's ENTRYPOINT starts Hermes, so every check replaces it.
           version() { docker run --rm --entrypoint "$1" "$IMAGE" -c "$2"; }
-          expect hindsight-client "$(version /opt/hermes/.venv/bin/python 'import importlib.metadata as m; print(m.version("hindsight-client"))')" "$(pin HINDSIGHT_CLIENT_VERSION)"
-          expect hindsight-embed "$(version /opt/hermes/.venv/bin/python 'import importlib.metadata as m; print(m.version("hindsight-embed"))')" "$(pin HINDSIGHT_EMBED_VERSION)"
-          expect hindsight-api "$(version /opt/hindsight/venv/bin/python 'import importlib.metadata as m; print(m.version("hindsight-api"))')" "$(pin HINDSIGHT_API_VERSION)"
+          expect hindsight-client \
+            "$(version /opt/hermes/.venv/bin/python 'import importlib.metadata as m; print(m.version("hindsight-client"))')" \
+            "$(pin HINDSIGHT_CLIENT_VERSION)"
+          expect hindsight-embed \
+            "$(version /opt/hermes/.venv/bin/python 'import importlib.metadata as m; print(m.version("hindsight-embed"))')" \
+            "$(pin HINDSIGHT_EMBED_VERSION)"
+          expect hindsight-api \
+            "$(version /opt/hindsight/venv/bin/python 'import importlib.metadata as m; print(m.version("hindsight-api"))')" \
+            "$(pin HINDSIGHT_API_VERSION)"
           torch=$(version /opt/hindsight/venv/bin/python 'import torch; print(torch.__version__)')
           case "$torch" in *+cpu) ;; *)
             echo "::error file=$CONTEXT/Dockerfile::torch is '$torch', not a +cpu build"
@@ -2284,7 +2290,10 @@ jobs:
           # its LXC.
           probe() { docker run --rm --user 10000 --network none --entrypoint "$1" "$IMAGE" -c "$2"; }
           embed_version=$(pin HINDSIGHT_EMBED_VERSION)
-          cmd=$(probe /opt/hermes/.venv/bin/python "from hindsight_embed.daemon_embed_manager import DaemonEmbedManager; print(DaemonEmbedManager.__new__(DaemonEmbedManager)._find_api_command('$embed_version')[0])")
+          find_code="from hindsight_embed.daemon_embed_manager import DaemonEmbedManager"
+          find_code="$find_code; print(DaemonEmbedManager.__new__(DaemonEmbedManager)"
+          find_code="$find_code._find_api_command('$embed_version')[0])"
+          cmd=$(probe /opt/hermes/.venv/bin/python "$find_code")
           case "$cmd" in
             uvx*|"")
               fail "the daemon manager resolves '$cmd' to start hindsight-api, not the baked binary (S7: no run-time downloads)"
@@ -2293,7 +2302,8 @@ jobs:
           if uvx=$(probe sh 'command -v uvx'); then
             fail "uvx is in the image at '$uvx' (S7: no run-time downloads)"
           fi
-          probe /opt/hindsight/venv/bin/python 'from sentence_transformers import SentenceTransformer; SentenceTransformer("BAAI/bge-small-en-v1.5")' >/dev/null ||
+          probe /opt/hindsight/venv/bin/python \
+            'from sentence_transformers import SentenceTransformer; SentenceTransformer("BAAI/bge-small-en-v1.5")' >/dev/null ||
             fail "the embedder cannot load BAAI/bge-small-en-v1.5 offline from the baked cache"
           exit "$status"
 
