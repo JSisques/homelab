@@ -101,7 +101,11 @@ all:
       vmid: 212
       ip: 192.168.0.212
       cores: 2
-      memory: 4096
+      # 6 GiB, not 4: besides Hermes, its Hindsight memory runs in the same
+      # container, a daemon with local embedding and reranker models (about
+      # 1.5 GB) and its own PostgreSQL (#289). The container is capped at 5G
+      # (ai/hermes/compose.yaml.j2), leaving the rest to Docker and the LXC.
+      memory: 6144
       disk: 32
       # Hermes's keys (docs/domains/ai.md#hermes-secrets). Only this LXC holds
       # them (ADR-0034, ADR-0094). The chat ID is not a secret, but it is the
