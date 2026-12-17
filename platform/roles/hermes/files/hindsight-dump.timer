@@ -1,0 +1,16 @@
+# Every night at 02:15, the quarter hour before the service backups of 02:30
+# copy /var/lib/hermes, so every backup carries a consistent dump of the
+# Hindsight database (ADR-0094, #289). Persistent: a run missed while the
+# LXC was off starts at the next boot, before the backups of that day.
+# Installed by the hermes role.
+[Unit]
+Description=Dump the Hindsight database into the Hermes data directory, every night
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#hermes-backup
+
+[Timer]
+OnCalendar=*-*-* 02:15:00
+Persistent=true
+Unit=hindsight-dump.service
+
+[Install]
+WantedBy=timers.target

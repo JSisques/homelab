@@ -8,6 +8,11 @@
 #
 # The collector lives in ai/hermes-metrics/, next to its tests, and this role
 # copies it from there: it is never duplicated into the role.
+#
+# The role also installs hindsight-dump, the nightly pg_dump of the Hindsight
+# database into /var/lib/hermes/backups/, so the daily service backups carry a
+# restorable copy of the memory (ADR-0094, #289). Its script and units live in
+# the files/ of this role, like the engram_backup role's.
 
 # The heartbeat, spend and budget of Hermes Agent as textfile metrics
 # (ADR-0094, #288). The script runs as root, like the other collectors, and
@@ -65,4 +70,45 @@
 # rewrites hermes.prom with the current state.
 - name: Check the metrics are published
   ansible.builtin.command: /usr/local/sbin/hermes-metrics
+  changed_when: false
+
+# The daily consistent dump of the Hindsight database (ADR-0094, #289): the
+# service backups copy /var/lib/hermes live, with no stop of the container,
+# so a live copy of pg0 can be torn. The dump at 02:15, before the backups of
+# 02:30, writes a pg_dump of the database into /var/lib/hermes/backups/; when
+# pg0 is not running the data directory is quiescent and the script removes
+# any stale dump. A success timestamp metric goes out for a staleness alert.
+- name: Install the Hindsight dump script
+  ansible.builtin.copy:
+    src: hindsight-dump.sh
+    dest: /usr/local/sbin/hindsight-dump
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the Hindsight dump units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - hindsight-dump.service
+    - hindsight-dump.timer
+
+# Only the timer is started: it runs the service every night at 02:15, before
+# the service backups of 02:30.
+- name: Start the Hindsight dump timer, now and at every boot
+  ansible.builtin.systemd_service:
+    name: hindsight-dump.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+
+# One run now, as root like the service, so a broken dump fails the deploy
+# instead of the first backup. With the container or pg0 down it exits 0 by
+# design, after removing any stale dump.
+- name: Check the Hindsight dump works
+  ansible.builtin.command: /usr/local/sbin/hindsight-dump
   changed_when: false
