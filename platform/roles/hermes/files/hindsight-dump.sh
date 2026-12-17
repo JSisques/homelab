@@ -1,21 +1,22 @@
 #!/bin/bash
-# Dumps the Hindsight database of the hermes container into the Hermes data
-# directory, so the daily service backups of /var/lib/hermes (ADR-0091) carry
-# a restorable copy of the memory (ADR-0094, #289). Installed by the hermes
-# role as /usr/local/sbin/hindsight-dump and run every night at 02:15 by
-# hindsight-dump.timer, as root, before the backups of 02:30.
+# Dumps the Hindsight database of the hermes container, so the daily service
+# backups (ADR-0091) carry a restorable copy of the memory (ADR-0094, #289).
+# Installed by the hermes role as /usr/local/sbin/hindsight-dump and run
+# every night at 02:15 by hindsight-dump.timer, as root, before the backups
+# of 02:30.
 #
 # The dump comes from pg_dump in the hermes container, so its version always
 # matches the pg0 server's, and lands as
 #
-#   /var/lib/hermes/backups/hindsight.dump
+#   /var/lib/hindsight-dump/hindsight.dump
 #
 # in custom format, streamed to a temporary file in the same directory and
 # renamed into place, so a failed dump leaves the previous one untouched.
-# The file is root-owned 0600, outside .pg0, where neither pg0 nor Hermes
-# mistakes it for database data. The directory keeps whatever ownership it
-# has: the hermes gateway creates backups/ hermes-owned for its own config
-# snapshots, and a root-owned directory there would break those writes.
+# The directory is root's, 0700, and outside /var/lib/hermes, which the
+# container's hermes user owns: root never writes, nor reads, a path that
+# user can swap for a symlink. For the same reason the connection facts of
+# pg0 are read inside the container, as hermes. The directory is a path of
+# its own in service_backup_paths (ai/lxc.yaml).
 #
 # The Hindsight daemon, and with it pg0, only runs while the container does,
 # and never stops once Hermes started it. When pg0 is not running the data
@@ -30,16 +31,15 @@
 # in the textfile directory of Alloy, where a staleness alert reads it. A
 # failed run keeps the previous value, exits 1 and logs why to the journal.
 #
-# The Compose project, the data directory, the textfile directory and the
+# The Compose project, the dump directory, the textfile directory and the
 # pg0 instance can be changed through the environment, for the tests.
 set -euo pipefail
 
 compose_dir=${COMPOSE_DIR:-/opt/services}
-hermes_data_dir=${HERMES_DATA_DIR:-/var/lib/hermes}
+dump_dir=${DUMP_DIR:-/var/lib/hindsight-dump}
 textfile_dir=${TEXTFILE_DIR:-/var/lib/alloy/textfile}
 pg_instance=${PG_INSTANCE:-hindsight-embed-hermes}
-backup_dir=$hermes_data_dir/backups
-dump_file=$backup_dir/hindsight.dump
+dump_file=$dump_dir/hindsight.dump
 metric_file=$textfile_dir/hermes-hindsight-dump.prom
 
 fail() {
@@ -73,7 +73,7 @@ publish_metric() {
 # without a dump, which is the state the backups must see. Terminal: the
 # run ends here, it never reaches the pg0 check below.
 quiescent() {
-  echo "hindsight-dump: $1, the data directory is quiescent"
+  echo "hindsight-dump: $1, the database is at rest"
   if [ -e "$dump_file" ]; then
     rm -f "$dump_file"
     echo "hindsight-dump: removed the stale $dump_file"
@@ -83,28 +83,31 @@ quiescent() {
 }
 
 dump() {
-  # The connection facts pg0 wrote when it started the instance, read from
-  # the data directory the Compose project mounts as /opt/data: the paths
-  # inside the file are the container's, and the dump runs inside it.
-  local meta=$hermes_data_dir/.pg0/instances/$pg_instance/instance.json
-  [ -r "$meta" ] || fail "cannot read $meta"
+  # The connection facts pg0 wrote when it started the instance, read inside
+  # the container, as hermes: the paths in them are the container's, and the
+  # dump runs there too.
+  local meta
+  meta=$(compose exec -T -u hermes hermes cat "/opt/data/.pg0/instances/$pg_instance/instance.json") ||
+    fail "cannot read the instance file of pg0 in the hermes container"
   local port username password database installation version
-  port=$(sed -n 's/.*"port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$meta")
-  username=$(sed -n 's/.*"username"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$meta")
-  password=$(sed -n 's/.*"password"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$meta")
-  database=$(sed -n 's/.*"database"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$meta")
-  installation=$(sed -n 's/.*"installation_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$meta")
-  version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$meta")
+  port=$(printf '%s\n' "$meta" | sed -n 's/.*"port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+  username=$(printf '%s\n' "$meta" | sed -n 's/.*"username"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  password=$(printf '%s\n' "$meta" | sed -n 's/.*"password"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  database=$(printf '%s\n' "$meta" | sed -n 's/.*"database"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  installation=$(printf '%s\n' "$meta" | sed -n 's/.*"installation_dir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  version=$(printf '%s\n' "$meta" | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
   if [ -z "$port" ] || [ -z "$username" ] || [ -z "$database" ] ||
     [ -z "$installation" ] || [ -z "$version" ]; then
-    fail "cannot read the connection facts from $meta"
+    fail "cannot read the connection facts from the instance file of pg0"
   fi
   local pg_dump=$installation/$version/bin/pg_dump
 
-  mkdir -p "$backup_dir"
-  # mktemp makes the file 0600 root-owned, and the rename into place is
-  # atomic within the directory, so a reader never sees half a dump.
-  temporary=$(mktemp "$backup_dir/.hindsight.dump.XXXXXX")
+  # mktemp makes the file 0600 root-owned in a directory only root can
+  # write, and the rename into place is atomic within it, so a reader never
+  # sees half a dump. The role creates the directory; this keeps a run
+  # working if it was removed.
+  [ -d "$dump_dir" ] || mkdir -m 0700 "$dump_dir"
+  temporary=$(mktemp "$dump_dir/.hindsight.dump.XXXXXX")
   trap 'rm -f "$temporary"' EXIT
   # pipefail is not in play here, but a pg_dump that fails must fail the
   # run, as in engram-backup.sh: the temporary file goes with the trap. No

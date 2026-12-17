@@ -129,9 +129,11 @@ all:
         - hermes
         - service_backup
       # Everything Hermes keeps, its memory included: the folder the Compose
-      # project mounts as /opt/data (ADR-0094).
+      # project mounts as /opt/data (ADR-0094), and the nightly dump of its
+      # Hindsight database, root's and outside that folder (#289).
       service_backup_paths:
         - /var/lib/hermes
+        - /var/lib/hindsight-dump
       # The public age key its S3 copy is encrypted for. Not a secret: the
       # identity that decrypts is HERMES_BACKUP_AGE_IDENTITY in the .env,
       # which no LXC receives (docs/domains/storage.md#service-backups).

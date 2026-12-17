@@ -10,7 +10,7 @@
 # copies it from there: it is never duplicated into the role.
 #
 # The role also installs hindsight-dump, the nightly pg_dump of the Hindsight
-# database into /var/lib/hermes/backups/, so the daily service backups carry a
+# database into /var/lib/hindsight-dump/, so the daily service backups carry a
 # restorable copy of the memory (ADR-0094, #289). Its script and units live in
 # the files/ of this role, like the engram_backup role's.
 
@@ -75,9 +75,22 @@
 # The daily consistent dump of the Hindsight database (ADR-0094, #289): the
 # service backups copy /var/lib/hermes live, with no stop of the container,
 # so a live copy of pg0 can be torn. The dump at 02:15, before the backups of
-# 02:30, writes a pg_dump of the database into /var/lib/hermes/backups/; when
+# 02:30, writes a pg_dump of the database into /var/lib/hindsight-dump/; when
 # pg0 is not running the data directory is quiescent and the script removes
 # any stale dump. A success timestamp metric goes out for a staleness alert.
+#
+# The directory is root's and outside /var/lib/hermes, which the container's
+# hermes user owns, so root never writes where that user could plant a
+# symlink. It exists before the first dump, as a path of the service backups
+# (ai/lxc.yaml), whose copy fails on a missing path.
+- name: Create the Hindsight dump directory
+  ansible.builtin.file:
+    path: /var/lib/hindsight-dump
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
 - name: Install the Hindsight dump script
   ansible.builtin.copy:
     src: hindsight-dump.sh

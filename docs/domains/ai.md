@@ -856,7 +856,7 @@ Besides its built-in memory, Hermes remembers with [Hindsight](https://github.co
 | The daemon | Inside Hermes's container, on `127.0.0.1`, as the user `hermes`. It starts with Hermes's first conversation after a start, and then never stops |
 | Its database | An embedded PostgreSQL, in `/var/lib/hermes/.pg0/instances/hindsight-embed-hermes/` |
 | Its port and model key | `/var/lib/hermes/.hindsight/profiles/hermes.env`, written by the plugin, readable only by `hermes` |
-| Its nightly dump | `/var/lib/hermes/backups/hindsight.dump`, readable only by root ([Backup](#hermes-backup)) |
+| Its nightly dump | `/var/lib/hindsight-dump/hindsight.dump`, in the LXC, outside Hermes's data folder, readable only by root ([Backup](#hermes-backup)) |
 
 To see whether it is active:
 
@@ -894,9 +894,9 @@ The `hermes_lxc` run of the `OpenTofu` CI check fails if `hermes` stops declarin
 
 ### Hermes backup
 
-`/var/lib/hermes` is backed up every day to Proxmox Backup Server and to S3, by the `service_backup` role ([Service backups](storage.md#service-backups)). Its S3 copy goes through the egress proxy, and the copy to Proxmox Backup Server goes directly, as the firewall allows. The S3 copy is encrypted for the age recipient in `ai/lxc.yaml`; the identity, `HERMES_BACKUP_AGE_IDENTITY`, is only in the laptop's `.env` and the password manager.
+`/var/lib/hermes`, and the dump of Hindsight's database in `/var/lib/hindsight-dump`, are backed up every day to Proxmox Backup Server and to S3, by the `service_backup` role ([Service backups](storage.md#service-backups)). Its S3 copy goes through the egress proxy, and the copy to Proxmox Backup Server goes directly, as the firewall allows. The S3 copy is encrypted for the age recipient in `ai/lxc.yaml`; the identity, `HERMES_BACKUP_AGE_IDENTITY`, is only in the laptop's `.env` and the password manager.
 
-The backups copy the folder while Hermes runs, so a copy of Hindsight's running database could be torn. At 02:15, before the backups of 02:30, the `hindsight-dump` timer of the `hermes` role therefore dumps it with `pg_dump` to `/var/lib/hermes/backups/hindsight.dump`, which the backups carry. When the daemon is not running, its files are at rest and copy whole: the timer removes the old dump instead, so it never stands for a newer database. A failed dump keeps the previous one and fires `HermesMemoryDumpStale` after 26 hours.
+The backups copy the folder while Hermes runs, so a copy of Hindsight's running database could be torn. At 02:15, before the backups of 02:30, the `hindsight-dump` timer of the `hermes` role therefore dumps it with `pg_dump` to `/var/lib/hindsight-dump/hindsight.dump`, a second path of the backups, `var-lib-hindsight-dump.pxar` on Proxmox Backup Server. The dump runs as root, so it is written outside `/var/lib/hermes`: that folder is the container user's, who could otherwise swap the file root writes for a link to any other. When the daemon is not running, its files are at rest and copy whole: the timer removes the old dump instead, so it never stands for a newer database. A failed dump keeps the previous one and fires `HermesMemoryDumpStale` after 26 hours.
 
 To restore it, follow [Restore](storage.md#restore) with `hermes` for `backup-test`, `var-lib-hermes.pxar` for the archive, and `HERMES_BACKUP_AGE_IDENTITY` for the identity. Then, in the LXC, with the restored folder copied to `/root/restore`:
 
@@ -908,7 +908,7 @@ ssh root@192.168.0.200 'pct exec 212 -- sh -c "cd /opt/services && docker compos
 
 `config.yaml` and `SOUL.md` stay Git's: the restore brings back sessions and memory, not configuration.
 
-Hindsight's database comes back with the folder. If its daemon does not start on it, as after a torn copy (the daemon's log, `/var/lib/hermes/.hindsight/profiles/hermes.log`, says so after Hermes's first message), load the dump into a fresh database instead. The restored folder holds it as `backups/hindsight.dump` whenever the daemon was running at backup time:
+Hindsight's database comes back with the folder. If its daemon does not start on it, as after a torn copy (the daemon's log, `/var/lib/hermes/.hindsight/profiles/hermes.log`, says so after Hermes's first message), load the dump into a fresh database instead. Restore it as the folder, with `var-lib-hindsight-dump.pxar` for the archive; it holds `hindsight.dump` whenever the daemon was running at backup time:
 
 ```bash
 ssh root@192.168.0.200 'pct enter 212'
@@ -920,7 +920,7 @@ docker compose start hermes
 port=$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' /var/lib/hermes/.pg0/instances/hindsight-embed-hermes/instance.json)
 docker exec -i -u hermes -e PGPASSWORD=hindsight services-hermes-1 sh -c \
   "/opt/data/.pg0/installation/*/bin/pg_restore --clean --if-exists --no-owner --host=127.0.0.1 --port=$port --username=hindsight --dbname=hindsight" \
-  < /root/restore/var/lib/hermes/backups/hindsight.dump
+  < /root/restore/var/lib/hindsight-dump/hindsight.dump
 ```
 
 ### Check the Hermes acceptance criteria
@@ -987,8 +987,8 @@ After the release that gives Hermes its Hindsight memory ([#289](https://github.
 5. The dump runs, and its data comes back with the restore drill of Hermes ([Backup](#hermes-backup)):
 
    ```bash
-   ssh root@192.168.0.200 'pct exec 212 -- sh -c "systemctl start hindsight-dump.service && ls -l /var/lib/hermes/backups/hindsight.dump"'
-   # -rw------- 1 root root ... /var/lib/hermes/backups/hindsight.dump
+   ssh root@192.168.0.200 'pct exec 212 -- sh -c "systemctl start hindsight-dump.service && ls -l /var/lib/hindsight-dump/hindsight.dump"'
+   # -rw------- 1 root root ... /var/lib/hindsight-dump/hindsight.dump
    ```
 
-   After the next backups, restore `/var/lib/hermes` to the laptop as in [Restore](storage.md#restore): `backups/hindsight.dump` and `.pg0/instances/hindsight-embed-hermes/` are in it. Restored to the LXC, Hermes still recalls the fact of step 2.
+   After the next backups, restore `/var/lib/hermes` and `/var/lib/hindsight-dump` to the laptop as in [Restore](storage.md#restore): the first holds `.pg0/instances/hindsight-embed-hermes/`, the second `hindsight.dump`. Restored to the LXC, Hermes still recalls the fact of step 2.
