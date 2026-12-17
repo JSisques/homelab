@@ -837,7 +837,7 @@ The registry lists, the `registry_allowlist` of each `squid_client_lists` entry,
 | Client | Domain | For |
 |--------|--------|-----|
 | `smith` | `ghcr.io`, `pkg-containers.githubusercontent.com` | The [smith work container image](ai.md#work-container-image): the registry, and the host it redirects layer downloads to ([ADR-0067](../decisions/0067-smith-work-container-image-built-by-ci-on-ghcr.md)) |
-| `hermes` | `registry-1.docker.io`, `auth.docker.io`, `production.cloudflare.docker.com` | Docker Hub, for the `nousresearch/hermes-agent` image ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)): the registry, the host it authenticates against, and the CDN its layers are downloaded from |
+| `hermes` | `ghcr.io`, `pkg-containers.githubusercontent.com` | The [Hermes image](ai.md#hermes-image), with its Hindsight memory baked in ([ADR-0094](../decisions/0094-hermes-personal-assistant.md), [#289](https://github.com/JSisques/homelab/issues/289)): the registry, and the host it redirects layer downloads to. Docker Hub, which served `nousresearch/hermes-agent` before, is no longer on it |
 
 Claude Code's telemetry host, `http-intake.logs.us5.datadoghq.com`, is left out on purpose: smith turns telemetry off with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)).
 

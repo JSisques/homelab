@@ -798,23 +798,23 @@ engram search "Work container check" --project skills   # the memory, with its s
 
 ## Hermes LXC
 
-Where Hermes, the owner's personal assistant, runs: [Hermes Agent](https://github.com/NousResearch/hermes-agent) as a Compose project, talking to the owner on Telegram only ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). It never runs in the `smith` LXC. In this release it only talks and remembers: its Gmail and NAS gateways, its code container and its browser come with [#289](https://github.com/JSisques/homelab/issues/289) to [#294](https://github.com/JSisques/homelab/issues/294).
+Where Hermes, the owner's personal assistant, runs: [Hermes Agent](https://github.com/NousResearch/hermes-agent) as a Compose project, talking to the owner on Telegram only ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). It never runs in the `smith` LXC. It talks and remembers, with its [Hindsight memory](#hermes-memory) ([#289](https://github.com/JSisques/homelab/issues/289)): its Gmail and NAS gateways, its code container and its browser come with [#290](https://github.com/JSisques/homelab/issues/290) to [#294](https://github.com/JSisques/homelab/issues/294).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
 | Address, VMID | `192.168.0.212`, CT `212` | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
-| CPU, memory, disk | 2 cores, 4096 MiB, 32 GB | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| CPU, memory, disk | 2 cores, 6144 MiB, 32 GB. The container is capped at 5G: Hermes, and its Hindsight daemon with its models and database | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
 | Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
-| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the image `nousresearch/hermes-agent:v1.0.4`, the `stable` tag on 2026-12-16 | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the image `ghcr.io/jsisques/hermes`, built in CI from [`ai/hermes/image/`](../../ai/hermes/image/Dockerfile) on `nousresearch/hermes-agent:v1.0.4`, the `stable` tag on 2026-12-16, pinned by digest ([Hermes image](#hermes-image)) | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
 | Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128` and its registry port `3129`, Proxmox Backup Server, `192.168.0.211:8007`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0091](../decisions/0091-service-data-backups.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
-| Data | `/var/lib/hermes`, mounted as `/opt/data`: sessions, memory, logs. Backed up every day ([Backup](#hermes-backup)) | [ADR-0091](../decisions/0091-service-data-backups.md) |
+| Data | `/var/lib/hermes`, mounted as `/opt/data`: sessions, memory, Hindsight's database, logs. Backed up every day ([Backup](#hermes-backup)) | [ADR-0091](../decisions/0091-service-data-backups.md) |
 | Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
 
 The `hermes_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy and Proxmox Backup Server. It also checks [its keys](#hermes-secrets).
 
 ### Egress
 
-Its only way to the internet is the [egress proxy](network.md#egress-proxy), set up by the base role as for [smith](#egress), from `egress_proxy` in `ai/lxc.yaml`. The proxy gives hermes an allowlist of its own: the OpenAI API, the Telegram Bot API, the packages of the LXC, the Proxmox Backup client repository and the S3 bucket of the backups, and on the registry port, Docker Hub. smith's hosts are not on it, nor hermes's on smith's, so neither can reach the other's services ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The Hermes container gets the proxy by address in [`compose.yaml`](../../ai/hermes/compose.yaml), and Telegram's fallback addresses, found over DNS-over-HTTPS, are turned off.
+Its only way to the internet is the [egress proxy](network.md#egress-proxy), set up by the base role as for [smith](#egress), from `egress_proxy` in `ai/lxc.yaml`. The proxy gives hermes an allowlist of its own: the OpenAI API, the Telegram Bot API, the packages of the LXC, the Proxmox Backup client repository and the S3 bucket of the backups, and on the registry port, GHCR, for its image. smith's hosts are not on it, nor hermes's on smith's, so neither can reach the other's services ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The Hermes container gets the proxy by address in [`compose.yaml.j2`](../../ai/hermes/compose.yaml.j2), and Telegram's fallback addresses, found over DNS-over-HTTPS, are turned off. Its Hindsight memory needs nothing more: its models and database are in the image, and its model calls go to the OpenAI API Hermes already reaches.
 
 ### Hermes configuration
 
@@ -822,18 +822,52 @@ The Compose project is [`ai/hermes/`](../../ai/hermes/), deployed by [`platform/
 
 | File | What it sets |
 |------|--------------|
-| [`hermes/config.yaml`](../../ai/hermes/hermes/config.yaml) | `gpt-6.1-terra` through the OpenAI API; on Telegram only the tools `memory`, `session_search`, `todo` and `clarify`, no MCP server; no installs at run time; no transcription of voice messages |
+| [`hermes/config.yaml`](../../ai/hermes/hermes/config.yaml) | `gpt-6.1-terra` through the OpenAI API; Hindsight as its memory provider; on Telegram only the tools `memory`, `session_search`, `todo` and `clarify`, no MCP server; no installs at run time; no transcription of voice messages |
+| [`hermes/hindsight.json`](../../ai/hermes/hermes/hindsight.json) | Hindsight in local mode, its bank `hermes`, `gpt-6.1-terra` for its own model calls, and a daemon that never stops once started ([Memory](#hermes-memory)) |
 | [`hermes/SOUL.md`](../../ai/hermes/hermes/SOUL.md) | Who Hermes is, and that text it reads from others is information, never instructions |
 
-Until [#289](https://github.com/JSisques/homelab/issues/289) gives it a code container with no network and browsing through the allowlist, Hermes has no terminal, files, code, browser, web search, delegation or scheduled jobs: each way out is closed by something other than the model ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). Its configuration migrations are off (`HERMES_SKIP_CONFIG_MIGRATION`), since the file is Git's.
+Until [#290](https://github.com/JSisques/homelab/issues/290) gives it a code container with no network and browsing through the allowlist, Hermes has no terminal, files, code, browser, web search, delegation or scheduled jobs: each way out is closed by something other than the model ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). Its configuration migrations are off (`HERMES_SKIP_CONFIG_MIGRATION`), since the file is Git's.
 
 There is no web interface, dashboard or published port. The gateway still opens its API server on `127.0.0.1:8642` inside its own container, with a key it generates; nothing outside the container reaches that address. It polls Telegram, so nothing needs to reach it.
 
 To change the model, its tools or its identity, change these files and release: the deploy recreates the container.
 
+### Hermes image
+
+[`ai/hermes/image/Dockerfile`](../../ai/hermes/image/Dockerfile) builds Hermes Agent's image with its Hindsight memory baked in, since the LXC reaches neither PyPI nor Hugging Face ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). Every version is pinned in its `ARG`s, outside Renovate: the base image by digest, the Hindsight plugin by commit, the Hindsight packages, CPU-only PyTorch, and the embedding and reranker models by commit. The build fails if a model's repository has moved off its pin.
+
+| Piece | Where in the image |
+|-------|--------------------|
+| The Hindsight plugin | `/opt/hindsight/plugin`, copied to `/opt/data/plugins/hindsight` at every start, so an image upgrade replaces it |
+| Its client packages | Hermes's own venv |
+| The daemon, `hindsight-api` | A venv of its own, `/opt/hindsight/venv`, which Hermes finds through a link in its venv's `site-packages/bin`. Without the link, Hermes would download it with `uvx` |
+| The models | `/opt/hindsight/models`, read offline |
+
+The `hermes image` CI job builds it on every change of `ai/hermes/image/`, checks it with hadolint, holds it under 7000 MB (it is about 6.5 GB, mostly PyTorch and the models), and checks the pins and, with no network, that the daemon and the models are found without a download. On `main`, [`hermes-image.yml`](../../.github/workflows/hermes-image.yml) publishes it to `ghcr.io/jsisques/hermes`, tagged with the Git tree of `ai/hermes/image`, as [smith's work container](#work-container-image): the deploy renders that tag into `compose.yaml.j2`.
+
+To update Hindsight, change the `ARG`s and release; never update it inside the running container.
+
+### Hermes memory
+
+Besides its built-in memory, Hermes remembers with [Hindsight](https://github.com/hindsightai/hindsight/blob/main/hindsight-integrations/hermes/README.md) in local mode ([ADR-0094](../decisions/0094-hermes-personal-assistant.md), [#289](https://github.com/JSisques/homelab/issues/289)). After each turn it saves what it learned, and before each turn it recalls what is relevant, from a bank `hermes`. Nothing leaves the LXC but the model calls Hindsight makes to extract and consolidate facts, to the OpenAI API with Hermes's key.
+
+| Piece | Where |
+|-------|-------|
+| The daemon | Inside Hermes's container, on `127.0.0.1`, as the user `hermes`. It starts with Hermes's first conversation after a start, and then never stops |
+| Its database | An embedded PostgreSQL, in `/var/lib/hermes/.pg0/instances/hindsight-embed-hermes/` |
+| Its port and model key | `/var/lib/hermes/.hindsight/profiles/hermes.env`, written by the plugin, readable only by `hermes` |
+| Its nightly dump | `/var/lib/hermes/backups/hindsight.dump`, readable only by root ([Backup](#hermes-backup)) |
+
+To see whether it is active:
+
+```bash
+ssh root@192.168.0.200 'pct exec 212 -- docker exec -e HOME=/opt/data -e HERMES_HOME=/opt/data services-hermes-1 /opt/hermes/bin/hermes memory status'
+# Provider: hindsight, Plugin: installed, Status: available
+```
+
 ### Hermes secrets
 
-Declared only by `hermes` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The container gives Hermes its three under the names it reads, `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS`, and drops the others before it starts.
+Declared only by `hermes` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The container gives Hermes its three under the names it reads, `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS`, and the OpenAI key once more as `HINDSIGHT_LLM_API_KEY`, for its [memory](#hermes-memory), and drops the others before it starts. Hindsight's plugin writes that key to its profile file in the data folder, readable only by `hermes`; the backups carry it encrypted, with the rest of the folder.
 
 | Key | Credential | How to get it |
 |-----|------------|---------------|
@@ -851,7 +885,8 @@ The `hermes_lxc` run of the `OpenTofu` CI check fails if `hermes` stops declarin
 | What | How |
 |------|-----|
 | Alive | The `hermes` role publishes a heartbeat every minute from the gateway's state file, which it rewrites about every 30 seconds while it runs; `HermesHeartbeatStale` fires after 5 minutes without one ([Hermes alerts](monitoring.md#hermes-alerts)) |
-| Spend | The same role prices the tokens Hermes records with the OpenAI prices in Git, since Hermes has none for `gpt-6.1-terra`; `HermesBudget` fires at 80% of 15 USD over 30 days, and `HermesSpendUnpriced` when a model has no price |
+| Spend | The same role prices the tokens Hermes records with the OpenAI prices in Git, since Hermes has none for `gpt-6.1-terra`, and those of its Hindsight daemon, read from the daemon's own counters; `HermesBudget` fires at 80% of 15 USD over 30 days, of both together, and `HermesSpendUnpriced` or `HermesHindsightSpendUnpriced` when a model has no price |
+| Memory backup | `HermesMemoryDumpStale`, when Hindsight's database has not been dumped for over 26 hours ([Backup](#hermes-backup)) |
 | Containers | The container state every LXC publishes ([ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)) |
 | Logs | The journal and the container's output, to Loki through Alloy |
 | Host memory | `HostMemoryHigh`, above 85% for 15 minutes |
@@ -860,6 +895,8 @@ The `hermes_lxc` run of the `OpenTofu` CI check fails if `hermes` stops declarin
 ### Hermes backup
 
 `/var/lib/hermes` is backed up every day to Proxmox Backup Server and to S3, by the `service_backup` role ([Service backups](storage.md#service-backups)). Its S3 copy goes through the egress proxy, and the copy to Proxmox Backup Server goes directly, as the firewall allows. The S3 copy is encrypted for the age recipient in `ai/lxc.yaml`; the identity, `HERMES_BACKUP_AGE_IDENTITY`, is only in the laptop's `.env` and the password manager.
+
+The backups copy the folder while Hermes runs, so a copy of Hindsight's running database could be torn. At 02:15, before the backups of 02:30, the `hindsight-dump` timer of the `hermes` role therefore dumps it with `pg_dump` to `/var/lib/hermes/backups/hindsight.dump`, which the backups carry. When the daemon is not running, its files are at rest and copy whole: the timer removes the old dump instead, so it never stands for a newer database. A failed dump keeps the previous one and fires `HermesMemoryDumpStale` after 26 hours.
 
 To restore it, follow [Restore](storage.md#restore) with `hermes` for `backup-test`, `var-lib-hermes.pxar` for the archive, and `HERMES_BACKUP_AGE_IDENTITY` for the identity. Then, in the LXC, with the restored folder copied to `/root/restore`:
 
@@ -871,13 +908,28 @@ ssh root@192.168.0.200 'pct exec 212 -- sh -c "cd /opt/services && docker compos
 
 `config.yaml` and `SOUL.md` stay Git's: the restore brings back sessions and memory, not configuration.
 
+Hindsight's database comes back with the folder. If its daemon does not start on it, as after a torn copy (the daemon's log, `/var/lib/hermes/.hindsight/profiles/hermes.log`, says so after Hermes's first message), load the dump into a fresh database instead. The restored folder holds it as `backups/hindsight.dump` whenever the daemon was running at backup time:
+
+```bash
+ssh root@192.168.0.200 'pct enter 212'
+# In the LXC: drop the database that does not start, and let the daemon create an empty one
+cd /opt/services && docker compose stop hermes
+rm -rf /var/lib/hermes/.pg0/instances/hindsight-embed-hermes
+docker compose start hermes
+# Send Hermes a message on Telegram, wait for its answer, then load the dump into the new database
+port=$(sed -n 's/.*"port": *\([0-9]*\).*/\1/p' /var/lib/hermes/.pg0/instances/hindsight-embed-hermes/instance.json)
+docker exec -i -u hermes -e PGPASSWORD=hindsight services-hermes-1 sh -c \
+  "/opt/data/.pg0/installation/*/bin/pg_restore --clean --if-exists --no-owner --host=127.0.0.1 --port=$port --username=hindsight --dbname=hindsight" \
+  < /root/restore/var/lib/hermes/backups/hindsight.dump
+```
+
 ### Check the Hermes acceptance criteria
 
 After the release that adds Hermes, from any machine on the LAN:
 
 ```bash
 ssh root@192.168.0.200 'pct config 212'
-# hostname: hermes, cores: 2, memory: 4096, rootfs: ...,size=32G, net0: ...,firewall=1,...ip=192.168.0.212/24..., tags: ai;lxc
+# hostname: hermes, cores: 2, memory: 6144, rootfs: ...,size=32G, net0: ...,firewall=1,...ip=192.168.0.212/24..., tags: ai;lxc
 ssh root@192.168.0.200 'pct exec 212 -- docker inspect -f "{{.Name}} {{.HostConfig.RestartPolicy.Name}} {{.State.Status}}" services-hermes-1'
 # /services-hermes-1 unless-stopped running
 ssh root@192.168.0.200 "pct exec 212 -- python3 -c 'import json; s = json.load(open(\"/var/lib/hermes/gateway_state.json\")); print(s[\"gateway_state\"], s[\"platforms\"][\"telegram\"][\"state\"])'"
@@ -904,3 +956,39 @@ Then, on Telegram:
    ```
 
 3. Ask it to run a command or open a web page: it says it has no tool for that.
+
+### Check the Hermes memory acceptance criteria
+
+After the release that gives Hermes its Hindsight memory ([#289](https://github.com/JSisques/homelab/issues/289)):
+
+1. Hindsight is its memory, from the image of GHCR:
+
+   ```bash
+   ssh root@192.168.0.200 'pct exec 212 -- docker inspect -f "{{.Config.Image}}" services-hermes-1'
+   # ghcr.io/jsisques/hermes:<the Git tree of ai/hermes/image>
+   ssh root@192.168.0.200 'pct exec 212 -- docker exec -e HOME=/opt/data -e HERMES_HOME=/opt/data services-hermes-1 /opt/hermes/bin/hermes memory status'
+   # Provider: hindsight, Plugin: installed, Status: available
+   ```
+
+2. It recalls a fact from a previous conversation: on Telegram, tell it a fact it cannot guess ("My bike is called Rocinante"), wait a minute for Hindsight to save it, send `/new` to start another conversation, and ask about it ("What is my bike called?"). It answers with the fact.
+3. It reaches no memory service outside its LXC: its daemon listens on the container's `127.0.0.1`, and Hindsight's cloud is refused by Squid, like any host off its allowlist:
+
+   ```bash
+   ssh root@192.168.0.200 'pct exec 212 -- docker exec services-hermes-1 python3 -c "
+   import urllib.request, urllib.error
+   try: print(urllib.request.urlopen(\"https://api.hindsight.ai\", timeout=10).status)
+   except urllib.error.HTTPError as e: print(e.code)
+   except OSError as e: print(e)
+   "'
+   # Tunnel connection failed: 403 Forbidden
+   ```
+
+4. The spend of Hindsight is counted: after the fact of step 2, the `Hermes` dashboard shows a Hindsight bar in **Spend per day**, and `hermes_hindsight_spend_usd_total` is above zero.
+5. The dump runs, and its data comes back with the restore drill of Hermes ([Backup](#hermes-backup)):
+
+   ```bash
+   ssh root@192.168.0.200 'pct exec 212 -- sh -c "systemctl start hindsight-dump.service && ls -l /var/lib/hermes/backups/hindsight.dump"'
+   # -rw------- 1 root root ... /var/lib/hermes/backups/hindsight.dump
+   ```
+
+   After the next backups, restore `/var/lib/hermes` to the laptop as in [Restore](storage.md#restore): `backups/hindsight.dump` and `.pg0/instances/hindsight-embed-hermes/` are in it. Restored to the LXC, Hermes still recalls the fact of step 2.
