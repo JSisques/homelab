@@ -77,7 +77,8 @@ HINDSIGHT_PROFILE_ENV = Path(
     os.environ.get("HINDSIGHT_PROFILE_ENV", "/var/lib/hermes/.hindsight/profiles/hermes.env")
 )
 # The daemon listens on 127.0.0.1 inside the hermes container, so its
-# /metrics is fetched from there, with Hermes's own Python.
+# /metrics is fetched from there, with Hermes's own Python, as the hermes
+# user rather than the container's root: it needs nothing more.
 HINDSIGHT_FETCH = (
     "import sys, urllib.request;"
     " sys.stdout.write(urllib.request.urlopen("
@@ -94,6 +95,8 @@ HINDSIGHT_COMMAND = json.loads(
                 "/opt/services",
                 "exec",
                 "-T",
+                "-u",
+                "hermes",
                 "hermes",
                 "/opt/hermes/.venv/bin/python",
                 "-c",
