@@ -197,7 +197,6 @@ First, before the release: once the `hermes image` workflow has published `ghcr.
   ```
 
 - [ ] After a month of use, the budget holds: **Spend over the last 30 days** of the `Hermes` dashboard, Hermes's and Hindsight's together, stays under 15 USD. If it does not, open the issue that replaces Hindsight with Holographic and updates ADR-0094, as #289 asks.
-- [ ] After the first run of `hermes image` on `main`, add it to the required checks of `main` ([Branch protection](repository.md#branch-protection)).
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-memory-acceptance-criteria).
 
