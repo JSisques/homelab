@@ -222,6 +222,11 @@ services:
           memory: 64M
 
 networks:
-  # No route out: only the browser and its two relays are on it.
+  # No route out: only the browser and its two relays are on it. internal
+  # alone still leaves the bridge an address of the LXC, through which the
+  # browser would reach every port the LXC listens on, Alloy's included; an
+  # isolated gateway gives the bridge none (Docker 28 or later).
   browser:
     internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated

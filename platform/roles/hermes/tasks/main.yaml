@@ -135,6 +135,25 @@
 # (#290). The daemon reads them as paths of the LXC, so /opt/data leads there
 # too: the sandbox's workspace and home land in Hermes's data, and are backed
 # up with it. A /opt/data that is not this link fails the run.
+#
+# The folder is created first when it is missing: on a new LXC the deploy of
+# the Compose project, which would create it, runs after this role. Hermes's
+# start then gives it to its user; an existing folder is left as Hermes set
+# it.
+- name: Read Hermes's data folder
+  ansible.builtin.stat:
+    path: /var/lib/hermes
+  register: hermes_data
+
+- name: Create Hermes's data folder
+  ansible.builtin.file:
+    path: /var/lib/hermes
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: not hermes_data.stat.exists
+
 - name: Link /opt/data to Hermes's data folder
   ansible.builtin.file:
     src: /var/lib/hermes

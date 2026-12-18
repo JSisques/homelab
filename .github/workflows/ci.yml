@@ -2466,6 +2466,24 @@ jobs:
             done
           done
           exit "$status"
+      # Hermes's browser reaches nothing but its two relays (#290): it is on
+      # the browser network alone, Hermes is not on it, and the network has no
+      # route out and no gateway address, through which the browser would
+      # reach every port the LXC listens on.
+      - name: Check Hermes's browser network
+        run: |
+          file=$RUNNER_TEMP/rendered/hermes/compose.yaml
+          check='.networks.browser.internal == true
+            and .networks.browser.driver_opts."com.docker.network.bridge.gateway_mode_ipv4" == "isolated"
+            and (.services.browser.networks | length) == 1
+            and .services.browser.networks[0] == "browser"
+            and ((.services.hermes.networks // []) | contains(["browser"]) | not)'
+          if [ "$(yq "$check" "$file")" != true ]; then
+            message="the browser network must be internal with an isolated gateway,"
+            message="$message the browser on it alone and Hermes off it (#290)"
+            echo "::error file=ai/hermes/compose.yaml.j2::$message"
+            exit 1
+          fi
 
   python:
     name: Python

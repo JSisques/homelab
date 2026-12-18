@@ -95,7 +95,8 @@ all:
         - name: hermes
           ip: 192.168.0.212
           # The owner approves the hosts its browser asks for, on the browse
-          # port only: Hermes itself never reaches an approved host.
+          # port only. Hermes's own tools never reach an approved host: no
+          # tool runs code in its container, which could open that port too.
           temporary: true
           allowlist:
             # OpenAI and Telegram, the way Hermes Agent reaches its model and
