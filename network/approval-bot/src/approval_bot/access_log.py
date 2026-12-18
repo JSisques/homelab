@@ -12,6 +12,7 @@ or the temporary allowlist.
 
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 # Lowercase labels of letters, digits and inner hyphens, and a top-level
@@ -22,8 +23,10 @@ _HOST = re.compile(rf"(?:{_LABEL}\.)+[a-z]{{2,63}}")
 _MAX_HOST = 253
 
 
-def parse_denial(line: str, clients: frozenset[str]) -> str | None:
-    """The domain of a denied `CONNECT <domain>:443` from one of `clients`, or None.
+def parse_denial(line: str, clients: Mapping[str, str]) -> tuple[str, str] | None:
+    """The client and the domain of a denied `CONNECT <domain>:443`, or None.
+
+    `clients` maps the address of each client watched to its name.
 
     Anything else is None: an allowed request, another method or port, an IP
     address, a client that may not use the proxy at all, or a malformed line.
@@ -41,7 +44,7 @@ def parse_denial(line: str, clients: frozenset[str]) -> str | None:
     host = host.lower()
     if len(host) > _MAX_HOST or not _HOST.fullmatch(host):
         return None
-    return host
+    return clients[client], host
 
 
 class AccessLog:

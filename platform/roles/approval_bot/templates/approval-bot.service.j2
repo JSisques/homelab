@@ -1,8 +1,9 @@
 # Written by the approval_bot role of the homelab repository (ADR-0062).
 # Changes made here are lost on the next deploy.
 #
-# Asks the owner on Telegram about every domain Squid denies to a client, and
-# writes the approved ones to the temporary allowlist for
+# Asks the owner on Telegram about every domain Squid denies to a client with
+# temporary: true, and writes the approved ones to that client's own temporary
+# allowlist, temporary-<name>.txt (#290), for
 # {{ approval_bot_ttl_seconds }} seconds. Its log goes to the journal, which
 # Grafana Alloy ships to Loki as unit="approval-bot.service".
 [Unit]
@@ -19,9 +20,11 @@ StartLimitIntervalSec=0
 EnvironmentFile={{ approval_bot_secrets }}
 Environment=PYTHONPATH={{ approval_bot_dir }} PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/bin/python3 -m approval_bot \
-  --clients {{ squid_clients | join(' ') }} \
+{% for client in squid_client_lists | selectattr('temporary') %}
+  --client {{ client.name }}={{ client.ip }} \
+{% endfor %}
   --access-log {{ approval_bot_access_log }} \
-  --temporary-list {{ approval_bot_lists_dir }}/temporary.txt \
+  --lists-dir {{ approval_bot_lists_dir }} \
   --state /var/lib/approval-bot/state.json \
   --ttl {{ approval_bot_ttl_seconds }} \
   --api-url {{ approval_bot_api_url }}

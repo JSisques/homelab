@@ -9,8 +9,8 @@
 - name: Check the inventory lists the clients
   ansible.builtin.assert:
     that:
-      - squid_clients | default([]) | length > 0
-    fail_msg: "{{ inventory_hostname }} lists the approval_bot role without squid_clients (ADR-0062)"
+      - squid_client_lists | default([]) | selectattr('temporary') | list | length > 0
+    fail_msg: "{{ inventory_hostname }} lists the approval_bot role without a client with temporary: true in squid_client_lists (ADR-0062, #290)"
     quiet: true
 
 - name: Create the directory of the approval bot

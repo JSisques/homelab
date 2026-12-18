@@ -9,16 +9,23 @@
 
 http_port {{ squid_port }} name=general
 {% set registry_clients = squid_client_lists | selectattr('registry_allowlist') | list %}
-{% set temporary_clients = squid_client_lists | selectattr('temporary') | map(attribute='ip') | list %}
+{% set browse_clients = squid_client_lists | selectattr('browse_allowlist', 'defined') | list %}
+{% set temporary_clients = squid_client_lists | selectattr('temporary') | list %}
 {% if registry_clients %}
 # Only the Docker daemons reach this port: their containers are dropped on
 # the way by a DOCKER-USER rule of each LXC (ADR-0073).
 http_port {{ squid_registry_port }} name=registry
 {% endif %}
+{% if browse_clients %}
+# Only a client's browser reaches this port, and it reaches no other: hermes's
+# browser has no route out but a relay to this port (ADR-0094, #290).
+http_port {{ squid_browse_port }} name=browse
+{% endif %}
 
 acl clients src {{ squid_client_lists | map(attribute='ip') | join(' ') }}
 acl CONNECT method CONNECT
 acl https_port port 443
+acl general_port myportname general
 # Each client is its own src and reads its own permanent file. -n: the host is
 # compared as written, never resolved, so a CONNECT to an IP address matches
 # no entry, and a subdomain of an entry matches nothing either.
@@ -26,15 +33,32 @@ acl https_port port 443
 acl {{ client.name }} src {{ client.ip }}
 acl permanent_{{ client.name }} dstdomain -n "{{ squid_lists_dir }}/permanent-{{ client.name }}.txt"
 {% endfor %}
-{% if temporary_clients %}
-acl temporary dstdomain -n "{{ squid_lists_dir }}/temporary.txt"
-acl temporary_clients src {{ temporary_clients | join(' ') }}
-{% endif %}
+# Each client with temporary: true has its own temporary list, the approval
+# bot's (#146, #290): an approval for one client never opens a host to another.
+{% for client in temporary_clients %}
+acl temporary_{{ client.name }} dstdomain -n "{{ squid_lists_dir }}/temporary-{{ client.name }}.txt"
+{% endfor %}
 {% if registry_clients %}
 acl registry_port myportname registry
 {% for client in registry_clients %}
 acl registry_{{ client.name }} dstdomain -n {{ client.registry_allowlist | join(' ') }}
 {% endfor %}
+{% endif %}
+{% if browse_clients %}
+acl browse_port myportname browse
+{% for client in browse_clients %}
+acl browse_{{ client.name }} dstdomain -n "{{ squid_lists_dir }}/browse-{{ client.name }}.txt"
+{% endfor %}
+{% endif %}
+{% if temporary_clients %}
+# The requests the owner may approve: those of a client with temporary: true,
+# on its browse port when it has one, else on the general port. Only these
+# reach the access log the approval bot reads.
+{% for client in temporary_clients %}
+acl approvable_{{ client.name }} all-of {{ client.name }} {{ 'browse_port' if client.browse_allowlist is defined else 'general_port' }}
+{% endfor %}
+acl approvable any-of {% for client in temporary_clients %}approvable_{{ client.name }}{{ ' ' if not loop.last }}{% endfor %}
+
 {% endif %}
 
 http_access deny !clients
@@ -52,22 +76,33 @@ http_access deny registry_port
 http_access deny registry_{{ client.name }}
 {% endfor %}
 {% endif %}
+{% if browse_clients %}
+# The browse port tunnels only to the browse list of the client that asks
+# and, with temporary: true, to its temporary list. Its permanent list is
+# never allowed here: a browser never reaches the hosts its agent talks to.
+{% for client in browse_clients %}
+http_access allow browse_port {{ client.name }} browse_{{ client.name }}
+{% if client.temporary %}
+http_access allow browse_port {{ client.name }} temporary_{{ client.name }}
+{% endif %}
+{% endfor %}
+http_access deny browse_port
+{% endif %}
 {% for client in squid_client_lists %}
 http_access allow {{ client.name }} permanent_{{ client.name }}
 {% endfor %}
-{% if temporary_clients %}
-# The temporary list is the approval bot's, and only the clients with
-# temporary: true may use it (#146, ADR-0094).
-http_access allow temporary_clients temporary
-{% endif %}
+{% for client in temporary_clients if client.browse_allowlist is not defined %}
+http_access allow {{ client.name }} temporary_{{ client.name }}
+{% endfor %}
 http_access deny all
 
 # Nothing is cached: tunnels cannot be, and plain HTTP is denied.
 cache deny all
 
-# The access log twice: the file the approval bot reads (#146), and the
-# journal, which Grafana Alloy ships to Loki with unit="squid.service".
-access_log daemon:/var/log/squid/access.log squid
+# The access log twice: the file the approval bot reads (#146), with only the
+# requests the owner may approve, and the journal, with every request, which
+# Grafana Alloy ships to Loki with unit="squid.service".
+access_log daemon:/var/log/squid/access.log squid{{ ' approvable' if temporary_clients }}
 access_log syslog:daemon.info squid
 
 coredump_dir /var/spool/squid

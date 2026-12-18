@@ -3,19 +3,24 @@ import pytest
 from approval_bot.access_log import AccessLog, parse_denial
 
 SMITH = "192.168.0.207"
-CLIENTS = frozenset({SMITH})
+HERMES = "192.168.0.212"
+CLIENTS = {SMITH: "smith", HERMES: "hermes"}
 
 
 def line(client=SMITH, code="TCP_DENIED/403", method="CONNECT", url="example.com:443"):
     return f"1764590000.123      0 {client} {code} 3896 {method} {url} - HIER_NONE/- text/html"
 
 
-def test_a_denied_connect_from_a_client_gives_its_domain():
-    assert parse_denial(line(), CLIENTS) == "example.com"
+def test_a_denied_connect_from_a_client_gives_the_client_and_its_domain():
+    assert parse_denial(line(), CLIENTS) == ("smith", "example.com")
+    assert parse_denial(line(client=HERMES), CLIENTS) == ("hermes", "example.com")
 
 
 def test_the_domain_is_lowercased():
-    assert parse_denial(line(url="Registry.PyPI.org:443"), CLIENTS) == "registry.pypi.org"
+    assert parse_denial(line(url="Registry.PyPI.org:443"), CLIENTS) == (
+        "smith",
+        "registry.pypi.org",
+    )
 
 
 @pytest.mark.parametrize(

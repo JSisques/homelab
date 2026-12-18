@@ -797,7 +797,7 @@ Squid, the way smith and hermes reach the internet ([ADR-0032](../decisions/0032
 | CPU, memory, disk | 1 core, 512 MiB, 8 GB | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
 | Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
 | Software | The `squid` package of Debian 13, upgraded by the [base role](platform.md#platform-base-role) with every other package. Docker and Alloy are installed as on every LXC; no Compose project runs | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md), [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
-| Ports | `3128`, on every address of the LXC, for the allowlists below. `3129`, the registry port, only for the [registry lists](#allowlists), used by the Docker daemons of smith and hermes alone | [ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) |
+| Ports | `3128`, on every address of the LXC, for the allowlists below. `3129`, the registry port, only for the [registry lists](#allowlists), used by the Docker daemons of smith and hermes alone. `3130`, the browse port, only for the [browse list](#allowlists) and the temporary list of hermes, used by [Hermes's browser](ai.md#hermes-code-and-browser) alone | [ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
 | Clients | `192.168.0.207` (`smith`) and `192.168.0.212` (`hermes`), each with its own allowlists. Any other client, the LXC itself included, gets `403 Forbidden` | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
 | What it tunnels | `CONNECT <host>:443` when `<host>` is written exactly as an entry of that client's own list. A host in one client's list is never allowed to another. Plain HTTP, other ports, subdomains of an entry and IP addresses are denied | [ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
 | DNS | Squid resolves the names each client requests, with the LXC's DNS server | [ADR-0032](../decisions/0032-hermes-network-egress.md) |
@@ -810,7 +810,8 @@ The `egress_proxy_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml
 | List | File in the LXC | Written by |
 |------|-----------------|------------|
 | Permanent | `permanent-<client>.txt`, one per client in `/etc/squid/allowlist/` | Every deploy, from `squid_client_lists` in [`network/lxc.yaml`](../../network/lxc.yaml) |
-| Temporary | `/etc/squid/allowlist/temporary.txt` | The [approval bot](#approval-bot), for 24 hours per domain. A deploy only creates it, empty, when it is missing |
+| Browse | `browse-<client>.txt`, for each client with `browse_allowlist`: hermes alone | Every deploy, from `browse_allowlist` in [`network/lxc.yaml`](../../network/lxc.yaml) |
+| Temporary | `temporary-<client>.txt`, for each client with `temporary: true`: smith and hermes | The [approval bot](#approval-bot), for 24 hours per domain. A deploy only creates it, empty, when it is missing ([#290](https://github.com/JSisques/homelab/issues/290)) |
 
 A host in one client's list is never allowed to another ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The permanent list of `smith`:
 
@@ -832,12 +833,14 @@ The permanent list of `hermes`:
 | `download.proxmox.com`, `enterprise.proxmox.com` | The Proxmox Backup client repository and its key, which the `service_backup` role installs for hermes's daily backups ([ADR-0091](../decisions/0091-service-data-backups.md)) |
 | `jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com` | The S3 copy of the service backups ([ADR-0091](../decisions/0091-service-data-backups.md)) |
 
-The registry lists, the `registry_allowlist` of each `squid_client_lists` entry, are written into `squid.conf` and tunneled only on the registry port, `3129`. Only the Docker daemon of each LXC uses that port; a rule of the LXC resets its containers' connections to it ([Egress](ai.md#egress)). Port `3128` denies these hosts, even when the approval bot adds them to the temporary list ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)):
+The registry lists, the `registry_allowlist` of each `squid_client_lists` entry, are written into `squid.conf` and tunneled only on the registry port, `3129`. Only the Docker daemon of each LXC uses that port; a rule of the LXC resets its containers' connections to it ([Egress](ai.md#egress)). Port `3128` denies these hosts, even when the approval bot adds them to a temporary list ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)):
 
 | Client | Domain | For |
 |--------|--------|-----|
 | `smith` | `ghcr.io`, `pkg-containers.githubusercontent.com` | The [smith work container image](ai.md#work-container-image): the registry, and the host it redirects layer downloads to ([ADR-0067](../decisions/0067-smith-work-container-image-built-by-ci-on-ghcr.md)) |
 | `hermes` | `ghcr.io`, `pkg-containers.githubusercontent.com` | The [Hermes image](ai.md#hermes-image), with its Hindsight memory baked in ([ADR-0094](../decisions/0094-hermes-personal-assistant.md), [#289](https://github.com/JSisques/homelab/issues/289)): the registry, and the host it redirects layer downloads to. Docker Hub, which served `nousresearch/hermes-agent` before, is no longer on it |
+
+The browse list of hermes, `browse_allowlist`, is tunneled only on the browse port, `3130`, which only [Hermes's browser](ai.md#hermes-code-and-browser) reaches, through its relay. There, hermes gets its browse list and its temporary list, and nothing else: not its permanent list, so a page never reaches the OpenAI API or Telegram that Hermes itself reaches. Its temporary list applies only there, never on `3128`. The browse list is empty for now: every site is approved for 24 hours at first, and a site worth keeping is added to `browse_allowlist` ([ADR-0094](../decisions/0094-hermes-personal-assistant.md), [#290](https://github.com/JSisques/homelab/issues/290)).
 
 Claude Code's telemetry host, `http-intake.logs.us5.datadoghq.com`, is left out on purpose: smith turns telemetry off with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)).
 
@@ -845,12 +848,12 @@ To allow a domain permanently, add it to the `allowlist` of that client's `squid
 
 ### Access log
 
-Every request, allowed or denied, is logged twice in Squid's native format:
+Requests are logged in Squid's native format in two places:
 
-| Where | Read by |
-|-------|---------|
-| `/var/log/squid/access.log`, rotated by Debian's logrotate | The [approval bot](#approval-bot) |
-| The systemd journal of `squid.service` | Alloy, which ships it to Loki like every journal entry ([Grafana Alloy](platform.md#grafana-alloy)) |
+| Where | What | Read by |
+|-------|------|---------|
+| `/var/log/squid/access.log`, rotated by Debian's logrotate | Only the requests whose denial the owner may approve: smith's on `3128`, and hermes's on the browse port ([#290](https://github.com/JSisques/homelab/issues/290)) | The [approval bot](#approval-bot) |
+| The systemd journal of `squid.service` | Every request, allowed or denied | Alloy, which ships it to Loki like every journal entry ([Grafana Alloy](platform.md#grafana-alloy)) |
 
 In Grafana, Explore, Loki, the denials and their domains:
 
@@ -862,17 +865,17 @@ A denied line reads `... 192.168.0.207 TCP_DENIED/403 ... CONNECT example.com:44
 
 ### Approval bot
 
-Lets the owner allow, from Telegram, a domain the proxy denied smith, for 24 hours ([ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0062](../decisions/0062-approval-bot-systemd-service-with-buttons.md)). It is Python with no dependency, in [`network/approval-bot/`](../../network/approval-bot/), installed in the `egress-proxy` LXC by the [`approval_bot` role](../../platform/roles/approval_bot/tasks/main.yaml) as the systemd service `approval-bot.service`.
+Lets the owner allow, from Telegram, a domain the proxy denied smith or Hermes's browser, for 24 hours, to that client alone ([ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0062](../decisions/0062-approval-bot-systemd-service-with-buttons.md)). It is Python with no dependency, in [`network/approval-bot/`](../../network/approval-bot/), installed in the `egress-proxy` LXC by the [`approval_bot` role](../../platform/roles/approval_bot/tasks/main.yaml) as the systemd service `approval-bot.service`.
 
-1. It reads `/var/log/squid/access.log`. For a `TCP_DENIED` `CONNECT <host>:443` from an address in `squid_clients`, where `<host>` is a plain host name, it sends the owner a message with the domain and two buttons, **Allow for 24 hours** and **Deny**. It asks about each domain once while the question is open, and drops an unanswered question after 24 hours. `squid_clients` holds smith's address alone for now: hermes's denials are not asked about until [#289](https://github.com/JSisques/homelab/issues/289) gives hermes its own temporary access, and the bot then watches it as a client of its own.
-2. **Allow** writes the domain to the temporary list and runs `squid -k reconfigure`: the domain is allowed at once, to smith alone, the only client the temporary list allows for now. 24 hours later the bot removes it and reloads Squid again. Ending it earlier, when the issue ends, needs a signal from smith and is left to a follow-up issue.
+1. It reads `/var/log/squid/access.log`. For a `TCP_DENIED` `CONNECT <host>:443` from a client with `temporary: true` in `squid_client_lists`, where `<host>` is a plain host name, it sends the owner a message naming the domain and the client, "The egress proxy denied example.com to hermes", with two buttons, **Allow for 24 hours** and **Deny**. It asks about each domain of each client once while the question is open, and drops an unanswered question after 24 hours. Squid writes to that file only the requests the owner may approve, so a denial of Hermes itself, on `3128`, is never asked about ([#290](https://github.com/JSisques/homelab/issues/290)).
+2. **Allow** writes the domain to that client's temporary list, `temporary-<client>.txt`, and runs `squid -k reconfigure`: the domain is allowed at once, to that client alone, and for hermes only on the browse port. 24 hours later the bot removes it and reloads Squid again. Ending it earlier, when the issue ends, needs a signal from smith and is left to a follow-up issue.
 3. A button pressed in any chat other than the owner's changes nothing, and is logged.
 
 | Setting | Value |
 |---------|-------|
 | Secrets | `EGRESS_APPROVAL_TELEGRAM_BOT_TOKEN`, the token of a bot of its own, and `EGRESS_APPROVAL_TELEGRAM_CHAT_ID`, the owner's chat. Only `egress-proxy` declares them ([ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0035](../decisions/0035-hermes-credentials.md)) |
 | Start | `approval-bot.path` starts the service once `platform/services.yaml` has written `/opt/services/.secrets`. It restarts 10 seconds after any failure |
-| State | `/var/lib/approval-bot/state.json`, the approved domains with their expiry, the open questions and the Telegram offset. `temporary.txt` is rewritten from it, so a domain added to the file by hand is removed |
+| State | `/var/lib/approval-bot/state.json`, the approved domains of each client with their expiry, the open questions and the Telegram offset. Each `temporary-<client>.txt` is rewritten from it, so a domain added to the file by hand is removed. A state written before [#290](https://github.com/JSisques/homelab/issues/290), with one list for all, is read as smith's |
 | Telegram | Long polling of `api.telegram.org` from the LXC itself, not through Squid. Nothing listens on the LXC |
 
 #### Create the bot
@@ -966,9 +969,9 @@ connect() {
     curl -s -o /dev/null -w "%{http_connect}\n" --interface 192.168.0.207 -x http://192.168.0.206:3128 https://example.com
     ip addr del 192.168.0.207/32 dev vmbr0'
 }
-connect   # 403, and a Telegram message about example.com
+connect   # 403, and a Telegram message: The egress proxy denied example.com to smith
 connect   # 200, after pressing Allow
-ssh root@192.168.0.200 'pct exec 206 -- cat /etc/squid/allowlist/temporary.txt'   # example.com
+ssh root@192.168.0.200 'pct exec 206 -- cat /etc/squid/allowlist/temporary-smith.txt'   # example.com
 ```
 
 A message from any other Telegram account changes nothing: send the bot any text from it, then:
@@ -981,6 +984,14 @@ The approval and, 24 hours later, its expiry are in Loki, and the domain is deni
 
 ```bash
 curl -sG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="egress-proxy", unit="approval-bot.service"} |~ "domain=example.com"' --data-urlencode 'start='$(date -d '-25 hours' +%s)'000000000' | jq -r '.data.result[].values[][1]'
-# INFO expired domain=example.com, then INFO approved domain=example.com expires=...
+# INFO expired client=smith domain=example.com, then INFO approved client=smith domain=example.com expires=...
 connect   # 403
 ```
+
+Each client has its own temporary list ([#290](https://github.com/JSisques/homelab/issues/290)): `example.com`, approved for smith, is still refused to hermes, on either port, and Hermes's browser is asked about on its own. The `Squid config` CI check runs both:
+
+```bash
+ssh root@192.168.0.200 'pct exec 206 -- cat /etc/squid/allowlist/temporary-hermes.txt'   # empty, while smith's holds example.com
+```
+
+How Hermes's browser is asked about, and what it reaches once approved, is checked from Telegram in [Check the Hermes code and browser acceptance criteria](ai.md#check-the-hermes-code-and-browser-acceptance-criteria).

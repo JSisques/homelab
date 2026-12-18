@@ -6,13 +6,17 @@
 squid_port: 3128
 
 # The clients of the proxy, each an entry {name, ip, temporary, allowlist,
-# registry_allowlist} (ADR-0094, #288). name labels its lists and ACLs; ip is
-# the one address of that client; temporary says whether the approval bot's
-# temporary list is allowed to it; allowlist is its permanent list of exact
-# host names; registry_allowlist is the exact hosts its Docker daemon may pull
-# on squid_registry_port (ADR-0073), empty for none. A host in one client's
-# list is never allowed to another client. Every client needs an ip and a
-# non-empty allowlist.
+# registry_allowlist, browse_allowlist} (ADR-0094, #288, #290). name labels
+# its lists and ACLs; ip is the one address of that client; temporary says
+# whether the approval bot asks the owner about its denials and keeps a
+# temporary list for it, temporary-<name>.txt; allowlist is its permanent
+# list of exact host names; registry_allowlist is the exact hosts its Docker
+# daemon may pull on squid_registry_port (ADR-0073), empty for none;
+# browse_allowlist, when set, even empty, gives the client the browse port,
+# squid_browse_port, which tunnels only to that list and, with temporary:
+# true, to its temporary list, which then applies there and never on the
+# general port. A host in one client's list is never allowed to another
+# client. Every client needs an ip and a non-empty allowlist.
 squid_client_lists: []
 
 # The port the Docker daemons use to pull images, and nothing else tunnels
@@ -20,10 +24,16 @@ squid_client_lists: []
 # of its client.
 squid_registry_port: 3129
 
-# Where the allowlists live in the LXC. permanent-<name>.txt is written from
-# the allowlist of each client on every run; temporary.txt belongs to the
-# approval bot (#146), is allowed to the clients with temporary: true, and is
-# only created, empty, when it is missing.
+# The port a client's browser sends its CONNECT requests to, and nothing else
+# tunnels there (ADR-0094, #290). The hosts it reaches are the browse
+# allowlist of its client and that client's temporary list.
+squid_browse_port: 3130
+
+# Where the allowlists live in the LXC. permanent-<name>.txt and
+# browse-<name>.txt are written from the lists of each client on every run;
+# temporary-<name>.txt belongs to the approval bot (#146, #290), exists for
+# each client with temporary: true, and is only created, empty, when it is
+# missing.
 squid_lists_dir: /etc/squid/allowlist
 
 # Exists while a changed configuration or list waits for squid -k
