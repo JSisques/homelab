@@ -5,7 +5,7 @@ import threading
 import pytest
 from conftest import press
 
-from hermes_gateway import mcp
+from hermes_gateway import mcp, plans
 
 ACCEPT = "application/json, text/event-stream"
 
@@ -165,3 +165,17 @@ def test_only_post_to_mcp(server):
     connection.close()
 
     assert _post(port, {"jsonrpc": "2.0", "id": 1, "method": "ping"}, path="/other")[0] == 404
+
+
+def test_a_state_that_cannot_be_written_is_an_internal_error(server, monkeypatch):
+    _, port = server
+
+    def full_disk(path, text):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(plans, "_write_atomically", full_disk)
+    body = _rpc(
+        port, "tools/call", {"name": "propose_test_plan", "arguments": {"description": "x"}}
+    )
+
+    assert body["error"]["code"] == -32603

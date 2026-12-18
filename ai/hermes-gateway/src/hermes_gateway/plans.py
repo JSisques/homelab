@@ -30,6 +30,11 @@ DAY_SECONDS = 24 * 60 * 60
 WAIT_SECONDS = DAY_SECONDS
 # A finished plan is kept this long, for plan_status, and then forgotten.
 KEEP_SECONDS = 30 * DAY_SECONDS
+# A fooled Hermes may propose in a loop: the owner is never asked about more
+# than MAX_WAITING plans at once, nor about more than MAX_PER_DAY a day, so it
+# can neither flood the chat nor fill the 512 MiB LXC.
+MAX_WAITING = 10
+MAX_PER_DAY = 50
 STEPS = ("proposed", "approved", "rejected", "expired", "done", "failed")
 WAITING, APPROVED = "waiting", "approved"
 CLOSED = "This plan is no longer open"
@@ -116,7 +121,11 @@ def _write_atomically(path: Path, text: str) -> None:
 
 class Gateway:
     """The plans and the bot. Every public method takes the lock: the MCP server's
-    threads and the bot's loop share them."""
+    threads and the bot's loop share them.
+
+    The lock is held through the calls to Telegram, so a slow Telegram, each
+    call at most 10 seconds, also slows the MCP server. That is deliberate:
+    it is what makes a plan sent once and carried out once."""
 
     def __init__(
         self,
@@ -185,19 +194,39 @@ class Gateway:
             kind = self._kinds.get(kind_name)
             if kind is None:
                 raise PlanError(f"no kind of plan named {kind_name!r}")
+            # Only what the kind declares is kept: anything else could fill the state.
+            unknown = sorted(set(arguments) - set(kind.input_schema.get("properties", {})))
+            if unknown:
+                raise PlanError(f"unknown argument {', '.join(unknown)}")
             summary = kind.summarize(arguments)
+            now = self._clock()
+            plans = self._plans.values()
+            if sum(plan["status"] == WAITING for plan in plans) >= MAX_WAITING:
+                raise PlanError(
+                    f"{MAX_WAITING} plans are already waiting for the owner: wait for answers"
+                )
+            if sum(plan["proposed"] + DAY_SECONDS > now for plan in plans) >= MAX_PER_DAY:
+                raise PlanError(f"at most {MAX_PER_DAY} plans a day: try again later")
             plan_id = str(self._next_id)
-            self._next_id += 1
             plan = {
                 "kind": kind.name,
                 "arguments": arguments,
                 "summary": summary,
                 "status": WAITING,
-                "proposed": self._clock(),
+                "proposed": now,
                 "message_id": None,
                 "result": None,
             }
+            # Saved before the owner is asked: a plan the gateway could not
+            # keep is never sent, and its number is not used up.
             self._plans[plan_id] = plan
+            self._next_id += 1
+            try:
+                self._save()
+            except OSError:
+                del self._plans[plan_id]
+                self._next_id -= 1
+                raise
             self._step(plan_id, plan, "proposed", summary=summary)
             self._ask(plan_id, plan)
             self._save()

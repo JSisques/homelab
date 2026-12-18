@@ -30,6 +30,7 @@ INSTRUCTIONS = (
 log = logging.getLogger("hermes_gateway")
 
 _PARSE_ERROR, _INVALID_REQUEST, _NO_METHOD, _INVALID_PARAMS = -32700, -32600, -32601, -32602
+_INTERNAL = -32603
 
 
 class _Error(Exception):
@@ -168,6 +169,13 @@ def _handler(gateway: Gateway) -> type[BaseHTTPRequestHandler]:
                 result = handle(gateway, message)
             except _Error as error:
                 self._error(HTTPStatus.OK, error.code, str(error), request_id)
+                return
+            except OSError as error:
+                # The state could not be written: nothing was sent to the owner.
+                log.error("could not keep the state: %s", error)
+                self._error(
+                    HTTPStatus.OK, _INTERNAL, "the gateway could not keep its state", request_id
+                )
                 return
             self._send(HTTPStatus.OK, {"jsonrpc": "2.0", "id": request_id, "result": result})
 

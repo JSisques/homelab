@@ -1081,6 +1081,8 @@ Hermes reaches the gateway as the MCP server `gateway` of its [configuration](#h
 
 Only a button pressed in the owner's own chat, by the owner, on that plan's own message acts: the chat and the user must both be `HERMES_GATEWAY_TELEGRAM_CHAT_ID`, and the message the one the gateway sent for that plan, so after a lost or restored state, when the numbers start again, an old message's button never approves a new plan. Every other update, a text such as "approve 1" included, is logged as ignored. A plan is answered once: a second press gets "This plan is no longer open".
 
+A fooled Hermes may propose in a loop, so the gateway refuses, with a reason Hermes reads: an argument its kind does not declare; an 11th plan while 10 wait for the owner; and a 51st plan in 24 hours. The owner is never flooded, and the 512 MiB LXC never fills. A plan the gateway cannot save, as on a full disk, is never sent to the owner, and Hermes gets an internal error.
+
 The only kind until the Gmail ([#292](https://github.com/JSisques/homelab/issues/292)) and NAS ([#293](https://github.com/JSisques/homelab/issues/293)) plans exist is `test`, through `propose_test_plan`: a plan that changes nothing, so the owner can check the approvals, the log and the alerts. Each kind of plan is a `Kind` in [`plans.py`](../../ai/hermes-gateway/src/hermes_gateway/plans.py), which checks its arguments, writes what the owner reads, and carries it out.
 
 ### Action log

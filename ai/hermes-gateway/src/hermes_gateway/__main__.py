@@ -11,6 +11,7 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from hermes_gateway import mcp
@@ -65,17 +66,29 @@ def main(argv: list[str] | None = None) -> int:
     serving = threading.Thread(target=httpd.serve_forever, name="mcp", daemon=True)
     serving.start()
     log.info("started listen=%s:%s", *args.listen)
+    return serve(gateway, telegram, serving.is_alive, args.poll)
+
+
+def serve(
+    gateway: Gateway,
+    telegram,
+    alive: Callable[[], bool],
+    poll: int,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """The bot's loop. Returns 1 once the MCP server, which `alive` reports, stops."""
     while True:
         # The heartbeat stops with the MCP server: a gateway Hermes cannot reach is down.
-        gateway.tick(alive=serving.is_alive())
-        if not serving.is_alive():
+        running = alive()
+        gateway.tick(alive=running)
+        if not running:
             log.error("the MCP server stopped")
             return 1
         try:
-            updates = telegram.get_updates(gateway.offset, args.poll)
+            updates = telegram.get_updates(gateway.offset, poll)
         except TelegramError as error:
             log.warning("could not read Telegram updates: %s", error)
-            time.sleep(args.poll)
+            sleep(poll)
             continue
         for update in updates:
             gateway.on_update(update)

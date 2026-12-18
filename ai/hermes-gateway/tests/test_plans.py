@@ -4,7 +4,17 @@ import logging
 import pytest
 from conftest import OWNER, press, text_message
 
-from hermes_gateway.plans import KEEP_SECONDS, STEPS, WAIT_SECONDS, Kind, PlanError
+from hermes_gateway import plans
+from hermes_gateway.plans import (
+    DAY_SECONDS,
+    KEEP_SECONDS,
+    MAX_PER_DAY,
+    MAX_WAITING,
+    STEPS,
+    WAIT_SECONDS,
+    Kind,
+    PlanError,
+)
 
 SPY_CALLS = []
 
@@ -21,7 +31,7 @@ def _spy_kind(fail=False):
     return Kind(
         name="spy",
         description="A spy",
-        input_schema={"type": "object"},
+        input_schema={"type": "object", "properties": {"what": {"type": "string"}}},
         summarize=lambda arguments: f"Spy {arguments.get('what', '')}",
         carry_out=carry_out,
     )
@@ -325,3 +335,78 @@ def test_the_counts_outlive_a_restart(make_gateway, tmp_path):
     make_gateway().tick()
 
     assert _metrics(tmp_path)['hermes_gateway_plan_steps_total{step="proposed"}'] == "1"
+
+
+# R1: a fooled Hermes can neither flood the owner nor fill the gateway.
+def test_an_argument_the_kind_does_not_declare_is_refused(make_gateway, telegram):
+    gateway = make_gateway()
+
+    with pytest.raises(PlanError, match="unknown argument"):
+        gateway.propose("test", {"description": "x", "extra": "y" * 60_000})
+
+    assert telegram.sent == []
+
+
+def test_at_most_10_plans_wait_for_the_owner_at_once(make_gateway, telegram):
+    gateway = make_gateway()
+    for _ in range(MAX_WAITING):
+        gateway.propose("test", {"description": "x"})
+
+    with pytest.raises(PlanError, match="waiting"):
+        gateway.propose("test", {"description": "x"})
+    gateway.on_update(press(10, "reject:1"))
+    gateway.propose("test", {"description": "x"})
+
+    assert len(telegram.sent) == MAX_WAITING + 1
+
+
+def test_at_most_50_plans_a_day(make_gateway, clock):
+    gateway = make_gateway()
+    for n in range(1, MAX_PER_DAY + 1):
+        gateway.propose("test", {"description": "x"})
+        gateway.on_update(press(n, f"reject:{n}"))
+
+    with pytest.raises(PlanError, match="a day"):
+        gateway.propose("test", {"description": "x"})
+    clock.now += DAY_SECONDS
+    gateway.propose("test", {"description": "x"})
+
+
+# R3: a state that cannot be written never carries a plan out twice.
+def test_an_approval_that_cannot_be_saved_carries_nothing_out(make_gateway, monkeypatch):
+    gateway = make_gateway(kinds=[_spy_kind()])
+    gateway.propose("spy", {})
+
+    def full_disk(path, text):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(plans, "_write_atomically", full_disk)
+    with pytest.raises(OSError):
+        gateway.on_update(press(10, "approve:1"))
+    assert SPY_CALLS == []
+
+    # The process dies and restarts; Telegram sends the press again.
+    monkeypatch.undo()
+    again = make_gateway(kinds=[_spy_kind()])
+    again.on_update(press(10, "approve:1"))
+    again.on_update(press(10, "approve:1"))
+
+    assert len(SPY_CALLS) == 1
+    assert again.status("1")["status"] == "done"
+
+
+def test_a_proposal_that_cannot_be_saved_is_sent_nowhere(make_gateway, telegram, monkeypatch):
+    gateway = make_gateway()
+
+    def full_disk(path, text):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(plans, "_write_atomically", full_disk)
+    with pytest.raises(OSError):
+        gateway.propose("test", {"description": "x"})
+    monkeypatch.undo()
+
+    assert telegram.sent == []
+    with pytest.raises(PlanError, match="no plan"):
+        gateway.status("1")
+    assert gateway.propose("test", {"description": "x"})["plan"] == "1"
