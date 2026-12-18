@@ -34,14 +34,30 @@
     label: "{{ item.name }}"
   register: squid_permanent
 
+# Only for the clients with a browse port (#290). An empty list still
+# exists, so Squid can read it; the comment line keeps its content from being
+# empty, which the copy module refuses.
+- name: Write the browse allowlists
+  ansible.builtin.copy:
+    content: "# The browse allowlist of {{ item.name }}, from Git (#290)\n{% for domain in item.browse_allowlist %}{{ domain }}\n{% endfor %}"
+    dest: "{{ squid_lists_dir }}/browse-{{ item.name }}.txt"
+    mode: "0644"
+  loop: "{{ squid_client_lists | selectattr('browse_allowlist', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: squid_browse
+
 # Only when missing: its entries belong to the approval bot, and a deploy
 # must not remove them.
-- name: Create the temporary allowlist, empty
+- name: Create the temporary allowlists, empty
   ansible.builtin.copy:
     content: ""
-    dest: "{{ squid_lists_dir }}/temporary.txt"
+    dest: "{{ squid_lists_dir }}/temporary-{{ item.name }}.txt"
     force: false
     mode: "0644"
+  loop: "{{ squid_client_lists | selectattr('temporary') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
 
 - name: Configure Squid
   ansible.builtin.template:
@@ -59,7 +75,7 @@
     content: ""
     dest: "{{ squid_pending }}"
     mode: "0644"
-  when: squid_permanent.changed or squid_config.changed
+  when: squid_permanent.changed or squid_browse.changed or squid_config.changed
 
 - name: Install Squid
   ansible.builtin.apt:
@@ -94,6 +110,15 @@
 - name: Clear the pending reconfigure
   ansible.builtin.file:
     path: "{{ squid_pending }}"
+    state: absent
+
+# The one temporary list every client with temporary: true shared before
+# #290. Removed only once Squid runs the configuration that no longer reads
+# it, so a reload of the old one never misses the file. The approval bot
+# rewrites each client's own list from its state.
+- name: Remove the shared temporary allowlist
+  ansible.builtin.file:
+    path: "{{ squid_lists_dir }}/temporary.txt"
     state: absent
 
 # systemd reports a Squid that exits at once as started, so the run checks

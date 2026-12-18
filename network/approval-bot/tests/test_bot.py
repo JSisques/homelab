@@ -1,3 +1,4 @@
+import json
 import logging
 
 import pytest
@@ -5,6 +6,9 @@ import pytest
 from approval_bot.bot import Bot
 
 OWNER = 1001
+SMITH = "smith"
+HERMES = "hermes"
+CLIENTS = (SMITH, HERMES)
 STRANGER = 2002
 DAY = 24 * 60 * 60
 
@@ -55,20 +59,22 @@ def env(tmp_path):
         clock = Clock()
         squid = Squid()
         state = tmp_path / "state.json"
-        allowlist = tmp_path / "temporary.txt"
+        lists = tmp_path
+        allowlist = tmp_path / "temporary-smith.txt"
 
         def bot(self):
             return Bot(
                 telegram=self.telegram,
                 owner_chat_id=OWNER,
                 state_path=self.state,
-                list_path=self.allowlist,
+                lists_dir=self.lists,
+                clients=CLIENTS,
                 reconfigure=self.squid.reconfigure,
                 clock=self.clock,
             )
 
-        def listed(self):
-            return self.allowlist.read_text().split()
+        def listed(self, client=SMITH):
+            return (self.lists / f"temporary-{client}.txt").read_text().split()
 
     e = Env()
     e.allowlist.write_text("")
@@ -97,8 +103,8 @@ def deny_button(telegram, index=-1):
 
 def test_a_denial_sends_the_owner_the_domain_once(env):
     bot = env.bot()
-    bot.on_denial("example.com")
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
+    bot.on_denial(SMITH, "example.com")
 
     assert len(env.telegram.sent) == 1
     sent = env.telegram.sent[0]
@@ -111,21 +117,21 @@ def test_a_denial_sends_the_owner_the_domain_once(env):
 def test_approval_from_the_owner_allows_the_domain_for_24_hours(env, caplog):
     caplog.set_level(logging.INFO)
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     bot.on_update(callback(OWNER, approve_button(env.telegram), callback_id="yes"))
 
     assert env.listed() == ["example.com"]
     assert env.squid.reconfigures == 1
     assert env.telegram.answered == [{"id": "yes", "text": "Allowed for 24 hours"}]
     assert "example.com" in env.telegram.edited[0]["text"]
-    assert "approved domain=example.com expires=2025-12-02T11:53:20Z" in caplog.text
+    assert "approved client=smith domain=example.com expires=2025-12-02T11:53:20Z" in caplog.text
 
 
 @pytest.mark.parametrize("button", [approve_button, deny_button])
 def test_a_reply_from_another_chat_changes_nothing(env, caplog, button):
     caplog.set_level(logging.INFO)
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
 
     bot.on_update(callback(STRANGER, button(env.telegram)))
 
@@ -142,7 +148,7 @@ def test_a_reply_from_another_chat_changes_nothing(env, caplog, button):
 def test_a_message_from_another_chat_changes_nothing(env, caplog):
     caplog.set_level(logging.INFO)
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     bot.on_update({"update_id": 5, "message": {"chat": {"id": STRANGER}, "text": "approve"}})
 
     assert env.listed() == []
@@ -154,21 +160,21 @@ def test_a_message_from_another_chat_changes_nothing(env, caplog):
 def test_a_denial_from_the_owner_closes_the_request(env, caplog):
     caplog.set_level(logging.INFO)
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     bot.on_update(callback(OWNER, deny_button(env.telegram)))
 
     assert env.listed() == []
     assert env.squid.reconfigures == 0
     assert env.telegram.answered[0]["text"] == "Denied"
-    assert "refused domain=example.com" in caplog.text
+    assert "refused client=smith domain=example.com" in caplog.text
     # A later denial asks again.
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     assert len(env.telegram.sent) == 2
 
 
 def test_an_answer_to_a_closed_request_changes_nothing(env):
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     data = approve_button(env.telegram)
     bot.on_update(callback(OWNER, data, update_id=1))
     bot.on_update(callback(OWNER, data, update_id=2, callback_id="again"))
@@ -186,7 +192,7 @@ def test_an_answer_to_a_closed_request_changes_nothing(env):
 def test_an_approved_domain_expires_after_24_hours(env, caplog):
     caplog.set_level(logging.INFO)
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     bot.on_update(callback(OWNER, approve_button(env.telegram)))
 
     env.clock.now += DAY - 1
@@ -198,18 +204,18 @@ def test_an_approved_domain_expires_after_24_hours(env, caplog):
     bot.tick()
     assert env.listed() == []
     assert env.squid.reconfigures == 2
-    assert "expired domain=example.com" in caplog.text
+    assert "expired client=smith domain=example.com" in caplog.text
     # Denied again, so the owner is asked again.
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     assert len(env.telegram.sent) == 2
 
 
 def test_each_domain_expires_on_its_own(env):
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     bot.on_update(callback(OWNER, approve_button(env.telegram)))
     env.clock.now += DAY - 10
-    bot.on_denial("example.org")
+    bot.on_denial(SMITH, "example.org")
     bot.on_update(callback(OWNER, approve_button(env.telegram), update_id=2))
     env.clock.now += 10
     bot.tick()
@@ -218,34 +224,34 @@ def test_each_domain_expires_on_its_own(env):
 
 def test_a_denial_of_an_approved_domain_asks_nothing(env):
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     bot.on_update(callback(OWNER, approve_button(env.telegram)))
     # A request Squid denied just before the reconfigure.
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     assert len(env.telegram.sent) == 1
 
 
 def test_an_unanswered_request_is_dropped_after_24_hours(env):
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     env.clock.now += DAY
     bot.tick()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     assert len(env.telegram.sent) == 2
 
 
 def test_a_failed_message_is_sent_again_on_the_next_denial(env):
     bot = env.bot()
     env.telegram.fail_sends = True
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     env.telegram.fail_sends = False
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     assert len(env.telegram.sent) == 1
 
 
 def test_approvals_and_the_update_offset_survive_a_restart(env):
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     bot.on_update(callback(OWNER, approve_button(env.telegram), update_id=41))
     assert bot.offset == 42
 
@@ -295,7 +301,7 @@ def test_the_list_holds_only_approved_domains_from_the_start(env):
 )
 def test_a_button_outside_the_owners_chat_changes_nothing(env, update):
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     bot.on_update(update)
     assert env.listed() == []
     assert env.squid.reconfigures == 0
@@ -303,7 +309,7 @@ def test_a_button_outside_the_owners_chat_changes_nothing(env, update):
 
 def test_squid_is_reloaded_after_a_restart_that_followed_a_failed_reconfigure(env):
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     bot.on_update(callback(OWNER, approve_button(env.telegram)))
     env.clock.now += DAY
     env.squid.fail = True
@@ -329,7 +335,7 @@ def test_a_corrupt_state_empties_the_list(env, caplog):
 
 def test_a_failed_reconfigure_is_retried(env):
     bot = env.bot()
-    bot.on_denial("example.com")
+    bot.on_denial(SMITH, "example.com")
     env.squid.fail = True
     bot.on_update(callback(OWNER, approve_button(env.telegram)))
     assert env.listed() == ["example.com"]
@@ -340,3 +346,91 @@ def test_a_failed_reconfigure_is_retried(env):
     assert env.squid.reconfigures == 1
     bot.tick()
     assert env.squid.reconfigures == 1
+
+
+def test_the_question_names_the_client_that_was_denied(env):
+    bot = env.bot()
+    bot.on_denial(HERMES, "example.com")
+    assert "denied example.com to hermes" in env.telegram.sent[0]["text"]
+
+
+def test_an_approval_opens_the_domain_to_its_client_alone(env, caplog):
+    caplog.set_level(logging.INFO)
+    bot = env.bot()
+    bot.on_denial(HERMES, "example.com")
+    bot.on_update(callback(OWNER, approve_button(env.telegram)))
+
+    assert env.listed(HERMES) == ["example.com"]
+    assert env.listed(SMITH) == []
+    assert "approved client=hermes domain=example.com" in caplog.text
+
+
+def test_each_client_is_asked_about_a_domain_on_its_own(env):
+    bot = env.bot()
+    bot.on_denial(SMITH, "example.com")
+    bot.on_denial(HERMES, "example.com")
+    assert len(env.telegram.sent) == 2
+
+    bot.on_update(callback(OWNER, approve_button(env.telegram, 0)))
+    bot.on_denial(SMITH, "example.com")
+    bot.on_denial(HERMES, "example.com")
+    assert len(env.telegram.sent) == 2
+    assert env.listed(SMITH) == ["example.com"]
+    assert env.listed(HERMES) == []
+
+
+def test_each_client_keeps_its_approvals_until_they_expire(env):
+    bot = env.bot()
+    bot.on_denial(SMITH, "example.com")
+    bot.on_update(callback(OWNER, approve_button(env.telegram)))
+    env.clock.now += DAY - 10
+    bot.on_denial(HERMES, "example.com")
+    bot.on_update(callback(OWNER, approve_button(env.telegram), update_id=2))
+
+    env.clock.now += 10
+    env.bot().tick()
+    assert env.listed(SMITH) == []
+    assert env.listed(HERMES) == ["example.com"]
+
+
+def test_a_client_no_longer_configured_loses_its_approvals(env):
+    bot = env.bot()
+    bot.on_denial(HERMES, "example.com")
+    bot.on_update(callback(OWNER, approve_button(env.telegram)))
+
+    only_smith = Bot(
+        telegram=env.telegram,
+        owner_chat_id=OWNER,
+        state_path=env.state,
+        lists_dir=env.lists,
+        clients=(SMITH,),
+        reconfigure=env.squid.reconfigure,
+        clock=env.clock,
+    )
+    only_smith.tick()
+    assert env.listed(SMITH) == []
+    assert json.loads(env.state.read_text())["approved"] == {SMITH: {}}
+
+
+def test_the_state_of_a_single_list_belongs_to_the_first_client(env):
+    # The state the bot kept before each client had its own list (#290).
+    env.state.write_text(
+        json.dumps(
+            {
+                "offset": 7,
+                "next_id": 3,
+                "approved": {"example.com": env.clock.now + 60},
+                "requests": {
+                    "2": {"domain": "example.org", "asked": env.clock.now, "message_id": 2}
+                },
+            }
+        )
+    )
+    bot = env.bot()
+    bot.tick()
+    assert env.listed(SMITH) == ["example.com"]
+    assert env.listed(HERMES) == []
+    assert bot.offset == 7
+
+    bot.on_update(callback(OWNER, "approve:2", update_id=7))
+    assert env.listed(SMITH) == ["example.com", "example.org"]

@@ -986,7 +986,20 @@ jobs:
           expect "$HERMES_IP" registry-1.docker.io 403 "$registry"
           expect "$SMITH_IP" registry-1.docker.io 403 "$registry"
           expect "$OTHER_IP" ghcr.io 403 "$registry"
-          if ! docker exec egress-proxy journalctl -u squid.service --no-pager | grep -q "TCP_DENIED/403 .* CONNECT example.com:443"; then
+          # The browse port, for hermes's browser alone (#290): its browse list,
+          # empty in Git, and never a host of hermes's own permanent list, which
+          # would let a page reach the OpenAI API or Telegram.
+          browse="$PROXY_IP:3130"
+          expect "$HERMES_IP" api.openai.com 403 "$browse"
+          expect "$HERMES_IP" api.telegram.org 403 "$browse"
+          expect "$HERMES_IP" ghcr.io 403 "$browse"
+          expect "$HERMES_IP" example.com 403 "$browse"
+          expect "$SMITH_IP" api.github.com 403 "$browse"
+          expect "$OTHER_IP" example.com 403 "$browse"
+          # Read whole before grep: grep -q stops at the first match, and with
+          # pipefail the journal cut short by it would fail the check.
+          journal=$(docker exec egress-proxy journalctl -u squid.service --no-pager)
+          if ! grep -q "TCP_DENIED/403 .* CONNECT example.com:443" <<<"$journal"; then
             docker exec egress-proxy journalctl -u squid.service --no-pager | tail -n 20
             echo "::error file=platform/roles/squid/templates/squid.conf.j2::the denied CONNECT to example.com is not in the journal of squid.service"
             status=1
@@ -1076,7 +1089,8 @@ jobs:
             status=1
           fi
           for host in deb.debian.org download.docker.com apt.grafana.com; do
-            if ! docker exec egress-proxy journalctl -u squid.service --no-pager | grep -q "$SMITH_IP TCP_TUNNEL/200 .* CONNECT $host:443"; then
+            journal=$(docker exec egress-proxy journalctl -u squid.service --no-pager)
+            if ! grep -q "$SMITH_IP TCP_TUNNEL/200 .* CONNECT $host:443" <<<"$journal"; then
               echo "::error file=$egress::no tunnel to $host from smith in the journal of squid.service"
               status=1
             fi
@@ -1185,7 +1199,7 @@ jobs:
           )' "$RUNNER_TEMP/lxc.yaml" > "$RUNNER_TEMP/lxc-rejected.yaml"
           docker cp "$RUNNER_TEMP/lxc.yaml" egress-proxy:/lxc.yaml
           docker cp "$RUNNER_TEMP/lxc-rejected.yaml" egress-proxy:/lxc-rejected.yaml
-          docker exec egress-proxy sh -c 'echo example.net > /etc/squid/allowlist/temporary.txt'
+          docker exec egress-proxy sh -c 'echo example.net > /etc/squid/allowlist/temporary-smith.txt'
           pid=$(docker exec egress-proxy systemctl show -p MainPID --value squid)
           before=$(reconfigures)
 
@@ -1229,7 +1243,7 @@ jobs:
             *" 200 "*) ;;
             *) echo "::error file=$role::CONNECT example.org:443 is not allowed after it was added to the list"; status=1 ;;
           esac
-          if [ "$(docker exec egress-proxy cat /etc/squid/allowlist/temporary.txt)" != example.net ]; then
+          if [ "$(docker exec egress-proxy cat /etc/squid/allowlist/temporary-smith.txt)" != example.net ]; then
             echo "::error file=$role::the deploy changed the temporary allowlist"
             status=1
           fi
@@ -1304,6 +1318,11 @@ jobs:
             docker run --rm --network lan --ip "$SMITH_IP" -v "$RUNNER_TEMP/signal:/signal:ro" "$CLIENT_IMAGE" \
               python /signal/connect.py "$PROXY_IP" "$1"
           }
+          # CONNECT $2 from hermes to the proxy port $1.
+          hermes() {
+            docker run --rm --network lan --ip "$HERMES_IP" -v "$RUNNER_TEMP/signal:/signal:ro" "$CLIENT_IMAGE" \
+              python /signal/connect.py "$1" "$2"
+          }
           journal() {
             docker exec egress-proxy journalctl -u approval-bot.service -o cat --no-pager
           }
@@ -1362,7 +1381,7 @@ jobs:
             sleep 1
           done
           if ! journal | grep -q "ignored update from chat=$OTHER_CHAT" || ! within 1 403 \
-            || [ -n "$(docker exec egress-proxy cat /etc/squid/allowlist/temporary.txt)" ]; then
+            || [ -n "$(docker exec egress-proxy cat /etc/squid/allowlist/temporary-smith.txt)" ]; then
             echo "::error file=$code::a button pressed in another chat changed something"
             status=1
           fi
@@ -1373,15 +1392,59 @@ jobs:
             echo "::error file=$code::example.org is not allowed a minute after the owner approved it"
             exit 1
           fi
-          # The temporary list is smith's alone: hermes is refused the domain
-          # the owner just approved for smith (#288, ADR-0094).
-          case "$(docker run --rm --network lan --ip "$HERMES_IP" -v "$RUNNER_TEMP/signal:/signal:ro" "$CLIENT_IMAGE" \
-            python /signal/connect.py "$PROXY_IP" example.org)" in
-            *" 403 "*) ;;
-            *) echo "::error file=$code::hermes was allowed the temporary domain example.org, which is smith's alone (#288)"; status=1 ;;
-          esac
-          if ! journal | grep -q '^INFO approved domain=example.org expires='; then
+          # Each client has its own temporary list: hermes is refused the
+          # domain the owner just approved for smith, on either port (#290).
+          for port in 3128 3130; do
+            case "$(hermes "$PROXY_IP:$port" example.org)" in
+              *" 403 "*) ;;
+              *) echo "::error file=$code::hermes was allowed example.org on port $port, approved for smith alone (#290)"; status=1 ;;
+            esac
+          done
+          if ! journal | grep -q '^INFO approved client=smith domain=example.org expires='; then
             echo "::error file=$code::the approval is not in the journal of approval-bot.service"
+            status=1
+          fi
+
+          # hermes's browser (#290): a denial on the browse port reaches the
+          # owner, naming hermes. A denial of Hermes itself on the general port
+          # is never asked about, since no approval applies there; its line
+          # comes first, so it has been read once example.net is asked about.
+          # The owner's approval opens the domain to hermes's browse port alone.
+          hermes "$PROXY_IP:3128" iana.org >/dev/null
+          hermes "$PROXY_IP:3130" example.net >/dev/null
+          for _ in $(seq 30); do
+            grep -q '"sendMessage".*example.net' "$RUNNER_TEMP/telegram/calls.jsonl" && break
+            sleep 1
+          done
+          sent=$(grep '"sendMessage"' "$RUNNER_TEMP/telegram/calls.jsonl" | grep example.net | head -n 1)
+          if [ -z "$sent" ] || ! jq -e '.body.text | contains("denied example.net to hermes")' <<<"$sent" >/dev/null; then
+            journal | tail -n 20
+            echo "::error file=$code::the denial of example.net on hermes's browse port was not asked about, naming hermes"
+            exit 1
+          fi
+          if grep -q '"sendMessage".*iana.org' "$RUNNER_TEMP/telegram/calls.jsonl"; then
+            echo "::error file=platform/roles/squid/templates/squid.conf.j2::a denial of hermes on the general port was asked about"
+            status=1
+          fi
+          press 3 "$OWNER_CHAT" "$(jq -r '.body.reply_markup.inline_keyboard[0][0].callback_data' <<<"$sent")"
+          deadline=$((SECONDS + 60))
+          until case "$(hermes "$PROXY_IP:3130" example.net)" in *" 200 "*) true ;; *) false ;; esac; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              journal | tail -n 20
+              echo "::error file=$code::example.net is not allowed to hermes's browser a minute after the owner approved it"
+              exit 1
+            fi
+            sleep 1
+          done
+          case "$(hermes "$PROXY_IP:3128" example.net) $(answer example.net)" in
+            *" 200 "*)
+              message="example.net, approved for hermes's browser, is allowed to Hermes itself or to smith"
+              echo "::error file=platform/roles/squid/templates/squid.conf.j2::$message"
+              status=1
+              ;;
+          esac
+          if ! journal | grep -q '^INFO approved client=hermes domain=example.net expires='; then
+            echo "::error file=$code::the approval for hermes is not in the journal of approval-bot.service"
             status=1
           fi
 
@@ -1389,7 +1452,7 @@ jobs:
             echo "::error file=$code::example.org is still allowed after its approval expired"
             exit 1
           fi
-          if ! journal | grep -q '^INFO expired domain=example.org'; then
+          if ! journal | grep -q '^INFO expired client=smith domain=example.org'; then
             echo "::error file=$code::the expiry is not in the journal of approval-bot.service"
             status=1
           fi
@@ -2292,7 +2355,33 @@ jobs:
           esac
           expect torch "$torch" "$(pin TORCH_VERSION)"
           expect torchvision "$(version /opt/hindsight/venv/bin/python 'import torchvision; print(torchvision.__version__)')" "$(pin TORCHVISION_VERSION)"
+          # Playwright MCP, the browser of Hermes (#290).
+          mcp=$(docker run --rm --entrypoint /opt/playwright-mcp/node_modules/.bin/playwright-mcp "$IMAGE" --version)
+          expect playwright-mcp "${mcp#Version }" "$(pin PLAYWRIGHT_MCP_VERSION)"
           exit "$status"
+      # The browser service of compose.yaml.j2 (#290), started as it is there
+      # but with no network at all: Playwright MCP answers on its port with
+      # the image's Chromium, so nothing is downloaded at run time.
+      - name: The browser starts offline
+        run: |
+          docker run -d --name browser --user 10000:10000 --network none --entrypoint /bin/sh "$IMAGE" -c \
+            'exec /opt/playwright-mcp/node_modules/.bin/playwright-mcp "$@" \
+              --executable-path "$(cat /etc/hermes/chromium-executable-path)"' playwright-mcp \
+            --headless --browser chromium --no-sandbox --isolated --host 127.0.0.1 --port 8931 \
+            --allowed-hosts 127.0.0.1:8931 --output-dir /tmp/playwright-mcp
+          request='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
+          for _ in $(seq 30); do
+            if docker exec browser curl -fs -X POST http://127.0.0.1:8931/mcp \
+              -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+              -d "$request" | grep -q '"serverInfo"'; then
+              docker rm -f browser >/dev/null
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs browser
+          echo "::error file=$CONTEXT/Dockerfile::Playwright MCP did not answer an initialize request within 30 seconds, offline"
+          exit 1
       # Offline regression probe (#289 S7): as the unprivileged user, with no
       # network, the daemon manager resolves the baked binary rather than
       # `uvx`, `uvx` is not in the image, and the embedder loads its model
@@ -2377,6 +2466,24 @@ jobs:
             done
           done
           exit "$status"
+      # Hermes's browser reaches nothing but its two relays (#290): it is on
+      # the browser network alone, Hermes is not on it, and the network has no
+      # route out and no gateway address, through which the browser would
+      # reach every port the LXC listens on.
+      - name: Check Hermes's browser network
+        run: |
+          file=$RUNNER_TEMP/rendered/hermes/compose.yaml
+          check='.networks.browser.internal == true
+            and .networks.browser.driver_opts."com.docker.network.bridge.gateway_mode_ipv4" == "isolated"
+            and (.services.browser.networks | length) == 1
+            and .services.browser.networks[0] == "browser"
+            and ((.services.hermes.networks // []) | contains(["browser"]) | not)'
+          if [ "$(yq "$check" "$file")" != true ]; then
+            message="the browser network must be internal with an isolated gateway,"
+            message="$message the browser on it alone and Hermes off it (#290)"
+            echo "::error file=ai/hermes/compose.yaml.j2::$message"
+            exit 1
+          fi
 
   python:
     name: Python
@@ -2388,11 +2495,12 @@ jobs:
       # the check of the shared Traefik's routes (ADR-0084), which the
       # Traefik config check runs on the files the deploy renders, and the
       # check of the merges to main of the pilot repositories (ADR-0086), and
-      # the collector of Hermes's heartbeat and spend (ADR-0094).
+      # the collector of Hermes's heartbeat and spend (ADR-0094), and the
+      # relay of Hermes's browser (#290).
       # All pin the same tools: pip fails if they drift apart.
       PROJECTS: >-
         control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard
-        network/routes monitoring/pilot-merges ai/hermes-metrics
+        network/routes monitoring/pilot-merges ai/hermes-metrics ai/hermes-browser-relay
     steps:
       - uses: actions/checkout@v7.0.1
       # Debian 13, the template of every LXC, ships Python 3.13 (ADR-0028).
@@ -2405,6 +2513,7 @@ jobs:
           -r ai/smith/daemon/requirements-dev.txt -r network/tailscale/requirements-dev.txt
           -r network/wireguard/requirements-dev.txt -r network/routes/requirements-dev.txt
           -r monitoring/pilot-merges/requirements-dev.txt -r ai/hermes-metrics/requirements-dev.txt
+          -r ai/hermes-browser-relay/requirements-dev.txt
       # Lint, formatting and tests of every project, each run in its own
       # folder so it reads its own pyproject.toml.
       - name: Lint

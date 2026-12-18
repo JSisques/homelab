@@ -20,6 +20,9 @@ ARG HINDSIGHT_API_VERSION=1.3.2
 # to a bare version would silently pull the CUDA wheels back in.
 ARG TORCH_VERSION=2.14.0+cpu
 ARG TORCHVISION_VERSION=0.29.0+cpu
+# Playwright MCP, the browser of Hermes (#290), run from this image in a
+# container of its own with the Chromium the base image already ships.
+ARG PLAYWRIGHT_MCP_VERSION=0.0.88
 
 # The plugin source at the pinned commit. A blobless shallow fetch plus a cone
 # sparse checkout downloads only hindsight-integrations/hermes, not the whole
@@ -96,6 +99,7 @@ FROM nousresearch/hermes-agent:v1.0.4@sha256:d4d5a7ccb8970eb225a094b96e310c3ab72
 
 ARG HINDSIGHT_CLIENT_VERSION
 ARG HINDSIGHT_EMBED_VERSION
+ARG PLAYWRIGHT_MCP_VERSION
 
 # Offline posture (S7, S8): the daemon reads its models from the cache baked
 # below and never resolves anything against huggingface.co at run time.
@@ -137,3 +141,17 @@ RUN set -eux \
   && ln -s /opt/hindsight/venv/bin/hindsight-api /opt/hermes/.venv/bin/hindsight-api \
   && test -x /opt/hindsight/venv/bin/hindsight-api \
   && readlink -f "$site_bin/hindsight-api"
+
+# Playwright MCP (#290, ADR-0094), with the Node of the base image. Hermes's own
+# browser tool runs the model's Python inside Hermes's container, beside its
+# keys, so the browser is this MCP server instead, started from this image in
+# the browser container of compose.yaml.j2, which holds no secret and reaches
+# only the egress proxy's browse port. It drives the Chromium the base image
+# ships (/etc/hermes/chromium-executable-path), so no browser is downloaded.
+# A prefix of its own: npm's global one is the base image's Node folder,
+# which is not on PATH. compose.yaml.j2 runs the server by its full path.
+RUN PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --prefix /opt/playwright-mcp --omit=dev \
+       --no-fund --no-audit "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
+  && npm cache clean --force \
+  && test -x "$(cat /etc/hermes/chromium-executable-path)" \
+  && /opt/playwright-mcp/node_modules/.bin/playwright-mcp --version

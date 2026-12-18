@@ -1,6 +1,6 @@
 # ADR-0061: The egress proxy is Squid installed with apt in its own LXC, by a role the inventory lists, and only smith may use it
 
-- **Status:** Accepted. Amended by [ADR-0073](0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md): a second port, `3129`, for the registry only
+- **Status:** Accepted. Amended by [ADR-0073](0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md): a second port, `3129`, for the registry only. Amended by [ADR-0094](0094-hermes-personal-assistant.md): each client has its own lists, a third port, `3130`, for Hermes's browser only, and one temporary list per client, `temporary-<client>.txt`, instead of `temporary.txt` ([#290](https://github.com/JSisques/homelab/issues/290))
 - **Date:** 2026-11-30
 
 ## Decision

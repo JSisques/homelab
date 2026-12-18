@@ -45,17 +45,12 @@ all:
       secrets:
         - EGRESS_APPROVAL_TELEGRAM_BOT_TOKEN
         - EGRESS_APPROVAL_TELEGRAM_CHAT_ID
-      # The clients the approval bot asks about (ADR-0062): it reads their
-      # denials from the access log and writes its approvals to temporary.txt,
-      # which the squid role allows to them alone. temporary.txt stays smith's
-      # for now; #289 gives hermes its own temporary access, and the bot will
-      # then watch it as a client of its own.
-      squid_clients:
-        - 192.168.0.207
       # The clients of the proxy, each with its own permanent allowlist and
       # its own registry-port allowlist (ADR-0094, #288): a host in one
-      # client's list is never allowed to another client. The temporary list
-      # is allowed to the clients with temporary: true, smith alone for now.
+      # client's list is never allowed to another client. The approval bot
+      # asks the owner about the denials of the clients with temporary: true
+      # and writes each one's approvals to its own temporary list (ADR-0062,
+      # #290).
       squid_client_lists:
         # The smith LXC, reserved at CT 207 by ADR-0061.
         - name: smith
@@ -99,7 +94,10 @@ all:
         # The hermes LXC, the owner's personal assistant (ADR-0094), CT 212.
         - name: hermes
           ip: 192.168.0.212
-          temporary: false
+          # The owner approves the hosts its browser asks for, on the browse
+          # port only. Hermes's own tools never reach an approved host: no
+          # tool runs code in its container, which could open that port too.
+          temporary: true
           allowlist:
             # OpenAI and Telegram, the way Hermes Agent reaches its model and
             # answers the owner (ADR-0094).
@@ -126,9 +124,16 @@ all:
           registry_allowlist:
             - ghcr.io
             - pkg-containers.githubusercontent.com
+          # The hosts Hermes's browser reaches on squid_browse_port without
+          # asking (ADR-0094, #290): its only way out, through a relay in the
+          # hermes LXC. None yet: every site is approved by the owner for 24
+          # hours at first, and a site worth keeping is added here.
+          browse_allowlist: []
       # The registry port, which the Docker daemons of smith and hermes use to
       # pull images, and nothing else tunnels there (ADR-0073).
       squid_registry_port: 3129
+      # The browse port, which only Hermes's browser reaches (#290).
+      squid_browse_port: 3130
     # Tailscale, the subnet router that advertises the LAN (ADR-0082, #206).
     tailscale:
       vmid: 208

@@ -1,5 +1,6 @@
-# Defaults of the approval bot role (ADR-0032, ADR-0062). The clients come
-# from squid_clients, in the inventory of the LXC that lists both roles.
+# Defaults of the approval bot role (ADR-0032, ADR-0062). The clients are the
+# entries of squid_client_lists with temporary: true, in the inventory of the
+# LXC that lists both roles (#290).
 
 # Where the bot's code, from network/approval-bot/ in the repository, is
 # copied. It runs with the Python 3 of Debian 13 and no dependency.
