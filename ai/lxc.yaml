@@ -110,7 +110,7 @@ all:
       # Hermes's keys (docs/domains/ai.md#hermes-secrets). Only this LXC holds
       # them (ADR-0034, ADR-0094). The chat ID is not a secret, but it is the
       # owner's, so it stays out of Git, as smith's (ADR-0071). The NAS
-      # password is read once Hermes mounts its share (#291).
+      # password is read once Hermes mounts its share (#293).
       secrets:
         - HERMES_OPENAI_API_KEY
         - HERMES_TELEGRAM_BOT_TOKEN
@@ -157,8 +157,73 @@ all:
           - dest: 192.168.0.211
             port: 8007
             comment: Proxmox Backup Server, for the service backups (ADR-0091)
+          - dest: 192.168.0.213
+            port: 8000
+            comment: The MCP server of hermes-gateway, where Hermes proposes its plans (ADR-0095)
       # With no DNS, the base role writes the proxy's name to /etc/hosts, and
       # sends apt, Docker and every container through the proxy (ADR-0065).
+      egress_proxy:
+        name: egress-proxy.homelab.jsisques.net
+        ip: 192.168.0.206
+        port: 3128
+        registry_port: 3129
+
+    # The gateway between Hermes and what Hermes must not hold (ADR-0095): it
+    # carries out a plan Hermes proposes only after the owner approves it on
+    # the gateway's own Telegram bot. Never inside hermes, whose compromise
+    # must not reach its tokens.
+    hermes-gateway:
+      vmid: 213
+      ip: 192.168.0.213
+      cores: 1
+      memory: 512
+      disk: 8
+      # The gateway's bot and the owner's chat
+      # (docs/domains/ai.md#hermes-gateway-secrets). Only this LXC holds them:
+      # Hermes never has the token that approves (ADR-0034, ADR-0095). The
+      # chat ID is not a secret, but it is the owner's, so it stays out of Git
+      # (ADR-0071).
+      secrets:
+        - HERMES_GATEWAY_TELEGRAM_BOT_TOKEN
+        - HERMES_GATEWAY_TELEGRAM_CHAT_ID
+        # The keys of the backup, written by the service_backup role
+        # (ADR-0091). Never an age identity: OpenTofu refuses it.
+        - PBS_SERVICE_BACKUP_PASSWORD
+        - PBS_ENCRYPTION_KEY
+        - SERVICE_BACKUP_AWS_ACCESS_KEY_ID
+        - SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY
+      # hermes_gateway runs the gateway (ai/hermes-gateway/); service_backup
+      # backs up its plans every day (ADR-0091).
+      lxc_roles:
+        - hermes_gateway
+        - service_backup
+      # The plans, their results and the counts of their steps.
+      service_backup_paths:
+        - /var/lib/hermes-gateway
+      # The public age key its S3 copy is encrypted for. Not a secret: the
+      # identity that decrypts is HERMES_GATEWAY_BACKUP_AGE_IDENTITY in the
+      # .env, which no LXC receives (docs/domains/storage.md#service-backups).
+      service_backup_recipient: age15xmukjvfx9a4t4eeedafn2xg0yctllrduvcthszymqx4929n6ayqd0zuza
+      # The Proxmox firewall (ADR-0065, ADR-0095): only hermes reaches its MCP
+      # server, and Prometheus Alloy's port, which the LXC module adds. It
+      # reaches only the egress proxy, for Telegram, apt and the S3 copy, and
+      # Proxmox Backup Server. Everything else is dropped, DNS included.
+      firewall:
+        inbound:
+          - source: 192.168.0.212
+            port: 8000
+            comment: The MCP server, from hermes alone (ADR-0095)
+        outbound:
+          - dest: 192.168.0.206
+            port: 3128
+            comment: The egress proxy, the gateway's only way to the internet (ADR-0095)
+          - dest: 192.168.0.211
+            port: 8007
+            comment: Proxmox Backup Server, for the service backups (ADR-0091)
+      # With no DNS, the base role writes the proxy's name to /etc/hosts, and
+      # sends apt and Docker through the proxy (ADR-0065). The registry port
+      # is set because the base role configures Docker with it, but the
+      # firewall does not open it: the gateway pulls no image.
       egress_proxy:
         name: egress-proxy.homelab.jsisques.net
         ip: 192.168.0.206

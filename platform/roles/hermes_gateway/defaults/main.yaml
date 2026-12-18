@@ -1,0 +1,16 @@
+# Defaults of the hermes_gateway role (ADR-0095).
+
+# Where the gateway's code, from ai/hermes-gateway/ in the repository, is
+# copied. It runs with the Python 3 of Debian 13 and no dependency.
+hermes_gateway_dir: /opt/hermes-gateway
+
+# The file platform/services.yaml writes the secrets of the LXC to
+# (ADR-0034). The gateway starts once it exists.
+hermes_gateway_secrets: /opt/services/.secrets
+
+# The MCP server Hermes reaches, on the port the firewall opens to hermes
+# alone (ai/lxc.yaml).
+hermes_gateway_listen: 0.0.0.0:8000
+
+# The Telegram Bot API. A test points it at a fake one.
+hermes_gateway_api_url: https://api.telegram.org

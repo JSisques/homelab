@@ -396,7 +396,7 @@ curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: app
 
 ### Hermes dashboard
 
-The Hermes Agent of the [hermes LXC](ai.md#hermes-lxc) ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)), at `http://192.168.0.202:3000/d/hermes`. Its default time range is 30 days, the month the [Hermes alerts](#hermes-alerts) read. It reads the metrics the hermes role publishes, the container state of the LXC ([Container state](platform.md#container-state), [ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)), the system metrics of the LXC and of the host, and the gateway's logs from [Loki](#loki). The gateways of [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) join it later ([#292](https://github.com/JSisques/homelab/issues/292)).
+The Hermes Agent of the [hermes LXC](ai.md#hermes-lxc) ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)), at `http://192.168.0.202:3000/d/hermes`. Its default time range is 30 days, the month the [Hermes alerts](#hermes-alerts) read. It reads the metrics the hermes role publishes, the container state of the LXC ([Container state](platform.md#container-state), [ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)), the system metrics of the LXC and of the host, and the gateway's logs from [Loki](#loki). Below Hermes's own panels, the row `hermes-gateway` shows the [gateway of ADR-0095](ai.md#hermes-gateway) ([#291](https://github.com/JSisques/homelab/issues/291)): its heartbeat, its plans and its action log.
 
 | Panel | What it shows |
 |-------|---------------|
@@ -411,6 +411,12 @@ The Hermes Agent of the [hermes LXC](ai.md#hermes-lxc) ([ADR-0094](../decisions/
 | Memory used | The share of the memory of the hermes LXC not available (`MemAvailable`), so the page cache counts as free. Its limit is 4 GiB |
 | Host memory share | The share of the memory of the Proxmox host not available, with the 85% line of `HostMemoryHigh` ([host memory alert](#host-memory-alert)) |
 | Hermes log | The journal of the gateway container of the hermes LXC, from [Loki](#loki), `{instance="hermes", container="services-hermes-1"}`, newest first |
+| Gateway heartbeat age | The time since [hermes-gateway](ai.md#hermes-gateway) last wrote its heartbeat, at most 20 seconds apart while its MCP server runs. Red past the 5 minutes of `HermesGatewayHeartbeatStale` ([Hermes gateway alerts](#hermes-gateway-alerts)). `No data` before the first start |
+| Plans waiting for the owner | The plans proposed and not yet approved, rejected or expired: `proposed` less `approved`, `rejected` and `expired` |
+| Failed plans (24h) | The plans approved and not carried out in the last 24 hours. Red past 0, as `HermesGatewayPlanFailed` fires on any |
+| Plan steps per day | The steps of each day, in bars, one per step: `proposed`, `approved`, `rejected`, `expired`, `done` and `failed` |
+| Action log | Every step of every plan, one JSON line each, from [Loki](#loki), ``{instance="hermes-gateway", unit="hermes-gateway.service"} \|= `"step"` \| json``, newest first: the plan, its kind, the summary the owner read and the result |
+| Gateway log | The whole journal of `hermes-gateway.service`, its warnings included |
 
 ### Admin user
 
@@ -724,6 +730,26 @@ curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=time() 
 curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=hermes_budget_usd{job="alloy", instance="hermes"}' | jq -r '.data.result[] | "\(.metric.instance) \(.value[1])"'
 # hermes 15
 ```
+
+## Hermes gateway alerts
+
+Prometheus alerts on [hermes-gateway](ai.md#hermes-gateway), the gateway that carries out the plans Hermes proposes once the owner approves them ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md), [#291](https://github.com/JSisques/homelab/issues/291)). The gateway writes its own metrics to `hermes-gateway.prom` in the textfile directory, so Alloy publishes them like the rest of the LXC's ([Scrape targets](#scrape-targets)). The rules are the group `hermes-gateway` of [`rules/hermes.yaml`](../../monitoring/monitoring/prometheus/rules/hermes.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `hermes-gateway`.
+
+| Metric | What it is |
+|--------|------------|
+| `hermes_gateway_heartbeat_timestamp_seconds` | When the gateway last turned its loop, at most 20 seconds apart: a long poll of Telegram of 10 seconds, or 10 more after a failed one. Written only while its MCP server runs, so a gateway Hermes cannot reach does not beat |
+| `hermes_gateway_plan_steps_total{step=...}` | The steps of every plan: `proposed`, `approved`, `rejected`, `expired`, `done` and `failed`. Every step is present from zero, and the counts are kept in the gateway's state, so a restart does not reset them |
+
+| Alert | Expression | `for` | Fires when |
+|-------|------------|-------|------------|
+| `HermesGatewayHeartbeatStale` | `time() - hermes_gateway_heartbeat_timestamp_seconds{job="alloy", instance="hermes-gateway"} > 5 * 60`, or `absent()` of the same series | None | The gateway has not beaten for over 5 minutes: it is stopped, hangs, or its MCP server stopped. Also when the metric is missing, before the first start or while the LXC is not scraped |
+| `HermesGatewayPlanFailed` | `increase(hermes_gateway_plan_steps_total{job="alloy", instance="hermes-gateway", step="failed"}[1h]) > 0` | None | A plan the owner approved could not be carried out, or the gateway stopped while carrying it out. It fires for an hour; the plan and its result are in the action log of the [Hermes dashboard](#hermes-dashboard) |
+
+A counter that first appears above zero, as after a restore of the gateway's state on a new LXC, does not fire: those failures are old.
+
+Its unit tests, in [`monitoring/tests/hermes.yaml`](../../monitoring/tests/hermes.yaml), cover a heartbeat that stops, firing after 5 minutes and not at them, a steady one that never fires, a missing one firing at once, and a failed plan firing for an hour while done and rejected ones never do.
+
+The action log has no alert of its own: Loki runs no ruler, so the failure is counted by the gateway and alerted from Prometheus, and Loki keeps the detail.
 
 ## Tailscale alert
 

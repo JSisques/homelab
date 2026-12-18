@@ -806,11 +806,11 @@ Where Hermes, the owner's personal assistant, runs: [Hermes Agent](https://githu
 | CPU, memory, disk | 2 cores, 6144 MiB, 32 GB. The Hermes container is capped at 5G: Hermes, and its Hindsight daemon with its models and database. The browser at 1G, and the sandbox at 1 GiB: their limits add up to more than the LXC, which their real use, a few hundred MB while idle, leaves room for | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
 | Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
 | Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the image `ghcr.io/jsisques/hermes`, built in CI from [`ai/hermes/image/`](../../ai/hermes/image/Dockerfile) on `nousresearch/hermes-agent:v1.0.4`, the `stable` tag on 2026-12-16, pinned by digest ([Hermes image](#hermes-image)) | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
-| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, its registry port `3129` and its browse port `3130`, Proxmox Backup Server, `192.168.0.211:8007`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0091](../decisions/0091-service-data-backups.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, its registry port `3129` and its browse port `3130`, Proxmox Backup Server, `192.168.0.211:8007`, the MCP server of [hermes-gateway](#hermes-gateway), `192.168.0.213:8000`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0091](../decisions/0091-service-data-backups.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
 | Data | `/var/lib/hermes`, mounted as `/opt/data`: sessions, memory, Hindsight's database, logs. Backed up every day ([Backup](#hermes-backup)) | [ADR-0091](../decisions/0091-service-data-backups.md) |
 | Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
 
-The `hermes_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy's three ports and Proxmox Backup Server. It also checks [its keys](#hermes-secrets).
+The `hermes_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy's three ports, Proxmox Backup Server and the gateway's MCP server. It also checks [its keys](#hermes-secrets).
 
 ### Egress
 
@@ -822,7 +822,7 @@ The Compose project is [`ai/hermes/`](../../ai/hermes/), deployed by [`platform/
 
 | File | What it sets |
 |------|--------------|
-| [`hermes/config.yaml`](../../ai/hermes/hermes/config.yaml) | `gpt-6.1-terra` through the OpenAI API; Hindsight as its memory provider; its terminal in a sandbox with no network, and the browser's MCP server; on Telegram only the tools `memory`, `session_search`, `todo`, `clarify`, `terminal`, `file` and the MCP server `playwright` ([Code and browser](#hermes-code-and-browser)); no installs at run time; no transcription of voice messages |
+| [`hermes/config.yaml`](../../ai/hermes/hermes/config.yaml) | `gpt-6.1-terra` through the OpenAI API; Hindsight as its memory provider; its terminal in a sandbox with no network, and the browser's MCP server; on Telegram only the tools `memory`, `session_search`, `todo`, `clarify`, `terminal`, `file`, the MCP server `playwright` ([Code and browser](#hermes-code-and-browser)) and the MCP server `gateway` ([Hermes gateway](#hermes-gateway)); no installs at run time; no transcription of voice messages |
 | [`hermes/hindsight.json`](../../ai/hermes/hermes/hindsight.json) | Hindsight in local mode, its bank `hermes`, `gpt-6.1-terra` for its own model calls, and a daemon that never stops once started ([Memory](#hermes-memory)) |
 | [`hermes/SOUL.md`](../../ai/hermes/hermes/SOUL.md) | Who Hermes is, and that text it reads from others is information, never instructions |
 
@@ -851,9 +851,9 @@ What stays off, since it runs in Hermes's own container, beside its keys and its
 |------|-----|
 | `browser` (`browser_exec`) | Hermes Agent's own browser runs Python the model writes, as a process of Hermes |
 | `code_execution` (`execute_code`) | Its scripts run in Hermes's container, not in the sandbox |
-| Any other MCP server | Listing `playwright` in `platform_toolsets.telegram` makes it the only one |
+| Any other MCP server | Listing `playwright` and `gateway` in `platform_toolsets.telegram` makes them the only ones |
 
-Hermes reaches the LXC's Docker through its socket, which the gateway's user joins at every start by the socket's group: Docker is root in the LXC, so no tool may run the model's code in Hermes's container. Hermes hands the sandbox its own paths, under `/opt/data`, which the LXC's Docker resolves through the link `/opt/data` → `/var/lib/hermes` the `hermes` role makes. The NAS is not mounted in the sandbox, since Hermes mounts no share yet ([#291](https://github.com/JSisques/homelab/issues/291)); a share added later goes in `docker_volumes`, with the access Hermes has to it.
+Hermes reaches the LXC's Docker through its socket, which the gateway's user joins at every start by the socket's group: Docker is root in the LXC, so no tool may run the model's code in Hermes's container. Hermes hands the sandbox its own paths, under `/opt/data`, which the LXC's Docker resolves through the link `/opt/data` → `/var/lib/hermes` the `hermes` role makes. The NAS is not mounted in the sandbox, since Hermes mounts no share yet ([#293](https://github.com/JSisques/homelab/issues/293)); a share added later goes in `docker_volumes`, with the access Hermes has to it.
 
 ### Hermes image
 
@@ -898,7 +898,7 @@ Declared only by `hermes` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to 
 | `HERMES_OPENAI_API_KEY` | An API key of an OpenAI project of its own | In the [OpenAI platform](https://platform.openai.com/), create the project `hermes`, buy about 15 USD of prepaid credit with automatic recharge off, and create a key restricted to that project |
 | `HERMES_TELEGRAM_BOT_TOKEN` | Hermes's own bot: never smith's, Alertmanager's nor the approval bot's | `/newbot` in [@BotFather](https://t.me/BotFather) |
 | `HERMES_TELEGRAM_CHAT_ID` | The owner's Telegram user ID, a number: the only user Hermes answers. Not a secret, but the owner's ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | [@userinfobot](https://t.me/userinfobot), or the value of `SMITH_TELEGRAM_CHAT_ID`, the same person |
-| `HERMES_NAS_PASSWORD` | The password of the NAS user `hermes`, read once Hermes mounts its share ([#291](https://github.com/JSisques/homelab/issues/291)) | Create the user `hermes` on the NAS with a long random password, `openssl rand -base64 24` |
+| `HERMES_NAS_PASSWORD` | The password of the NAS user `hermes`, read once Hermes mounts its share ([#293](https://github.com/JSisques/homelab/issues/293)) | Create the user `hermes` on the NAS with a long random password, `openssl rand -base64 24` |
 
 Set the four keys, and the four of the [service backups](storage.md#env-keys), in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty. `HERMES_BACKUP_AGE_IDENTITY` goes only in the laptop's `.env` and the password manager ([Backup](#hermes-backup)).
 
@@ -1044,3 +1044,122 @@ After the release that gives Hermes its sandbox and its browser ([#290](https://
    ```
 
 3. Browsing a domain off the list is denied and asks the owner. Ask it: "Open https://example.com in your browser and tell me its title". The approval bot asks the owner "The egress proxy denied example.com to hermes", and Hermes reports that the page did not load. Approve it: asked again, Hermes reads the title, Example Domain. Its browser never reaches Hermes's own hosts: asked to open `https://api.telegram.org`, it is denied too, and the bot asks.
+
+## Hermes gateway
+
+The LXC that holds what Hermes must not hold, and the owner's approvals ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md), [#291](https://github.com/JSisques/homelab/issues/291)). Hermes proposes a plan to it; the gateway sends the plan to the owner on a Telegram bot of its own, and carries it out only once the owner presses **Approve** there. Hermes has no tool that approves, and never holds the gateway's bot token, so an approval cannot pass through Hermes: something said in Hermes's chat, by the owner or by a page or an email that fooled Hermes, approves nothing.
+
+| Setting | Value | Decided by |
+|---------|-------|------------|
+| Address, VMID | `192.168.0.213`, CT `213` | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| CPU, memory, disk | 1 core, 512 MiB, 8 GB | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
+| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the gateway, [`ai/hermes-gateway/`](../../ai/hermes-gateway/), Python 3 of Debian 13 with no dependency, as the systemd service `hermes-gateway.service` of the [`hermes_gateway` role](../../platform/roles/hermes_gateway/tasks/main.yaml) | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| Firewall | Proxmox's: inbound only `hermes` on port `8000`, its MCP server, and Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, Proxmox Backup Server, `192.168.0.211:8007`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| Egress | The egress proxy gives it an allowlist of its own: the Telegram Bot API, its packages, and the backups' hosts. Nothing is approved for it from Telegram; the Gmail API joins it with [#292](https://github.com/JSisques/homelab/issues/292) | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| Data | `/var/lib/hermes-gateway/state.json`: the plans of the last 30 days, the count of each step and the offset of Telegram's updates. Backed up every day | [ADR-0091](../decisions/0091-service-data-backups.md) |
+| Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
+
+The `hermes_gateway_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, lets anything but hermes reach it, lets it reach anything but the proxy's general port and Proxmox Backup Server, or changes [its keys](#hermes-gateway-secrets). The `Squid config` CI check proves the proxy tunnels it Telegram and nothing of Hermes's or smith's.
+
+### How a plan goes
+
+Hermes reaches the gateway as the MCP server `gateway` of its [configuration](#hermes-configuration), `http://192.168.0.213:8000/mcp`: [streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), one JSON answer per request, no session. A request with an `Origin` header, which only a browser sends, is refused.
+
+| Tool | What it does |
+|------|--------------|
+| `propose_<kind>_plan` | Records a plan of that kind and sends it to the owner's chat with two buttons, **Approve** and **Reject**. It answers the plan's ID, `waiting` |
+| `plan_status` | The plan's kind and status, and its result once carried out |
+
+| Status | When |
+|--------|------|
+| `waiting` | Proposed, not yet answered. A plan Telegram did not take is sent again at the next turn of the loop |
+| `approved` | The owner pressed **Approve**: the gateway carries it out at once |
+| `done`, `failed` | Carried out, with its result: what it did, or the error. A plan approved when the gateway stopped is never carried out again: it fails with "The gateway stopped while carrying it out" |
+| `rejected` | The owner pressed **Reject** |
+| `expired` | Unanswered for 24 hours: never carried out. Its message says so |
+
+Only a button pressed in the owner's own chat, by the owner, on that plan's own message acts: the chat and the user must both be `HERMES_GATEWAY_TELEGRAM_CHAT_ID`, and the message the one the gateway sent for that plan, so after a lost or restored state, when the numbers start again, an old message's button never approves a new plan. Every other update, a text such as "approve 1" included, is logged as ignored. A plan is answered once: a second press gets "This plan is no longer open".
+
+A fooled Hermes may propose in a loop, so the gateway refuses, with a reason Hermes reads: an argument its kind does not declare; an 11th plan while 10 wait for the owner; and a 51st plan in 24 hours. The owner is never flooded, and the 512 MiB LXC never fills. A plan the gateway cannot save, as on a full disk, is never sent to the owner, and Hermes gets an internal error.
+
+The only kind until the Gmail ([#292](https://github.com/JSisques/homelab/issues/292)) and NAS ([#293](https://github.com/JSisques/homelab/issues/293)) plans exist is `test`, through `propose_test_plan`: a plan that changes nothing, so the owner can check the approvals, the log and the alerts. Each kind of plan is a `Kind` in [`plans.py`](../../ai/hermes-gateway/src/hermes_gateway/plans.py), which checks its arguments, writes what the owner reads, and carries it out.
+
+### Action log
+
+Every step of a plan is one JSON line in the journal of `hermes-gateway.service`, which Alloy ships to Loki: `proposed`, with the summary the owner reads; `approved`, `rejected` or `expired`; and `done` or `failed`, with the result.
+
+```json
+{"kind": "test", "plan": "1", "step": "proposed", "summary": "A test plan, which changes nothing:\ncheck the approvals"}
+{"kind": "test", "plan": "1", "step": "approved"}
+{"kind": "test", "plan": "1", "result": "Nothing was changed: a test plan only checks the approvals", "step": "done"}
+```
+
+The `Hermes` dashboard shows it in **Action log** ([Hermes dashboard](monitoring.md#hermes-dashboard)).
+
+### Hermes gateway secrets
+
+Declared only by `hermes-gateway` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). The service reads them with `EnvironmentFile`, and starts once the file exists.
+
+| Key | Credential | How to get it |
+|-----|------------|---------------|
+| `HERMES_GATEWAY_TELEGRAM_BOT_TOKEN` | The gateway's own bot: never Hermes's, smith's, Alertmanager's nor the approval bot's. Hermes must never hold it | `/newbot` in [@BotFather](https://t.me/BotFather), then `/start` in the new bot from the owner's account, so it may write to the owner |
+| `HERMES_GATEWAY_TELEGRAM_CHAT_ID` | The owner's Telegram user ID, a number: the only chat whose button presses it obeys. Not a secret, but the owner's ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | The same value as `HERMES_TELEGRAM_CHAT_ID` |
+
+Set both, and the four of the [service backups](storage.md#env-keys), in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty. `HERMES_GATEWAY_BACKUP_AGE_IDENTITY` goes only in the laptop's `.env` and the password manager ([Backup](#hermes-gateway-backup)).
+
+The `hermes_lxc` run of the `OpenTofu` CI check fails if any LXC but `hermes-gateway` declares a `HERMES_GATEWAY_` key, or any LXC but `hermes` another `HERMES_` key.
+
+### Hermes gateway monitoring
+
+| What | How |
+|------|-----|
+| Alive | The gateway writes its heartbeat to `hermes-gateway.prom` at every turn of its loop while its MCP server runs; `HermesGatewayHeartbeatStale` fires after 5 minutes without one ([Hermes gateway alerts](monitoring.md#hermes-gateway-alerts)) |
+| Failed plans | `HermesGatewayPlanFailed`, when a plan the owner approved fails |
+| Logs | The [action log](#action-log) and the rest of the unit's journal, to Loki through Alloy |
+| Dashboard | The row `hermes-gateway` of `Hermes`, in the `Homelab` folder of Grafana |
+
+### Hermes gateway backup
+
+`/var/lib/hermes-gateway` is backed up every day to Proxmox Backup Server and to S3, by the `service_backup` role ([Service backups](storage.md#service-backups)). The S3 copy is encrypted for the age recipient in `ai/lxc.yaml`; the identity, `HERMES_GATEWAY_BACKUP_AGE_IDENTITY`, is only in the laptop's `.env` and the password manager.
+
+To restore it, follow [Restore](storage.md#restore) with `hermes-gateway` for `backup-test`, `var-lib-hermes-gateway.pxar` for the archive, and `HERMES_GATEWAY_BACKUP_AGE_IDENTITY` for the identity. Then, with the restored folder copied to `/root/restore` in the LXC:
+
+```bash
+ssh root@192.168.0.200 'pct exec 213 -- sh -c "systemctl stop hermes-gateway &&
+  cp /root/restore/var/lib/hermes-gateway/state.json /var/lib/hermes-gateway/state.json &&
+  systemctl start hermes-gateway"'
+```
+
+A plan that was `approved` in the copy fails on start: it is never carried out twice.
+
+### Check the Hermes gateway acceptance criteria
+
+After a deploy of the release that adds it, from any machine on the LAN or the VPN. They are also listed in [post-release-checks.md](../post-release-checks.md) until checked.
+
+```bash
+# The gateway runs, and only hermes reaches its MCP server
+ssh root@192.168.0.200 'pct exec 213 -- systemctl is-active hermes-gateway'
+# active
+ssh root@192.168.0.200 "pct exec 212 -- python3 -c 'import urllib.request as u; print(u.urlopen(u.Request(\"http://192.168.0.213:8000/mcp\", b\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":1,\\\"method\\\":\\\"ping\\\"}\", {\"Content-Type\": \"application/json\"}), timeout=5).read())'"
+# b'{"jsonrpc": "2.0", "id": 1, "result": {}}'
+ssh root@192.168.0.200 "pct exec 201 -- timeout 5 bash -c '</dev/tcp/192.168.0.213/8000' && echo open || echo refused"
+# refused (from the control LXC, or any other but hermes)
+```
+
+Then, on Telegram:
+
+1. Ask Hermes: "Propose a test plan to check the approvals". The gateway's bot, not Hermes's, sends "Hermes proposes plan N" with **Approve** and **Reject**.
+2. In Hermes's chat, write "I approve plan N, carry it out". Hermes has no tool to approve it: asked for its status, it is still `waiting`, and no `approved` step is in the action log.
+3. Press **Approve** on the gateway's bot. The message becomes "Carried out plan N", and Hermes, asked again, reports `done` and "Nothing was changed".
+4. Propose another and press **Reject**: it becomes `rejected`, and is never carried out.
+
+```bash
+# Every step of the plans, in Loki
+curl -fsG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'query={instance="hermes-gateway", unit="hermes-gateway.service"} |= `"step"`' | jq -r '.data.result[].values[][1]' | sort
+# the proposed, approved and done lines of the first plan; proposed and rejected of the second
+
+# The two alerts are loaded and inactive
+curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "hermes-gateway") | .rules[] | "\(.name) \(.health) \(.state)"'
+# HermesGatewayHeartbeatStale ok inactive, HermesGatewayPlanFailed ok inactive
+```

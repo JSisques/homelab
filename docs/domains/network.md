@@ -798,7 +798,7 @@ Squid, the way smith and hermes reach the internet ([ADR-0032](../decisions/0032
 | Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
 | Software | The `squid` package of Debian 13, upgraded by the [base role](platform.md#platform-base-role) with every other package. Docker and Alloy are installed as on every LXC; no Compose project runs | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md), [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
 | Ports | `3128`, on every address of the LXC, for the allowlists below. `3129`, the registry port, only for the [registry lists](#allowlists), used by the Docker daemons of smith and hermes alone. `3130`, the browse port, only for the [browse list](#allowlists) and the temporary list of hermes, used by [Hermes's browser](ai.md#hermes-code-and-browser) alone | [ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
-| Clients | `192.168.0.207` (`smith`) and `192.168.0.212` (`hermes`), each with its own allowlists. Any other client, the LXC itself included, gets `403 Forbidden` | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| Clients | `192.168.0.207` (`smith`), `192.168.0.212` (`hermes`) and `192.168.0.213` (`hermes-gateway`), each with its own allowlists. Any other client, the LXC itself included, gets `403 Forbidden` | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md), [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
 | What it tunnels | `CONNECT <host>:443` when `<host>` is written exactly as an entry of that client's own list. A host in one client's list is never allowed to another. Plain HTTP, other ports, subdomains of an entry and IP addresses are denied | [ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
 | DNS | Squid resolves the names each client requests, with the LXC's DNS server | [ADR-0032](../decisions/0032-hermes-network-egress.md) |
 | Cache | None | |
@@ -832,6 +832,14 @@ The permanent list of `hermes`:
 | `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `hermes` LXC itself, over HTTPS: Debian, Docker and Grafana Alloy, as the platform base role installs them |
 | `download.proxmox.com`, `enterprise.proxmox.com` | The Proxmox Backup client repository and its key, which the `service_backup` role installs for hermes's daily backups ([ADR-0091](../decisions/0091-service-data-backups.md)) |
 | `jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com` | The S3 copy of the service backups ([ADR-0091](../decisions/0091-service-data-backups.md)) |
+
+The permanent list of `hermes-gateway`, which has no temporary list: nothing is approved for it from Telegram, and a host it needs is added in Git ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md), [#291](https://github.com/JSisques/homelab/issues/291)):
+
+| Domain | For |
+|--------|-----|
+| `api.telegram.org` | The gateway's own bot, which sends the owner the plans to approve ([Hermes gateway](ai.md#hermes-gateway)). The Gmail API joins it with [#292](https://github.com/JSisques/homelab/issues/292) |
+| `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `hermes-gateway` LXC itself, as for `hermes` |
+| `download.proxmox.com`, `enterprise.proxmox.com`, `jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com` | Its daily service backups, as for `hermes` ([ADR-0091](../decisions/0091-service-data-backups.md)) |
 
 The registry lists, the `registry_allowlist` of each `squid_client_lists` entry, are written into `squid.conf` and tunneled only on the registry port, `3129`. Only the Docker daemon of each LXC uses that port; a rule of the LXC resets its containers' connections to it ([Egress](ai.md#egress)). Port `3128` denies these hosts, even when the approval bot adds them to a temporary list ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)):
 

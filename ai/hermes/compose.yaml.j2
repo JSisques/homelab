@@ -40,8 +40,9 @@ services:
       # by the Docker CLI, so it never depends on how Compose reads that.
       HTTP_PROXY: http://192.168.0.206:3128
       HTTPS_PROXY: http://192.168.0.206:3128
-      # The browser's MCP server is reached directly, through its relay.
-      NO_PROXY: localhost,127.0.0.1,browser-mcp
+      # The browser's MCP server is reached directly, through its relay, and
+      # the gateway's (ADR-0095) directly, at its address in the LAN.
+      NO_PROXY: localhost,127.0.0.1,browser-mcp,192.168.0.213
       # The image of the sandbox Hermes runs commands in (#290): this one,
       # already in the LXC. Set here, not in config.yaml, because its tag
       # changes with every image.

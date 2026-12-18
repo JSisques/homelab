@@ -24,7 +24,7 @@ memory:
 # through the LXC's Docker (#290, ADR-0094): no network at all, and none of
 # Hermes's environment, files or secrets. Its image is Hermes's own, set by
 # TERMINAL_DOCKER_IMAGE in compose.yaml.j2. No host folder is mounted: Hermes
-# mounts no NAS share yet (#291), so the sandbox sees none either; a share
+# mounts no NAS share yet (#293), so the sandbox sees none either; a share
 # added later goes in docker_volumes, with the access Hermes has to it.
 terminal:
   backend: docker
@@ -45,20 +45,28 @@ terminal:
 # compose.yaml.j2, reached through its relay. Its own way out is the egress
 # proxy's browse port alone, to hermes's browse list and what the owner
 # approves for 24 hours (ADR-0032).
+#
+# The gateway (ADR-0095): Hermes proposes plans there, and the gateway carries
+# one out only after the owner approves it on the gateway's own bot. Hermes
+# has no tool that approves.
 mcp_servers:
   playwright:
     url: http://browser-mcp:8931/mcp
+  gateway:
+    url: http://192.168.0.213:8000/mcp
 
 # Only these tools on Telegram, its only channel (ADR-0094): each way out is
 # closed by something other than the model.
 # - terminal and file run in the sandbox above, with no network.
-# - playwright, the MCP server above, is the browser, and the only MCP server.
+# - playwright, the MCP server above, is the browser.
+# - gateway, the MCP server above, proposes plans the owner approves on the
+#   gateway's bot (ADR-0095).
 # - Not browser: Hermes's own browser tool runs the model's Python in this
 #   container, beside its keys and its way out to OpenAI and Telegram.
 # - Not code_execution: its scripts run in this container too.
 # - Not web, delegation, scheduled jobs or skills.
 platform_toolsets:
-  telegram: [memory, session_search, todo, clarify, terminal, file, playwright]
+  telegram: [memory, session_search, todo, clarify, terminal, file, playwright, gateway]
 
 # Nothing is installed at run time: the LXC reaches only OpenAI and
 # Telegram, and a plugin installed from a chat would be code nobody reviewed.

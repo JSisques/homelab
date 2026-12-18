@@ -81,3 +81,28 @@ groups:
           or absent(hermes_hindsight_dump_last_success_timestamp_seconds{job="alloy", instance="hermes"})
         annotations:
           summary: "Hermes's Hindsight memory has not been dumped for the backups in over 26 hours, or the dump is missing"
+
+  # The gateway between Hermes and what Hermes must not hold (ADR-0095, #291),
+  # from the metrics it writes itself in the hermes-gateway LXC.
+  - name: hermes-gateway
+    rules:
+      # The gateway writes its heartbeat at every turn of its loop, at most
+      # 20 seconds apart, and only while its MCP server runs: Hermes cannot
+      # propose a plan to a gateway without one. Also fires when the metric
+      # is missing: before the first start, or while the LXC is not scraped.
+      - alert: HermesGatewayHeartbeatStale
+        expr: >-
+          time() - hermes_gateway_heartbeat_timestamp_seconds{job="alloy", instance="hermes-gateway"} > 5 * 60
+          or absent(hermes_gateway_heartbeat_timestamp_seconds{job="alloy", instance="hermes-gateway"})
+        annotations:
+          summary: "hermes-gateway has not beaten for over 5 minutes, or its heartbeat is missing"
+
+      # A plan the owner approved and the gateway could not carry out. The
+      # counter starts at zero with every step and outlives restarts in the
+      # gateway's state, so the first failure is an increase. It fires for an
+      # hour; the failure and its result are in the action log in Loki.
+      - alert: HermesGatewayPlanFailed
+        expr: >-
+          increase(hermes_gateway_plan_steps_total{job="alloy", instance="hermes-gateway", step="failed"}[1h]) > 0
+        annotations:
+          summary: "A plan the owner approved failed in hermes-gateway: see its result on the Hermes dashboard"
