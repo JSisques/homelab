@@ -316,3 +316,76 @@ tests:
               instance: hermes
             exp_annotations:
               summary: Hermes's Hindsight memory has used tokens of a model without a price, which the budget alert cannot count
+
+  # The gateway's heartbeat (ADR-0095): a heartbeat that stops fires once it
+  # is over 5 minutes old, and not at 5 minutes; Hermes's own stays apart.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_gateway_heartbeat_timestamp_seconds{job="alloy", instance="hermes-gateway"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HermesGatewayHeartbeatStale
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HermesGatewayHeartbeatStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes-gateway
+            exp_annotations:
+              summary: hermes-gateway has not beaten for over 5 minutes, or its heartbeat is missing
+
+  # A gateway that beats every 20 seconds or less never fires.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_gateway_heartbeat_timestamp_seconds{job="alloy", instance="hermes-gateway"}'
+        values: "0+60x20"
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: HermesGatewayHeartbeatStale
+        exp_alerts: []
+
+  # No heartbeat at all, as before the first start, or while its MCP server
+  # is down: it fires at once.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="alloy", instance="hermes-gateway"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: HermesGatewayHeartbeatStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes-gateway
+            exp_annotations:
+              summary: hermes-gateway has not beaten for over 5 minutes, or its heartbeat is missing
+
+  # A carried-out plan that fails fires for an hour; a plan done, rejected
+  # or expired never does. 0x9 is ten samples, t=0 to 9m, so the failure
+  # lands at 10m.
+  - interval: 1m
+    input_series:
+      - series: 'hermes_gateway_plan_steps_total{job="alloy", instance="hermes-gateway", step="failed"}'
+        values: "0x9 1x120"
+      - series: 'hermes_gateway_plan_steps_total{job="alloy", instance="hermes-gateway", step="done"}'
+        values: "0+1x130"
+      - series: 'hermes_gateway_plan_steps_total{job="alloy", instance="hermes-gateway", step="rejected"}'
+        values: "0+1x130"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: HermesGatewayPlanFailed
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: HermesGatewayPlanFailed
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes-gateway
+              step: failed
+            exp_annotations:
+              summary: "A plan the owner approved failed in hermes-gateway: see its result on the Hermes dashboard"
+      - eval_time: 75m
+        alertname: HermesGatewayPlanFailed
+        exp_alerts: []
