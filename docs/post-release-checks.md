@@ -200,6 +200,17 @@ First, before the release: once the `hermes image` workflow has published `ghcr.
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-memory-acceptance-criteria).
 
+### Hermes code and browser ([#290](https://github.com/JSisques/homelab/issues/290))
+
+- [ ] The hermes project runs `hermes`, `browser`, `browser-relay` and `browser-mcp`, and `/opt/data` in the LXC is a link to `/var/lib/hermes`.
+- [ ] A command Hermes runs cannot reach the internet: asked to fetch `https://example.com` in its terminal, it gets a name resolution error, and its sandbox runs with the network `none`.
+- [ ] No secret is visible inside its sandbox: neither its environment nor its files hold a value of `/opt/services/.secrets`.
+- [ ] Browsing a domain off the list is denied and asks the owner: asked to open `https://example.com`, the approval bot asks "The egress proxy denied example.com to hermes"; once approved, Hermes reads its title. `https://api.telegram.org` is denied to its browser too.
+- [ ] smith's approvals still work and stay smith's: after the release, the bot names smith in its questions, and `temporary-smith.txt` holds what was approved for smith before it.
+- [ ] A day after the release, `HostMemoryHigh` is inactive with the browser and the sandbox running.
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-code-and-browser-acceptance-criteria) and [Check the approval bot](domains/network.md#check-the-approval-bot).
+
 ## Monitoring
 
 ### Probes of Engram, AdGuard Home, the egress proxy and smith ([#155](https://github.com/JSisques/homelab/issues/155))

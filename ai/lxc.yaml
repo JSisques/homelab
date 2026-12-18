@@ -151,6 +151,9 @@ all:
           - dest: 192.168.0.206
             port: 3129
             comment: The egress proxy's registry port, for the Docker daemon only (ADR-0073)
+          - dest: 192.168.0.206
+            port: 3130
+            comment: The egress proxy's browse port, for Hermes's browser only (#290)
           - dest: 192.168.0.211
             port: 8007
             comment: Proxmox Backup Server, for the service backups (ADR-0091)

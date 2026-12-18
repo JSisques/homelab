@@ -7,14 +7,23 @@
 # the egress proxy the Docker CLI gives every container (ADR-0065), and has no
 # web interface, API server or dashboard. It restarts unless stopped
 # (ADR-0052). See docs/domains/ai.md#hermes.
+#
+# Hermes runs the commands of its terminal and file tools in a sandbox
+# container it starts through the LXC's Docker, with no network and none of
+# its secrets, and browses with Playwright MCP in the browser service, whose
+# only way out is the relay to the egress proxy's browse port (ADR-0094,
+# #290). See docs/domains/ai.md#hermes-code-and-browser.
+#
+# The custom Hermes image of this commit (#289): the base agent image with
+# the Hindsight memory plugin, its CPU-only stack and the embedding models
+# baked in, and Playwright MCP (#290), built and published by CI like smith's
+# work container. The tag is the Git tree of the image's folder, so the
+# deploy runs the image of the very commit that changed it. Every service and
+# the sandbox run this one image, so the LXC pulls nothing else.
+{% set hermes_image = 'ghcr.io/jsisques/hermes:' ~ lookup('ansible.builtin.pipe', 'git -C ' ~ (playbook_dir ~ '/..') | quote ~ ' rev-parse HEAD:ai/hermes/image') %}
 services:
   hermes:
-    # The custom Hermes image of this commit (#289): the base agent image with
-    # the Hindsight memory plugin, its CPU-only stack and the embedding models
-    # baked in, built and published by CI like smith's work container. The tag
-    # is the Git tree of the image's folder, so the deploy runs the image of
-    # the very commit that changed it.
-    image: ghcr.io/jsisques/hermes:{{ lookup('ansible.builtin.pipe', 'git -C ' ~ (playbook_dir ~ '/..') | quote ~ ' rev-parse HEAD:ai/hermes/image') }}
+    image: {{ hermes_image }}
     restart: unless-stopped
     # The secrets of the LXC (ADR-0034). Hermes reads its key, its bot token
     # and the owner's chat under its own names; the NAS password and the
@@ -31,7 +40,12 @@ services:
       # by the Docker CLI, so it never depends on how Compose reads that.
       HTTP_PROXY: http://192.168.0.206:3128
       HTTPS_PROXY: http://192.168.0.206:3128
-      NO_PROXY: localhost,127.0.0.1
+      # The browser's MCP server is reached directly, through its relay.
+      NO_PROXY: localhost,127.0.0.1,browser-mcp
+      # The image of the sandbox Hermes runs commands in (#290): this one,
+      # already in the LXC. Set here, not in config.yaml, because its tag
+      # changes with every image.
+      TERMINAL_DOCKER_IMAGE: {{ hermes_image }}
       # Telegram's fallback addresses are found over DNS-over-HTTPS, which the
       # proxy denies: only api.telegram.org, through the proxy.
       HERMES_TELEGRAM_DISABLE_FALLBACK_IPS: "true"
@@ -46,9 +60,13 @@ services:
     # replaces it, and the plugin's LLM key is exported from the OpenAI key
     # while HERMES_OPENAI_API_KEY still holds it â€” the plugin reads
     # HINDSIGHT_LLM_API_KEY from the environment, and the key stays out of
-    # every file this entrypoint writes. Every other secret of the LXC is
-    # unset here: a key added to its `secrets` in ai/lxc.yaml must be added to
-    # this list too, or Hermes receives it.
+    # every file this entrypoint writes. The user hermes joins the group of the
+    # LXC's Docker socket, by its number, so the gateway, which s6 runs as
+    # hermes with the groups of /etc/group, starts its sandbox (#290); a socket
+    # of root's group stops the start rather than make hermes a member of it.
+    # Every other secret of the LXC is unset here: a key added to its
+    # `secrets` in ai/lxc.yaml must be added to this list too, or Hermes
+    # receives it.
     entrypoint:
       - /bin/sh
       - -c
@@ -61,6 +79,10 @@ services:
         rm -rf /opt/data/plugins/hindsight &&
         cp -a /opt/hindsight/plugin /opt/data/plugins/hindsight &&
         chown -R hermes:hermes /opt/data/plugins/hindsight &&
+        sock_gid=$$(stat -c %g /var/run/docker.sock) &&
+        { [ "$$sock_gid" != 0 ] || { echo "the Docker socket belongs to root's group" >&2; exit 1; }; } &&
+        { getent group "$$sock_gid" >/dev/null || groupadd --gid "$$sock_gid" docker-host; } &&
+        usermod --append --groups "$$(getent group "$$sock_gid" | cut -d: -f1)" hermes &&
         unset HERMES_OPENAI_API_KEY HERMES_TELEGRAM_BOT_TOKEN HERMES_TELEGRAM_CHAT_ID
         HERMES_NAS_PASSWORD PBS_SERVICE_BACKUP_PASSWORD PBS_ENCRYPTION_KEY
         SERVICE_BACKUP_AWS_ACCESS_KEY_ID SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY &&
@@ -84,6 +106,12 @@ services:
       - ./hermes/config.yaml:/opt/data/config.yaml:ro
       - ./hermes/hindsight.json:/opt/data/hindsight/config.json:ro
       - ./hermes/SOUL.md:/opt/data/SOUL.md:ro
+      # The LXC's Docker, which Hermes starts its sandbox through (#290). It
+      # is root in the LXC: no tool runs the model's code in this container,
+      # only in the sandbox, which never sees the socket. Hermes passes the
+      # sandbox its own paths under /opt/data, which the LXC resolves through
+      # the symlink /opt/data -> /var/lib/hermes the hermes role makes.
+      - /var/run/docker.sock:/var/run/docker.sock
     deploy:
       resources:
         limits:
@@ -92,3 +120,108 @@ services:
           # this container (#289). Hermes ~1 GB, the daemon ~1.5 GB, pg0
           # ~0.5-1 GB; #289 grows the LXC to 6 GiB for them.
           memory: 5G
+
+  # Hermes's browser (#290): Playwright MCP, which Hermes reaches as the MCP
+  # server `browser` of config.yaml, driving the Chromium of the image. It
+  # holds no secret and no data of Hermes: no env_file, no volume. It sits on
+  # the internal network alone, without Hermes, so it reaches only the two
+  # relays: browser-relay, to the hosts Squid allows on the browse port, and
+  # browser-mcp, back to itself. Code that takes it over, a page's or the
+  # model's, gets no more than that, and never a port of Hermes's container.
+  browser:
+    image: {{ hermes_image }}
+    restart: unless-stopped
+    user: "10000:10000"
+    # The image's ENTRYPOINT starts Hermes; this one starts the MCP server
+    # with the image's own Chromium, whose path the image records.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        exec /opt/playwright-mcp/node_modules/.bin/playwright-mcp
+        --executable-path "$$(cat /etc/hermes/chromium-executable-path)" "$$@"
+      - playwright-mcp
+    # Headless and isolated: every session starts with an empty profile, so
+    # no login or cookie outlives it. --no-sandbox: Chromium's own sandbox
+    # needs namespaces the LXC does not give; the container is the boundary.
+    # --allowed-hosts: the server answers only requests for the name Hermes
+    # reaches it by, its relay's.
+    command:
+      - --headless
+      - --browser
+      - chromium
+      - --no-sandbox
+      - --isolated
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8931"
+      - --allowed-hosts
+      - browser-mcp:8931
+      - --proxy-server
+      - http://browser-relay:3128
+      - --output-dir
+      - /tmp/playwright-mcp
+    networks:
+      - browser
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1G
+
+  # The browser's only way out (#290): a TCP relay from the internal network
+  # to the egress proxy's browse port, squid_browse_port in network/lxc.yaml.
+  # The script comes from ai/hermes-browser-relay/ through the hermes role.
+  browser-relay:
+    image: {{ hermes_image }}
+    restart: unless-stopped
+    user: "10000:10000"
+    entrypoint:
+      - /opt/hermes/.venv/bin/python
+      - /opt/hermes-browser-relay/hermes-browser-relay.py
+    command:
+      - --listen
+      - 0.0.0.0:3128
+      - --upstream
+      - 192.168.0.206:3130
+    volumes:
+      - /opt/hermes-browser-relay/hermes-browser-relay.py:/opt/hermes-browser-relay/hermes-browser-relay.py:ro
+    networks:
+      - default
+      - browser
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+  # Hermes's way to the browser's MCP server (#290), with the same script:
+  # Hermes stays off the internal network, so the browser never reaches it.
+  browser-mcp:
+    image: {{ hermes_image }}
+    restart: unless-stopped
+    user: "10000:10000"
+    entrypoint:
+      - /opt/hermes/.venv/bin/python
+      - /opt/hermes-browser-relay/hermes-browser-relay.py
+    command:
+      - --listen
+      - 0.0.0.0:8931
+      - --upstream
+      - browser:8931
+    volumes:
+      - /opt/hermes-browser-relay/hermes-browser-relay.py:/opt/hermes-browser-relay/hermes-browser-relay.py:ro
+    networks:
+      - default
+      - browser
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+networks:
+  # No route out: only the browser and its two relays are on it.
+  browser:
+    internal: true

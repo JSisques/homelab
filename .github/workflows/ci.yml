@@ -2355,7 +2355,33 @@ jobs:
           esac
           expect torch "$torch" "$(pin TORCH_VERSION)"
           expect torchvision "$(version /opt/hindsight/venv/bin/python 'import torchvision; print(torchvision.__version__)')" "$(pin TORCHVISION_VERSION)"
+          # Playwright MCP, the browser of Hermes (#290).
+          mcp=$(docker run --rm --entrypoint /opt/playwright-mcp/node_modules/.bin/playwright-mcp "$IMAGE" --version)
+          expect playwright-mcp "${mcp#Version }" "$(pin PLAYWRIGHT_MCP_VERSION)"
           exit "$status"
+      # The browser service of compose.yaml.j2 (#290), started as it is there
+      # but with no network at all: Playwright MCP answers on its port with
+      # the image's Chromium, so nothing is downloaded at run time.
+      - name: The browser starts offline
+        run: |
+          docker run -d --name browser --user 10000:10000 --network none --entrypoint /bin/sh "$IMAGE" -c \
+            'exec /opt/playwright-mcp/node_modules/.bin/playwright-mcp "$@" \
+              --executable-path "$(cat /etc/hermes/chromium-executable-path)"' playwright-mcp \
+            --headless --browser chromium --no-sandbox --isolated --host 127.0.0.1 --port 8931 \
+            --allowed-hosts 127.0.0.1:8931 --output-dir /tmp/playwright-mcp
+          request='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
+          for _ in $(seq 30); do
+            if docker exec browser curl -fs -X POST http://127.0.0.1:8931/mcp \
+              -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+              -d "$request" | grep -q '"serverInfo"'; then
+              docker rm -f browser >/dev/null
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs browser
+          echo "::error file=$CONTEXT/Dockerfile::Playwright MCP did not answer an initialize request within 30 seconds, offline"
+          exit 1
       # Offline regression probe (#289 S7): as the unprivileged user, with no
       # network, the daemon manager resolves the baked binary rather than
       # `uvx`, `uvx` is not in the image, and the embedder loads its model
@@ -2451,11 +2477,12 @@ jobs:
       # the check of the shared Traefik's routes (ADR-0084), which the
       # Traefik config check runs on the files the deploy renders, and the
       # check of the merges to main of the pilot repositories (ADR-0086), and
-      # the collector of Hermes's heartbeat and spend (ADR-0094).
+      # the collector of Hermes's heartbeat and spend (ADR-0094), and the
+      # relay of Hermes's browser (#290).
       # All pin the same tools: pip fails if they drift apart.
       PROJECTS: >-
         control/agent network/approval-bot ai/smith/daemon network/tailscale network/wireguard
-        network/routes monitoring/pilot-merges ai/hermes-metrics
+        network/routes monitoring/pilot-merges ai/hermes-metrics ai/hermes-browser-relay
     steps:
       - uses: actions/checkout@v7.0.1
       # Debian 13, the template of every LXC, ships Python 3.13 (ADR-0028).
@@ -2468,6 +2495,7 @@ jobs:
           -r ai/smith/daemon/requirements-dev.txt -r network/tailscale/requirements-dev.txt
           -r network/wireguard/requirements-dev.txt -r network/routes/requirements-dev.txt
           -r monitoring/pilot-merges/requirements-dev.txt -r ai/hermes-metrics/requirements-dev.txt
+          -r ai/hermes-browser-relay/requirements-dev.txt
       # Lint, formatting and tests of every project, each run in its own
       # folder so it reads its own pyproject.toml.
       - name: Lint

@@ -13,6 +13,10 @@
 # database into /var/lib/hindsight-dump/, so the daily service backups carry a
 # restorable copy of the memory (ADR-0094, #289). Its script and units live in
 # the files/ of this role, like the engram_backup role's.
+#
+# And what Hermes's sandbox and browser need from the LXC (ADR-0094, #290):
+# /opt/data as a link to Hermes's data folder, and the relay of its browser,
+# copied from ai/hermes-browser-relay/ like the collector.
 
 # The heartbeat, spend and budget of Hermes Agent as textfile metrics
 # (ADR-0094, #288). The script runs as root, like the other collectors, and
@@ -125,3 +129,34 @@
 - name: Check the Hindsight dump works
   ansible.builtin.command: /usr/local/sbin/hindsight-dump
   changed_when: false
+
+# Hermes starts its sandbox through the LXC's Docker and gives it its own
+# paths, under /opt/data, the folder its container mounts /var/lib/hermes on
+# (#290). The daemon reads them as paths of the LXC, so /opt/data leads there
+# too: the sandbox's workspace and home land in Hermes's data, and are backed
+# up with it. A /opt/data that is not this link fails the run.
+- name: Link /opt/data to Hermes's data folder
+  ansible.builtin.file:
+    src: /var/lib/hermes
+    dest: /opt/data
+    state: link
+    follow: false
+
+- name: Create the directory of the browser relay
+  ansible.builtin.file:
+    path: /opt/hermes-browser-relay
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# The browser's only way out, and the way Hermes reaches the browser's MCP
+# server (#290): compose.yaml.j2 mounts it read-only into the browser-relay
+# and browser-mcp services, which run it as the user hermes.
+- name: Install the browser relay
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../../ai/hermes-browser-relay/hermes-browser-relay.py"
+    dest: /opt/hermes-browser-relay/hermes-browser-relay.py
+    owner: root
+    group: root
+    mode: "0644"

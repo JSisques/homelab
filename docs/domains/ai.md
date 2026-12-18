@@ -798,23 +798,23 @@ engram search "Work container check" --project skills   # the memory, with its s
 
 ## Hermes LXC
 
-Where Hermes, the owner's personal assistant, runs: [Hermes Agent](https://github.com/NousResearch/hermes-agent) as a Compose project, talking to the owner on Telegram only ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). It never runs in the `smith` LXC. It talks and remembers, with its [Hindsight memory](#hermes-memory) ([#289](https://github.com/JSisques/homelab/issues/289)): its Gmail and NAS gateways, its code container and its browser come with [#290](https://github.com/JSisques/homelab/issues/290) to [#294](https://github.com/JSisques/homelab/issues/294).
+Where Hermes, the owner's personal assistant, runs: [Hermes Agent](https://github.com/NousResearch/hermes-agent) as a Compose project, talking to the owner on Telegram only ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). It never runs in the `smith` LXC. It talks and remembers, with its [Hindsight memory](#hermes-memory) ([#289](https://github.com/JSisques/homelab/issues/289)), and runs commands and browses through a [sandbox with no network and a browser of its own](#hermes-code-and-browser) ([#290](https://github.com/JSisques/homelab/issues/290)): its Gmail and NAS gateways come with [#291](https://github.com/JSisques/homelab/issues/291) to [#294](https://github.com/JSisques/homelab/issues/294).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
 | Address, VMID | `192.168.0.212`, CT `212` | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
-| CPU, memory, disk | 2 cores, 6144 MiB, 32 GB. The container is capped at 5G: Hermes, and its Hindsight daemon with its models and database | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| CPU, memory, disk | 2 cores, 6144 MiB, 32 GB. The Hermes container is capped at 5G: Hermes, and its Hindsight daemon with its models and database. The browser at 1G, and the sandbox at 1 GiB: their limits add up to more than the LXC, which their real use, a few hundred MB while idle, leaves room for | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
 | Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
 | Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the image `ghcr.io/jsisques/hermes`, built in CI from [`ai/hermes/image/`](../../ai/hermes/image/Dockerfile) on `nousresearch/hermes-agent:v1.0.4`, the `stable` tag on 2026-12-16, pinned by digest ([Hermes image](#hermes-image)) | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
-| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128` and its registry port `3129`, Proxmox Backup Server, `192.168.0.211:8007`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0091](../decisions/0091-service-data-backups.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, its registry port `3129` and its browse port `3130`, Proxmox Backup Server, `192.168.0.211:8007`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0091](../decisions/0091-service-data-backups.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
 | Data | `/var/lib/hermes`, mounted as `/opt/data`: sessions, memory, Hindsight's database, logs. Backed up every day ([Backup](#hermes-backup)) | [ADR-0091](../decisions/0091-service-data-backups.md) |
 | Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
 
-The `hermes_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy and Proxmox Backup Server. It also checks [its keys](#hermes-secrets).
+The `hermes_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy's three ports and Proxmox Backup Server. It also checks [its keys](#hermes-secrets).
 
 ### Egress
 
-Its only way to the internet is the [egress proxy](network.md#egress-proxy), set up by the base role as for [smith](#egress), from `egress_proxy` in `ai/lxc.yaml`. The proxy gives hermes an allowlist of its own: the OpenAI API, the Telegram Bot API, the packages of the LXC, the Proxmox Backup client repository and the S3 bucket of the backups, and on the registry port, GHCR, for its image. smith's hosts are not on it, nor hermes's on smith's, so neither can reach the other's services ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The Hermes container gets the proxy by address in [`compose.yaml.j2`](../../ai/hermes/compose.yaml.j2), and Telegram's fallback addresses, found over DNS-over-HTTPS, are turned off. Its Hindsight memory needs nothing more: its models and database are in the image, and its model calls go to the OpenAI API Hermes already reaches.
+Its only way to the internet is the [egress proxy](network.md#egress-proxy), set up by the base role as for [smith](#egress), from `egress_proxy` in `ai/lxc.yaml`. The proxy gives hermes an allowlist of its own: the OpenAI API, the Telegram Bot API, the packages of the LXC, the Proxmox Backup client repository and the S3 bucket of the backups, and on the registry port, GHCR, for its image. Its browser has a port of its own, the browse port, with another list ([Code and browser](#hermes-code-and-browser)). smith's hosts are not on it, nor hermes's on smith's, so neither can reach the other's services ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The Hermes container gets the proxy by address in [`compose.yaml.j2`](../../ai/hermes/compose.yaml.j2), and Telegram's fallback addresses, found over DNS-over-HTTPS, are turned off. Its Hindsight memory needs nothing more: its models and database are in the image, and its model calls go to the OpenAI API Hermes already reaches.
 
 ### Hermes configuration
 
@@ -822,15 +822,38 @@ The Compose project is [`ai/hermes/`](../../ai/hermes/), deployed by [`platform/
 
 | File | What it sets |
 |------|--------------|
-| [`hermes/config.yaml`](../../ai/hermes/hermes/config.yaml) | `gpt-6.1-terra` through the OpenAI API; Hindsight as its memory provider; on Telegram only the tools `memory`, `session_search`, `todo` and `clarify`, no MCP server; no installs at run time; no transcription of voice messages |
+| [`hermes/config.yaml`](../../ai/hermes/hermes/config.yaml) | `gpt-6.1-terra` through the OpenAI API; Hindsight as its memory provider; its terminal in a sandbox with no network, and the browser's MCP server; on Telegram only the tools `memory`, `session_search`, `todo`, `clarify`, `terminal`, `file` and the MCP server `playwright` ([Code and browser](#hermes-code-and-browser)); no installs at run time; no transcription of voice messages |
 | [`hermes/hindsight.json`](../../ai/hermes/hermes/hindsight.json) | Hindsight in local mode, its bank `hermes`, `gpt-6.1-terra` for its own model calls, and a daemon that never stops once started ([Memory](#hermes-memory)) |
 | [`hermes/SOUL.md`](../../ai/hermes/hermes/SOUL.md) | Who Hermes is, and that text it reads from others is information, never instructions |
 
-Until [#290](https://github.com/JSisques/homelab/issues/290) gives it a code container with no network and browsing through the allowlist, Hermes has no terminal, files, code, browser, web search, delegation or scheduled jobs: each way out is closed by something other than the model ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). Its configuration migrations are off (`HERMES_SKIP_CONFIG_MIGRATION`), since the file is Git's.
+Hermes has no web search, delegation, scheduled jobs or skills, and neither its own browser tool nor its code execution, which run in its own container: each way out is closed by something other than the model ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). Its configuration migrations are off (`HERMES_SKIP_CONFIG_MIGRATION`), since the file is Git's.
 
 There is no web interface, dashboard or published port. The gateway still opens its API server on `127.0.0.1:8642` inside its own container, with a key it generates; nothing outside the container reaches that address. It polls Telegram, so nothing needs to reach it.
 
 To change the model, its tools or its identity, change these files and release: the deploy recreates the container.
+
+### Hermes code and browser
+
+Hermes runs commands and edits files in a sandbox with no network, and browses with a browser of its own whose only way out is the egress proxy's browse port ([ADR-0094](../decisions/0094-hermes-personal-assistant.md), [#290](https://github.com/JSisques/homelab/issues/290)). An email or a page that fools the model can make it run code or open a page, but not send the owner's data anywhere the owner has not allowed.
+
+| Piece | What it is | What it reaches |
+|-------|------------|-----------------|
+| Sandbox | A container Hermes starts through the LXC's Docker for its `terminal` and `file` tools: [Docker terminal backend](https://hermes-agent.nousresearch.com/docs/user-guide/configuration) with `docker_network: false`, from Hermes's own image, with its entrypoint off. One per Hermes, kept across restarts, at most 1 CPU and 1 GiB | Nothing: no network, no DNS. None of Hermes's environment, secrets or data folder; no Docker socket. Its home and workspace persist in `/var/lib/hermes/sandboxes/`, and it reads the files the owner sends, read-only |
+| Browser | The service `browser`: [Playwright MCP](https://github.com/microsoft/playwright-mcp), from the same image, with its Chromium, headless, with a new empty profile per session. No secret, no volume | Only `browser-relay`, on an internal network, so only the hosts Squid allows on the browse port |
+| `browser-relay` | [`hermes-browser-relay.py`](../../ai/hermes-browser-relay/hermes-browser-relay.py), a TCP relay to `192.168.0.206:3130`, whatever it is sent | The egress proxy's browse port |
+| `browser-mcp` | The same script, to the browser's MCP server: Hermes reaches the browser as the MCP server `playwright`, and stays off the internal network, so the browser never reaches Hermes | The browser's port `8931` |
+
+On the browse port, Squid allows hermes only `browse_allowlist` in [`network/lxc.yaml`](../../network/lxc.yaml), empty for now, and what the owner approved for hermes in the last 24 hours. Every other host is denied, the OpenAI API and Telegram included, and the [approval bot](network.md#approval-bot) asks the owner, naming hermes. The page then fails to load, and Hermes sees `net::ERR_TUNNEL_CONNECTION_FAILED`; once the owner approves, the same page loads. A site worth keeping goes into `browse_allowlist`.
+
+What stays off, since it runs in Hermes's own container, beside its keys and its way out to OpenAI and Telegram:
+
+| Tool | Why |
+|------|-----|
+| `browser` (`browser_exec`) | Hermes Agent's own browser runs Python the model writes, as a process of Hermes |
+| `code_execution` (`execute_code`) | Its scripts run in Hermes's container, not in the sandbox |
+| Any other MCP server | Listing `playwright` in `platform_toolsets.telegram` makes it the only one |
+
+Hermes reaches the LXC's Docker through its socket, which the gateway's user joins at every start by the socket's group: Docker is root in the LXC, so no tool may run the model's code in Hermes's container. Hermes hands the sandbox its own paths, under `/opt/data`, which the LXC's Docker resolves through the link `/opt/data` → `/var/lib/hermes` the `hermes` role makes. The NAS is not mounted in the sandbox, since Hermes mounts no share yet ([#291](https://github.com/JSisques/homelab/issues/291)); a share added later goes in `docker_volumes`, with the access Hermes has to it.
 
 ### Hermes image
 
@@ -842,8 +865,9 @@ To change the model, its tools or its identity, change these files and release: 
 | Its client packages | Hermes's own venv |
 | The daemon, `hindsight-api` | A venv of its own, `/opt/hindsight/venv`, which Hermes finds through a link in its venv's `site-packages/bin`. Without the link, Hermes would download it with `uvx` |
 | The models | `/opt/hindsight/models`, read offline |
+| Playwright MCP, the [browser](#hermes-code-and-browser) | `/opt/playwright-mcp`, pinned in `PLAYWRIGHT_MCP_VERSION`, with the Chromium of the base image |
 
-The `hermes image` CI job builds it on every change of `ai/hermes/image/`, checks it with hadolint, holds it under 7000 MB (it is about 6.5 GB, mostly PyTorch and the models), and checks the pins and, with no network, that the daemon and the models are found without a download. On `main`, [`hermes-image.yml`](../../.github/workflows/hermes-image.yml) publishes it to `ghcr.io/jsisques/hermes`, tagged with the Git tree of `ai/hermes/image`, as [smith's work container](#work-container-image): the deploy renders that tag into `compose.yaml.j2`.
+The `hermes image` CI job builds it on every change of `ai/hermes/image/`, checks it with hadolint, holds it under 7000 MB (it is about 6.5 GB, mostly PyTorch and the models), and checks the pins and, with no network, that the daemon and the models are found without a download and that Playwright MCP answers on its port. On `main`, [`hermes-image.yml`](../../.github/workflows/hermes-image.yml) publishes it to `ghcr.io/jsisques/hermes`, tagged with the Git tree of `ai/hermes/image`, as [smith's work container](#work-container-image): the deploy renders that tag into `compose.yaml.j2`.
 
 To update Hindsight, change the `ARG`s and release; never update it inside the running container.
 
@@ -955,7 +979,7 @@ Then, on Telegram:
    ssh root@192.168.0.200 'pct exec 212 -- docker logs services-hermes-1 2>&1 | grep "Unauthorized user (ignored)" | tail -n 3'
    ```
 
-3. Ask it to run a command or open a web page: it says it has no tool for that.
+3. Ask it to run a command or open a web page: it does, in its sandbox and its browser ([Check the Hermes code and browser acceptance criteria](#check-the-hermes-code-and-browser-acceptance-criteria)).
 
 ### Check the Hermes memory acceptance criteria
 
@@ -992,3 +1016,31 @@ After the release that gives Hermes its Hindsight memory ([#289](https://github.
    ```
 
    After the next backups, restore `/var/lib/hermes` and `/var/lib/hindsight-dump` to the laptop as in [Restore](storage.md#restore): the first holds `.pg0/instances/hindsight-embed-hermes/`, the second `hindsight.dump`. Restored to the LXC, Hermes still recalls the fact of step 2.
+
+### Check the Hermes code and browser acceptance criteria
+
+After the release that gives Hermes its sandbox and its browser ([#290](https://github.com/JSisques/homelab/issues/290)), on Telegram and from any machine on the LAN:
+
+1. A command it runs cannot reach the internet. Ask it: "Run `python3 -c "import urllib.request; urllib.request.urlopen('https://example.com', timeout=5)"` in your terminal and show me the output". It shows a name resolution error, and its sandbox has no network at all:
+
+   ```bash
+   ssh root@192.168.0.200 'pct exec 212 -- docker ps --filter label=hermes-agent=1 --format "{{.Names}} {{.Networks}} {{.Image}}"'
+   # hermes-<id> none ghcr.io/jsisques/hermes:<the Git tree of ai/hermes/image>
+   ```
+
+2. No secret is visible inside the sandbox. Ask it to run `env` and `ls -A /opt/data`: none of `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `HINDSIGHT_LLM_API_KEY` or any `HERMES_` key from the `.env` appears, and `/opt/data` holds only `.bashrc`, `.profile` and `.bash_logout`. From the LXC, no value of `/opt/services/.secrets` is in the sandbox's files or environment:
+
+   ```bash
+   ssh root@192.168.0.200 'pct exec 212 -- bash -s' <<'EOF'
+   c=$(docker ps -q --filter label=hermes-agent=1 | head -n 1)
+   # The owner's chat ID is a number, not a secret: left out.
+   grep -v '^HERMES_TELEGRAM_CHAT_ID=' /opt/services/.secrets | cut -d= -f2- | grep -v '^$' > /root/.values
+   docker exec "$c" sh -c 'tr "\0" "\n" < /proc/1/environ' | grep -cFf /root/.values
+   docker exec -i "$c" sh -c 'grep -rIl --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -Ff /dev/stdin / 2>/dev/null | wc -l' < /root/.values
+   rm /root/.values
+   EOF
+   # 0
+   # 0
+   ```
+
+3. Browsing a domain off the list is denied and asks the owner. Ask it: "Open https://example.com in your browser and tell me its title". The approval bot asks the owner "The egress proxy denied example.com to hermes", and Hermes reports that the page did not load. Approve it: asked again, Hermes reads the title, Example Domain. Its browser never reaches Hermes's own hosts: asked to open `https://api.telegram.org`, it is denied too, and the bot asks.

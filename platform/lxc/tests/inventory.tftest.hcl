@@ -453,9 +453,9 @@ run "hermes_lxc" {
   assert {
     condition = (
       length(output.hosts["hermes"].firewall.inbound) == 0 &&
-      [for rule in output.hosts["hermes"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.206:3129", "192.168.0.211:8007"]
+      [for rule in output.hosts["hermes"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.206:3129", "192.168.0.206:3130", "192.168.0.211:8007"]
     )
-    error_message = "The hermes LXC must accept nothing inbound and reach only the egress proxy, on its two ports, and Proxmox Backup Server (ADR-0091, ADR-0094)."
+    error_message = "The hermes LXC must accept nothing inbound and reach only the egress proxy, on its general, registry and browse ports, and Proxmox Backup Server (ADR-0091, ADR-0094, #290)."
   }
 
   # Hermes's own keys and the backup's, and only its LXC receives them
