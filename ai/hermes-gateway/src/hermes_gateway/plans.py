@@ -252,7 +252,17 @@ class Gateway:
     def _answer(self, callback: dict) -> None:
         action, _, plan_id = callback.get("data", "").partition(":")
         plan = self._plans.get(plan_id)
-        if action not in ("approve", "reject") or plan is None or plan["status"] != WAITING:
+        # A button acts only on the plan of its own message: after a lost or
+        # restored state the numbers start again, and an old message's button
+        # must never approve a new plan the owner has not read.
+        pressed_on = (callback.get("message") or {}).get("message_id")
+        if (
+            action not in ("approve", "reject")
+            or plan is None
+            or plan["status"] != WAITING
+            or plan["message_id"] is None
+            or pressed_on != plan["message_id"]
+        ):
             self._reply(callback, CLOSED)
             return
         if action == "reject":

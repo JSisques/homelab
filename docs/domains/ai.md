@@ -1079,7 +1079,7 @@ Hermes reaches the gateway as the MCP server `gateway` of its [configuration](#h
 | `rejected` | The owner pressed **Reject** |
 | `expired` | Unanswered for 24 hours: never carried out. Its message says so |
 
-Only a button pressed in the owner's own chat, by the owner, acts: the chat and the user must both be `HERMES_GATEWAY_TELEGRAM_CHAT_ID`. Every other update, a text such as "approve 1" included, is logged as ignored. A plan is answered once: a second press gets "This plan is no longer open".
+Only a button pressed in the owner's own chat, by the owner, on that plan's own message acts: the chat and the user must both be `HERMES_GATEWAY_TELEGRAM_CHAT_ID`, and the message the one the gateway sent for that plan, so after a lost or restored state, when the numbers start again, an old message's button never approves a new plan. Every other update, a text such as "approve 1" included, is logged as ignored. A plan is answered once: a second press gets "This plan is no longer open".
 
 The only kind until the Gmail ([#292](https://github.com/JSisques/homelab/issues/292)) and NAS ([#293](https://github.com/JSisques/homelab/issues/293)) plans exist is `test`, through `propose_test_plan`: a plan that changes nothing, so the owner can check the approvals, the log and the alerts. Each kind of plan is a `Kind` in [`plans.py`](../../ai/hermes-gateway/src/hermes_gateway/plans.py), which checks its arguments, writes what the owner reads, and carries it out.
 

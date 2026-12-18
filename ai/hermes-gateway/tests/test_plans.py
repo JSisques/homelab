@@ -107,6 +107,34 @@ def test_nothing_but_the_owners_button_approves(make_gateway, update):
     assert gateway.status("1")["status"] == "waiting"
 
 
+def test_a_button_of_another_message_does_not_approve(make_gateway, telegram, tmp_path):
+    gateway = make_gateway(kinds=[_spy_kind()])
+    old = gateway.propose("spy", {"what": "the plan the owner read"})
+    old_message = telegram.sent[-1][3]
+    # The state is lost, so the numbers start again.
+    (tmp_path / "state.json").write_text("{not json")
+    gateway = make_gateway(kinds=[_spy_kind()])
+    new = gateway.propose("spy", {"what": "a different plan"})
+    assert new["plan"] == old["plan"]
+
+    gateway.on_update(press(1, f"approve:{new['plan']}", message_id=old_message))
+
+    assert SPY_CALLS == []
+    assert gateway.status(new["plan"])["status"] == "waiting"
+
+
+def test_a_plan_never_sent_cannot_be_approved(make_gateway, telegram):
+    gateway = make_gateway(kinds=[_spy_kind()])
+    telegram.fail = True
+    gateway.propose("spy", {})
+    telegram.fail = False
+
+    gateway.on_update(press(10, "approve:1"))
+
+    assert SPY_CALLS == []
+    assert gateway.status("1")["status"] == "waiting"
+
+
 def test_a_plan_is_carried_out_once_even_if_approved_twice(make_gateway):
     gateway = make_gateway(kinds=[_spy_kind()])
     gateway.propose("spy", {})

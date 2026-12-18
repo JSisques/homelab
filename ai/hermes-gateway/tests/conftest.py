@@ -69,15 +69,18 @@ def make_gateway(tmp_path, telegram, clock):
     return make
 
 
-def press(update_id, data, chat=OWNER, user=OWNER, callback_id="cb"):
-    """A button press, as Telegram sends it."""
+def press(update_id, data, chat=OWNER, user=OWNER, callback_id="cb", message_id=None):
+    """A button press, as Telegram sends it. By default on the message FakeTelegram
+    sent for the plan of `data` when every plan was sent at once: 101 for plan 1."""
+    if message_id is None:
+        message_id = 100 + int(data.partition(":")[2] or 0)
     return {
         "update_id": update_id,
         "callback_query": {
             "id": callback_id,
             "from": {"id": user},
             "data": data,
-            "message": {"message_id": 1, "chat": {"id": chat}},
+            "message": {"message_id": message_id, "chat": {"id": chat}},
         },
     }
 
