@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.0](https://github.com/JSisques/homelab/compare/v0.4.1...v0.5.0) (2026-12-18)
+
+
+### Features
+
+* **ai:** give Hermes its memory with Hindsight in local mode ([#319](https://github.com/JSisques/homelab/issues/319)) ([3f171c1](https://github.com/JSisques/homelab/commit/3f171c1f4091a6f34fb23ea0008d92b124694d2a))
+* **ai:** let the owner's Engram token reach every project ([#310](https://github.com/JSisques/homelab/issues/310)) ([2a1a4b9](https://github.com/JSisques/homelab/commit/2a1a4b9d612dd70f26d435e49843ef67f92d46e6))
+* **ai:** run Hermes in LXC 212 over Telegram ([#318](https://github.com/JSisques/homelab/issues/318)) ([dc1283f](https://github.com/JSisques/homelab/commit/dc1283fdc7325eade0e4bc46778d42e31080cb3f))
+* **ai:** run Hermes's code without network and browse through the allowlist ([#321](https://github.com/JSisques/homelab/issues/321)) ([be1be90](https://github.com/JSisques/homelab/commit/be1be908e691bc809b8dc86ef4bda2475447205e))
+* **network:** add the owner's phone as a WireGuard peer ([#309](https://github.com/JSisques/homelab/issues/309)) ([9042a52](https://github.com/JSisques/homelab/commit/9042a52074a3627841743e4b7b49941fd7569599))
+* **network:** make the homepage a start page with categories and widgets ([#312](https://github.com/JSisques/homelab/issues/312)) ([6daeec3](https://github.com/JSisques/homelab/commit/6daeec36174e8cbdaf68dc930bfadcb01d71dc8f))
+* **platform:** define VMs in OpenTofu from storage/vm.yaml ([#315](https://github.com/JSisques/homelab/issues/315)) ([a869fc5](https://github.com/JSisques/homelab/commit/a869fc5fb1a3065c7394f84255e3f86ce1eff338))
+* **storage:** back up service data daily to Proxmox Backup Server and S3 ([#317](https://github.com/JSisques/homelab/issues/317)) ([87f4cd3](https://github.com/JSisques/homelab/commit/87f4cd3cc9a79c919f130c82056009ddd2b4ae58))
+* **storage:** install Proxmox Backup Server in VM 211 with its datastore on the NAS ([#316](https://github.com/JSisques/homelab/issues/316)) ([50d2e7c](https://github.com/JSisques/homelab/commit/50d2e7ccb89d5e9e6ac3593d9e92f056db51f813))
+
+
+### Bug Fixes
+
+* **monitoring:** readable Check history with only current checks ([#314](https://github.com/JSisques/homelab/issues/314)) ([aa7097e](https://github.com/JSisques/homelab/commit/aa7097ef791bf702bc04fcec3fa45f36bad5b011))
+
 ## [0.4.1](https://github.com/JSisques/homelab/compare/v0.4.0...v0.4.1) (2026-12-15)
 
 
