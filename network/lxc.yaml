@@ -129,6 +129,28 @@ all:
           # hermes LXC. None yet: every site is approved by the owner for 24
           # hours at first, and a site worth keeping is added here.
           browse_allowlist: []
+        # The hermes-gateway LXC, CT 213, which holds what Hermes must not
+        # (ADR-0095). Nothing is approved for it from Telegram: a host it
+        # needs is added here, in Git.
+        - name: hermes-gateway
+          ip: 192.168.0.213
+          temporary: false
+          allowlist:
+            # The Telegram Bot API, which the gateway's own bot sends the
+            # owner's plans to (ADR-0095). The Gmail API joins it with #292.
+            - api.telegram.org
+            # The packages of the LXC itself, as the platform base role
+            # installs them: Debian, Docker and Grafana Alloy.
+            - deb.debian.org
+            - download.docker.com
+            - apt.grafana.com
+            # The Proxmox Backup client repository and its key, and the S3
+            # copy, for its daily backups (ADR-0091).
+            - download.proxmox.com
+            - enterprise.proxmox.com
+            - jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com
+          # It pulls no image.
+          registry_allowlist: []
       # The registry port, which the Docker daemons of smith and hermes use to
       # pull images, and nothing else tunnels there (ADR-0073).
       squid_registry_port: 3129

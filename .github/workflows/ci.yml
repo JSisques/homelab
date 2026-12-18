@@ -826,10 +826,12 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # A Docker network stands in for the LAN, with the addresses ADR-0061
-      # and ADR-0094 give the proxy, smith and hermes, and one more LAN client.
+      # and ADR-0094 give the proxy, smith and hermes, the address ADR-0095
+      # gives hermes-gateway, and one more LAN client.
       PROXY_IP: 192.168.0.206
       SMITH_IP: 192.168.0.207
       HERMES_IP: 192.168.0.212
+      GATEWAY_IP: 192.168.0.213
       OTHER_IP: 192.168.0.50
       CLIENT_IMAGE: python:3.14-slim
     steps:
@@ -962,6 +964,14 @@ jobs:
           expect "$HERMES_IP" api.github.com 403
           expect "$HERMES_IP" registry.npmjs.org 403
           expect "$HERMES_IP" example.com 403
+          # hermes-gateway reaches Telegram for its own bot, and nothing of
+          # Hermes's or smith's (ADR-0095, #291).
+          expect "$GATEWAY_IP" api.telegram.org 200
+          expect "$GATEWAY_IP" api.openai.com 403
+          expect "$GATEWAY_IP" api.github.com 403
+          expect "$GATEWAY_IP" example.com 403
+          expect "$GATEWAY_IP" ghcr.io 403 "$PROXY_IP:3129"
+          expect "$GATEWAY_IP" example.com 403 "$PROXY_IP:3130"
           # smith keeps exactly its hosts: OpenAI is not one of them.
           expect "$SMITH_IP" api.openai.com 403
           expect "$OTHER_IP" api.github.com 403
