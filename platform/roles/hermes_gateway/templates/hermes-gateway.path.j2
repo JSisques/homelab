@@ -1,0 +1,12 @@
+# Written by the hermes_gateway role of the homelab repository (ADR-0095).
+# Starts the gateway once platform/services.yaml has written the secrets of
+# the LXC, which happens after the role on the first deploy.
+[Unit]
+Description=Start the Hermes gateway once the secrets of the LXC exist
+
+[Path]
+PathExists={{ hermes_gateway_secrets }}
+Unit=hermes-gateway.service
+
+[Install]
+WantedBy=multi-user.target

@@ -20,6 +20,10 @@ tests:
         values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
         values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
         values: "0x1600"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
@@ -49,6 +53,10 @@ tests:
         values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
         values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
         values: "0x1439 86400x59 90000x1500"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
@@ -67,6 +75,10 @@ tests:
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"}'
         values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="s3"}'
         values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
         values: "0x1579 96000x20"
@@ -95,6 +107,10 @@ tests:
         values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
         values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
         values: "0x10"
     alert_rule_test:
@@ -118,6 +134,10 @@ tests:
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"}'
         values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="s3"}'
         values: "0+60x3000"
       - series: 'up{job="alloy", instance="backup-test"}'
         values: "1x10"
@@ -146,6 +166,10 @@ tests:
         values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
         values: "0x1600"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
         values: "0+60x1600"
     alert_rule_test:
@@ -170,6 +194,10 @@ tests:
   # ADR-0094). The other tests keep hermes's copies fresh.
   - interval: 1m
     input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
         values: "0+60x10"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
@@ -201,6 +229,10 @@ tests:
         values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
         values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="pbs"}'
+        values: "0+60x3000"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes-gateway", copy="s3"}'
+        values: "0+60x3000"
       - series: 'service_backup_last_success_timestamp_seconds{job="other", instance="backup-test", copy="pbs"}'
         values: "0+60x20"
       - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
@@ -215,3 +247,36 @@ tests:
               copy: pbs
             exp_annotations:
               summary: The last backup of backup-test to pbs is over 26 hours old, or its metric is missing
+
+  # hermes-gateway, whose copies have never succeeded, as before its first
+  # backup: both fire, after 5 minutes, while the others stay quiet (ADR-0091,
+  # ADR-0095). The other tests keep hermes-gateway's copies fresh.
+  - interval: 1m
+    input_series:
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="pbs"}'
+        values: "0+60x10"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="backup-test", copy="s3"}'
+        values: "0+60x10"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="pbs"}'
+        values: "0+60x10"
+      - series: 'service_backup_last_success_timestamp_seconds{job="alloy", instance="hermes", copy="s3"}'
+        values: "0+60x10"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ServiceBackupStale
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ServiceBackupStale
+        exp_alerts:
+          - exp_labels:
+              job: alloy
+              instance: hermes-gateway
+              copy: pbs
+            exp_annotations:
+              summary: The last backup of hermes-gateway to pbs is over 26 hours old, or its metric is missing
+          - exp_labels:
+              job: alloy
+              instance: hermes-gateway
+              copy: s3
+            exp_annotations:
+              summary: The last backup of hermes-gateway to s3 is over 26 hours old, or its metric is missing

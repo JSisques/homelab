@@ -422,8 +422,8 @@ run "engram_lxc" {
 
 # hermes, the personal assistant, at the address and size ADR-0094 gives it,
 # never inside smith. Its firewall lets it out only to the egress proxy, on
-# both ports, and to Proxmox Backup Server; Loki and Prometheus are added by
-# the LXC module.
+# its three ports, to Proxmox Backup Server and to the MCP server of
+# hermes-gateway (ADR-0095); Loki and Prometheus are added by the LXC module.
 run "hermes_lxc" {
   command = plan
 
@@ -453,9 +453,9 @@ run "hermes_lxc" {
   assert {
     condition = (
       length(output.hosts["hermes"].firewall.inbound) == 0 &&
-      [for rule in output.hosts["hermes"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.206:3129", "192.168.0.206:3130", "192.168.0.211:8007"]
+      [for rule in output.hosts["hermes"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.206:3129", "192.168.0.206:3130", "192.168.0.211:8007", "192.168.0.213:8000"]
     )
-    error_message = "The hermes LXC must accept nothing inbound and reach only the egress proxy, on its general, registry and browse ports, and Proxmox Backup Server (ADR-0091, ADR-0094, #290)."
+    error_message = "The hermes LXC must accept nothing inbound and reach only the egress proxy, on its general, registry and browse ports, Proxmox Backup Server and the MCP server of hermes-gateway (ADR-0091, ADR-0094, ADR-0095, #290)."
   }
 
   # Hermes's own keys and the backup's, and only its LXC receives them
@@ -474,9 +474,63 @@ run "hermes_lxc" {
     error_message = "The hermes LXC must declare exactly its OpenAI key, its bot token, the owner's chat, the password of the NAS user hermes, and the four keys of the service backups (ADR-0034, ADR-0091, ADR-0094)."
   }
 
+  # The gateway's keys are hermes-gateway's alone: Hermes never holds the
+  # token that approves its plans (ADR-0095).
   assert {
-    condition     = alltrue([for name, keys in output.secrets : name == "hermes" || length([for key in keys : key if startswith(key, "HERMES_")]) == 0])
-    error_message = "Only the hermes LXC may declare a HERMES_ key (ADR-0034, ADR-0094)."
+    condition = alltrue([for name, keys in output.secrets : length([
+      for key in keys : key
+      if startswith(key, "HERMES_") && (startswith(key, "HERMES_GATEWAY_") ? name != "hermes-gateway" : name != "hermes")
+    ]) == 0])
+    error_message = "Only the hermes LXC may declare a HERMES_ key, and only the hermes-gateway LXC a HERMES_GATEWAY_ key (ADR-0034, ADR-0094, ADR-0095)."
+  }
+}
+
+# hermes-gateway, at the address and size ADR-0095 gives it. Only hermes
+# reaches its MCP server, besides the Alloy port the LXC module opens to
+# Prometheus; it reaches only the egress proxy's general port and Proxmox
+# Backup Server.
+run "hermes_gateway_lxc" {
+  command = plan
+
+  module {
+    source = "./platform/lxc-inventory"
+  }
+
+  variables {
+    directory = "."
+  }
+
+  assert {
+    condition     = contains(keys(output.hosts), "hermes-gateway") && output.hosts["hermes-gateway"].domain == "ai"
+    error_message = "ai/lxc.yaml must define the hermes-gateway LXC."
+  }
+
+  assert {
+    condition = (
+      output.hosts["hermes-gateway"].vmid == 213 && output.hosts["hermes-gateway"].ip == "192.168.0.213" &&
+      output.hosts["hermes-gateway"].cores == 1 && output.hosts["hermes-gateway"].memory == 512 && output.hosts["hermes-gateway"].disk == 8
+    )
+    error_message = "The hermes-gateway LXC must be VMID 213 at 192.168.0.213, with 1 core, 512 MiB of memory and 8 GB of disk (ADR-0095)."
+  }
+
+  assert {
+    condition = (
+      [for rule in output.hosts["hermes-gateway"].firewall.inbound : "${rule.source}:${rule.port}"] == ["192.168.0.212:8000"] &&
+      [for rule in output.hosts["hermes-gateway"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.211:8007"]
+    )
+    error_message = "The hermes-gateway LXC must accept only hermes on its MCP port, and reach only the egress proxy's general port and Proxmox Backup Server (ADR-0091, ADR-0095)."
+  }
+
+  assert {
+    condition = output.secrets["hermes-gateway"] == [
+      "HERMES_GATEWAY_TELEGRAM_BOT_TOKEN",
+      "HERMES_GATEWAY_TELEGRAM_CHAT_ID",
+      "PBS_SERVICE_BACKUP_PASSWORD",
+      "PBS_ENCRYPTION_KEY",
+      "SERVICE_BACKUP_AWS_ACCESS_KEY_ID",
+      "SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY",
+    ]
+    error_message = "The hermes-gateway LXC must declare exactly its bot token, the owner's chat and the four keys of the service backups (ADR-0034, ADR-0091, ADR-0095)."
   }
 }
 
