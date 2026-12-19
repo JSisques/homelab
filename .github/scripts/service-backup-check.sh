@@ -73,19 +73,38 @@ repository "$run_id-pbs" pbs-no-subscription http://download.proxmox.com/debian/
 repository "$run_id-client" main http://download.proxmox.com/debian/pbs-client ||
   fail platform/roles/service_backup/tasks/main.yaml "the Proxmox key does not match its checksum, or its repository is unreachable"
 
+pbs bash -euc '
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get install -y -qq proxmox-backup-server ansible-core >/dev/null 2>&1' ||
+  fail .github/scripts/service-backup-check.sh "proxmox-backup-server does not install on Debian 13"
+# The API creates its keys on its first start, and the proxy panics without
+# them: the proxy starts once the API has its key and answers. Either daemon
+# that does not answer within 60 seconds fails the check with both logs.
 # Expanded in the container, not here.
 # shellcheck disable=SC2016
 pbs bash -euc '
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get install -y -qq proxmox-backup-server ansible-core >/dev/null 2>&1
   daemons=/usr/lib/x86_64-linux-gnu/proxmox-backup
+  down() {
+    echo "$1 did not answer within 60 seconds" >&2
+    for log in /var/log/api.log /var/log/proxy.log; do
+      echo "--- $log" >&2
+      cat "$log" >&2 || true
+    done
+    exit 1
+  }
+  up() { for _ in $(seq 60); do "$@" && return; sleep 1; done; return 1; }
+  api() { [ -s /etc/proxmox-backup/authkey.key ] && curl -s --max-time 1 -o /dev/null http://127.0.0.1:82/; }
+  proxy() { curl -sk --max-time 1 -o /dev/null https://127.0.0.1:8007/; }
   mkdir -p /run/proxmox-backup && chown backup:backup /run/proxmox-backup
   nohup "$daemons/proxmox-backup-api" >/var/log/api.log 2>&1 &
-  sleep 3
+  up api || down "proxmox-backup-api, on 127.0.0.1:82,"
   nohup setpriv --reuid=backup --regid=backup --init-groups "$daemons/proxmox-backup-proxy" >/var/log/proxy.log 2>&1 &
-  for _ in $(seq 30); do curl -sk -o /dev/null https://127.0.0.1:8007/ && break; sleep 1; done
+  up proxy || down "proxmox-backup-proxy, on 127.0.0.1:8007,"' ||
+  fail .github/scripts/service-backup-check.sh "Proxmox Backup Server did not start; the logs of its API and proxy are above"
+pbs bash -euc '
   mkdir -p /data && chown backup:backup /data
-  proxmox-backup-manager datastore create nas /data/datastore >/dev/null'
+  proxmox-backup-manager datastore create nas /data/datastore >/dev/null' ||
+  fail .github/scripts/service-backup-check.sh "the datastore of the test server cannot be created"
 client bash -euc '
   export DEBIAN_FRONTEND=noninteractive
   apt-get install -y -qq age awscli proxmox-backup-client >/dev/null 2>&1' ||
