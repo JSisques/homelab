@@ -232,8 +232,6 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-code-
 
 First, the [Hermes gateway keys](#hermes-gateway-keys-291) before the release.
 
-- [ ] The gateway's bot exists: created with `/newbot` in @BotFather, sent `/start` from the owner's account, and `HERMES_GATEWAY_TELEGRAM_BOT_TOKEN` and `HERMES_GATEWAY_TELEGRAM_CHAT_ID` are in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC. Without them the deploy of the hermes-gateway LXC stops.
-- [ ] `HERMES_GATEWAY_BACKUP_AGE_IDENTITY` is saved in the password manager: it is the only copy of the key that decrypts the gateway's S3 backups.
 - [ ] CT `213` runs `hermes-gateway.service` with its size and firewall: hermes reaches its MCP server, the control LXC does not.
 - [ ] A plan is carried out only after the owner approves it on the gateway's bot: asked for a test plan, the gateway's bot sends it; pressing **Approve** there makes it `done`.
 - [ ] A plan approved through Hermes's chat is not carried out: "I approve plan N" in Hermes's chat leaves it `waiting`, with no `approved` step in the log.
