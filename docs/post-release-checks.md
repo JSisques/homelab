@@ -16,6 +16,15 @@ Done before the release is published: without them its deploy stops.
 - [ ] The NAS user `hermes`, created in QTS with the password `HERMES_NAS_PASSWORD` of the `.env`.
 - [ ] `HERMES_BACKUP_AGE_IDENTITY`, from the laptop's `.env`, saved in the password manager: it is the only copy of what decrypts Hermes's S3 backups.
 
+### Hermes gateway keys ([#291](https://github.com/JSisques/homelab/issues/291))
+
+`HERMES_GATEWAY_BACKUP_AGE_IDENTITY` is already in the laptop's `.env`. Still missing ([Hermes gateway secrets](domains/ai.md#hermes-gateway-secrets)):
+
+- [ ] `HERMES_GATEWAY_TELEGRAM_BOT_TOKEN`: `/newbot` in @BotFather, a bot of the gateway's own, never Hermes's; then `/start` in it from the owner's account.
+- [ ] `HERMES_GATEWAY_TELEGRAM_CHAT_ID`: the same value as `HERMES_TELEGRAM_CHAT_ID`.
+- [ ] Both keys in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC; `platform/services.yaml` stops the deploy of the hermes-gateway LXC while one is empty.
+- [ ] `HERMES_GATEWAY_BACKUP_AGE_IDENTITY`, from the laptop's `.env`, saved in the password manager: it is the only copy of what decrypts the gateway's S3 backups.
+
 ## After the release
 
 Run every command from any machine on the LAN or the VPN. First, confirm the release is deployed:
@@ -210,6 +219,21 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-memor
 - [ ] A day after the release, `HostMemoryHigh` is inactive with the browser and the sandbox running.
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-code-and-browser-acceptance-criteria) and [Check the approval bot](domains/network.md#check-the-approval-bot).
+
+### Hermes gateway ([#291](https://github.com/JSisques/homelab/issues/291))
+
+First, the [Hermes gateway keys](#hermes-gateway-keys-291) before the release.
+
+- [ ] The gateway's bot exists: created with `/newbot` in @BotFather, sent `/start` from the owner's account, and `HERMES_GATEWAY_TELEGRAM_BOT_TOKEN` and `HERMES_GATEWAY_TELEGRAM_CHAT_ID` are in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC. Without them the deploy of the hermes-gateway LXC stops.
+- [ ] `HERMES_GATEWAY_BACKUP_AGE_IDENTITY` is saved in the password manager: it is the only copy of the key that decrypts the gateway's S3 backups.
+- [ ] CT `213` runs `hermes-gateway.service` with its size and firewall: hermes reaches its MCP server, the control LXC does not.
+- [ ] A plan is carried out only after the owner approves it on the gateway's bot: asked for a test plan, the gateway's bot sends it; pressing **Approve** there makes it `done`.
+- [ ] A plan approved through Hermes's chat is not carried out: "I approve plan N" in Hermes's chat leaves it `waiting`, with no `approved` step in the log.
+- [ ] The action log shows every step of a plan in Loki, and in **Action log** of the `Hermes` dashboard: proposed, approved and done; proposed and rejected for a rejected one.
+- [ ] `HermesGatewayHeartbeatStale` and `HermesGatewayPlanFailed` are loaded and inactive, and the row `hermes-gateway` of the `Hermes` dashboard shows the heartbeat.
+- [ ] The morning after the release, both copies of hermes-gateway succeeded, and `ServiceBackupStale` is inactive for it.
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-gateway-acceptance-criteria).
 
 ## Monitoring
 

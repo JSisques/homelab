@@ -1,7 +1,7 @@
 {
   "uid": "hermes",
   "title": "Hermes",
-  "description": "The Hermes Agent of the hermes LXC (ADR-0094): its heartbeat, its Telegram connection and the tokens of the models it cannot price, its spend per day and over the last 30 days against its budget, its tokens by kind, the containers of the LXC (ADR-0049), its CPU and memory, the memory of the Proxmox host, and its logs from Loki. The gateways of ADR-0095 will join this dashboard later (#292). See docs/domains/monitoring.md#hermes-dashboard.",
+  "description": "The Hermes Agent of the hermes LXC (ADR-0094): its heartbeat, its Telegram connection and the tokens of the models it cannot price, its spend per day and over the last 30 days against its budget, its tokens by kind, the containers of the LXC (ADR-0049), its CPU and memory, the memory of the Proxmox host, and its logs from Loki; and hermes-gateway (ADR-0095): its heartbeat, the plans waiting for the owner, failed and per day, and its action log. See docs/domains/monitoring.md#hermes-dashboard.",
   "tags": ["homelab", "ai"],
   "timezone": "browser",
   "editable": false,
@@ -436,6 +436,200 @@
           "refId": "A",
           "datasource": { "type": "loki", "uid": "loki" },
           "expr": "{instance=\"hermes\", container=\"services-hermes-1\"}",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      }
+    },
+    {
+      "id": 50,
+      "type": "row",
+      "title": "hermes-gateway",
+      "collapsed": false,
+      "gridPos": { "x": 0, "y": 48, "w": 24, "h": 1 },
+      "panels": []
+    },
+    {
+      "id": 51,
+      "type": "stat",
+      "title": "Gateway heartbeat age",
+      "description": "Time since hermes-gateway (ADR-0095) last wrote its heartbeat, which it does at every turn of its loop, at most 20 seconds apart, while its MCP server runs. Red past the 5 minutes of the HermesGatewayHeartbeatStale alert, which also fires while the metric is missing: before the first start, or while the LXC is not scraped.",
+      "gridPos": { "x": 0, "y": 49, "w": 8, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "time() - hermes_gateway_heartbeat_timestamp_seconds{job=\"alloy\", instance=\"hermes-gateway\"}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "s",
+          "decimals": 0,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 300 }] },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 52,
+      "type": "stat",
+      "title": "Plans waiting for the owner",
+      "description": "Plans Hermes proposed that the owner has not yet approved or rejected on the gateway's bot, and that have not expired: proposed less approved, rejected and expired, from counters the gateway keeps across restarts.",
+      "gridPos": { "x": 8, "y": 49, "w": 8, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum(hermes_gateway_plan_steps_total{job=\"alloy\", instance=\"hermes-gateway\", step=\"proposed\"}) - sum(hermes_gateway_plan_steps_total{job=\"alloy\", instance=\"hermes-gateway\", step=~\"approved|rejected|expired\"})",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 53,
+      "type": "stat",
+      "title": "Failed plans (24h)",
+      "description": "Plans the owner approved that hermes-gateway could not carry out in the last 24 hours. Any failure fires the HermesGatewayPlanFailed alert; its result is in the action log below.",
+      "gridPos": { "x": 16, "y": 49, "w": 8, "h": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "increase(hermes_gateway_plan_steps_total{job=\"alloy\", instance=\"hermes-gateway\", step=\"failed\"}[24h])",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] },
+          "color": { "mode": "thresholds" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "values": false, "calcs": ["lastNotNull"], "fields": "" },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 54,
+      "type": "timeseries",
+      "title": "Plan steps per day",
+      "description": "The steps of the plans of each day: proposed, approved, rejected, expired, and done or failed once carried out.",
+      "gridPos": { "x": 0, "y": 53, "w": 24, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "interval": "1d",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "increase(hermes_gateway_plan_steps_total{job=\"alloy\", instance=\"hermes-gateway\"}[1d])",
+          "legendFormat": "{{step}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": { "drawStyle": "bars", "lineWidth": 1, "fillOpacity": 40, "showPoints": "never" }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["sum"] },
+        "tooltip": { "mode": "multi", "sort": "desc" }
+      }
+    },
+    {
+      "id": 55,
+      "type": "logs",
+      "title": "Action log",
+      "description": "Every step of every plan of hermes-gateway, from Loki, newest first: one JSON line per step, with the plan, its kind, the summary the owner read when proposed, and the result once carried out. The gateway logs to the systemd journal, and Alloy ships it with the name of its unit.",
+      "gridPos": { "x": 0, "y": 61, "w": 24, "h": 12 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{instance=\"hermes-gateway\", unit=\"hermes-gateway.service\"} |= `\"step\"` | json | step != \"\"",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      }
+    },
+    {
+      "id": 56,
+      "type": "logs",
+      "title": "Gateway log",
+      "description": "The whole journal of hermes-gateway's unit, its warnings included: a plan Telegram did not take, an ignored chat, the start.",
+      "gridPos": { "x": 0, "y": 73, "w": 24, "h": 10 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "{instance=\"hermes-gateway\", unit=\"hermes-gateway.service\"}",
           "queryType": "range"
         }
       ],

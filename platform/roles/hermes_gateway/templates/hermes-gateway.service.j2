@@ -1,0 +1,49 @@
+# Written by the hermes_gateway role of the homelab repository (ADR-0095).
+# Changes made here are lost on the next deploy.
+#
+# The MCP server Hermes proposes plans on, and the gateway's own Telegram bot,
+# which asks the owner about each plan and carries it out only once approved.
+# Every step of a plan is a JSON line in the journal, which Grafana Alloy
+# ships to Loki as unit="hermes-gateway.service"; the heartbeat and the count
+# of each step go to hermes-gateway.prom in Alloy's textfile directory.
+[Unit]
+Description=Hermes gateway: plans the owner approves on its own bot
+After=network-online.target
+Wants=network-online.target
+# The token is in the secrets of the LXC (ADR-0034). Until they exist, a start
+# is skipped; hermes-gateway.path starts the gateway once they do.
+ConditionPathExists={{ hermes_gateway_secrets }}
+# Retried forever: Telegram or the network being down must not stop it.
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile={{ hermes_gateway_secrets }}
+Environment=PYTHONPATH={{ hermes_gateway_dir }} PYTHONDONTWRITEBYTECODE=1
+# Telegram only through the egress proxy: the LXC has no DNS (ADR-0065).
+Environment=HTTPS_PROXY=http://{{ egress_proxy.name }}:{{ egress_proxy.port }}
+ExecStart=/usr/bin/python3 -m hermes_gateway \
+  --listen {{ hermes_gateway_listen }} \
+  --state /var/lib/hermes-gateway/state.json \
+  --metrics /var/lib/alloy/textfile/hermes-gateway.prom \
+  --api-url {{ hermes_gateway_api_url }}
+Restart=always
+RestartSec=10
+# Root, only to read the secrets and to write Alloy's textfile directory,
+# which only root can; it may write nothing else but its own state, and
+# holds no capability.
+StateDirectory=hermes-gateway
+StateDirectoryMode=0700
+ProtectSystem=strict
+ReadWritePaths=/var/lib/alloy/textfile
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
