@@ -15,9 +15,15 @@ from hermes_gateway.gmail import MAX_MESSAGES, Gmail, GmailError
 from hermes_gateway.plans import Kind, PlanError
 
 # The messages of a trash plan the owner reads one by one; the rest are counted by sender.
+# Their lengths keep the whole plan under Telegram's 4096 characters a message:
+# about 70 + 20 x 153 + 400 = 3530, with room for the gateway's own lines.
 LISTED = 20
-_LINE = 120
+_LINE = 150
+_SENDER = 60
 _SENDERS = 5
+# The failures a failed trash plan names; the rest are counted.
+FAILURES_NAMED = 5
+_FAILURE = 200
 
 
 @dataclass(frozen=True)
@@ -127,9 +133,9 @@ def tools(gmail: Gmail) -> list[Tool]:
     ]
 
 
-def _short(text: str) -> str:
+def _short(text: str, length: int) -> str:
     text = " ".join(text.split())
-    return text if len(text) <= _LINE else text[: _LINE - 1] + "…"
+    return text if len(text) <= length else text[: length - 1] + "…"
 
 
 def summarize_trash(gmail: Gmail, arguments: dict) -> str:
@@ -145,12 +151,12 @@ def summarize_trash(gmail: Gmail, arguments: dict) -> str:
     except GmailError as error:
         raise PlanError(str(error)) from None
     lines = [f"Move {len(ids)} messages to the trash (Gmail keeps them 30 days):"]
-    lines += [f"- {_short(m['from'])}: {_short(m['subject'])}" for m in found[:LISTED]]
+    lines += [f"- {_short(m['from'] + ': ' + m['subject'], _LINE)}" for m in found[:LISTED]]
     rest = found[LISTED:]
     if rest:
         senders = Counter(m["from"] for m in rest).most_common()
         named = sorted(senders, key=lambda s: (-s[1], s[0]))[:_SENDERS]
-        counts = ", ".join(f"{count} from {_short(sender)}" for sender, count in named)
+        counts = ", ".join(f"{count} from {_short(sender, _SENDER)}" for sender, count in named)
         others = len(rest) - sum(count for _, count in named)
         lines.append(
             f"And {len(rest)} more: {counts}" + (f", {others} from others" if others else "")
@@ -165,11 +171,14 @@ def _carry_out_trash(gmail: Gmail, arguments: dict) -> str:
         try:
             gmail.trash(id_)
         except GmailError as error:
-            failed.append(f"{id_}: {error}")
+            failed.append(_short(f"{id_}: {error}", _FAILURE))
     if failed:
         moved = len(ids) - len(failed)
+        named = "; ".join(failed[:FAILURES_NAMED])
+        more = len(failed) - FAILURES_NAMED
         raise GmailError(
-            f"moved {moved} of {len(ids)} messages to the trash; failed: " + "; ".join(failed)
+            f"moved {moved} of {len(ids)} messages to the trash; failed: {named}"
+            + (f"; and {more} more" if more > 0 else "")
         )
     return f"Moved {len(ids)} messages to the trash"
 

@@ -287,3 +287,69 @@ def test_a_network_failure_is_a_gmail_error(clock):
 
     with pytest.raises(GmailError, match="connection refused"):
         gmail.labels()
+
+
+@pytest.mark.parametrize(
+    "bad", ["../send", "a%2Fsend", "abc/trash", "abc?x=1", "abc\n", "ａbc", 5, None, ["abc"]]
+)
+def test_an_adversarial_id_never_reaches_google(gmail, google, bad):
+    for call in (
+        lambda: gmail.read(bad),
+        lambda: gmail.archive([bad]),
+        lambda: gmail.label([bad], ["Label_1"], []),
+    ):
+        with pytest.raises(GmailError):
+            call()
+
+    assert google.calls == []
+
+
+@pytest.mark.parametrize(
+    "label", ["CATEGORY_SPAM", "label_1", "Label_1\n", "Label_１", "Label_1/../TRASH"]
+)
+def test_label_refuses_lookalike_labels(gmail, google, label):
+    with pytest.raises(GmailError):
+        gmail.label(["abc"], [label], [])
+
+    assert google.calls == []
+
+
+@pytest.mark.parametrize("count", [True, 2.0, "2"])
+def test_search_refuses_a_count_that_is_not_an_integer(gmail, google, count):
+    with pytest.raises(GmailError, match="max_results"):
+        gmail.search("x", count)
+
+    assert google.calls == []
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        __import__("http.client").client.IncompleteRead(b"x"),
+        __import__("http.client").client.LineTooLong("header line"),
+        ValueError("bad"),
+    ],
+)
+def test_a_broken_http_answer_is_a_gmail_error(clock, failure):
+    def broken(*args):
+        raise failure
+
+    with pytest.raises(GmailError):
+        Gmail("id", SECRET, REFRESH, transport=broken, clock=clock).labels()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (400, {"error": {"detail": REFRESH}}),
+        (200, {"access_token": ACCESS, "expires_in": "soon"}),
+    ],
+)
+def test_an_odd_token_answer_never_breaks_or_shows_the_secrets(gmail, google, answer):
+    google.token_answer = answer
+    google.answer("GET", "labels", body={"labels": []})
+
+    try:
+        gmail.labels()
+    except GmailError as error:
+        assert REFRESH not in str(error) and SECRET not in str(error)

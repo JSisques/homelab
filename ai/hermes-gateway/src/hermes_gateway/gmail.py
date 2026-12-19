@@ -15,6 +15,7 @@ Moving to the trash is a plan the owner approves (plans.py), never a label.
 
 import base64
 import html.parser
+import http.client
 import json
 import re
 import threading
@@ -153,8 +154,9 @@ class Gmail:
     def _call(self, what: str, method: str, url: str, headers: dict, data: bytes | None):
         try:
             status, body = self._transport(method, url, headers, data, TIMEOUT_SECONDS)
-        except OSError as error:
-            # URLError and timeouts are OSErrors; their text names only the host.
+        # URLError and timeouts are OSErrors, whose text names only the host; a
+        # broken answer is an HTTPException or a ValueError. None holds a token.
+        except (OSError, ValueError, http.client.HTTPException) as error:
             reason = getattr(error, "reason", error)
             raise GmailError(f"{what}: {type(error).__name__}: {reason}") from None
         try:
@@ -175,9 +177,13 @@ class Gmail:
             if status != 200 or not isinstance(token, str):
                 # Google's error codes, such as invalid_grant, never hold the secrets.
                 error = answer.get("error", "") if isinstance(answer, dict) else ""
+                error = error if isinstance(error, str) else ""
                 raise GmailError(f"token: HTTP {status} {error}".rstrip())
             # A minute early, so a token never expires during a request.
-            expires = float(answer.get("expires_in", 3600))
+            try:
+                expires = float(answer.get("expires_in", 3600))
+            except (TypeError, ValueError):
+                expires = 3600.0
             self._access = (token, self._clock() + expires - 60)
             return token
 
@@ -227,7 +233,7 @@ class Gmail:
         """The newest messages matching a Gmail search, with their headers."""
         if not isinstance(query, str):
             raise GmailError("query must be a string")
-        if not isinstance(max_results, int) or not 0 < max_results <= MAX_MESSAGES:
+        if type(max_results) is not int or not 0 < max_results <= MAX_MESSAGES:
             raise GmailError(f"max_results must be 1 to {MAX_MESSAGES}")
         found = self._request("GET", "messages", {"q": query, "maxResults": max_results})
         return [self.metadata(m["id"]) for m in found.get("messages", [])]

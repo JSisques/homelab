@@ -213,3 +213,33 @@ def test_a_partly_failed_trash_plan_fails_and_names_what_failed(gateway, google)
     assert "moved 2 of 3 messages to the trash" in status["result"]
     assert "m1: POST messages/m1/trash: HTTP 500 Boom" in status["result"]
     assert _trashed(google) == ids
+
+
+# S6: a trash plan of long headers still fits one Telegram message, of at most 4096 characters.
+def test_a_trash_plan_fits_one_telegram_message(make_gateway, gmail, google, telegram):
+    ids = [f"m{i}" for i in range(MAX_MESSAGES)]
+    for i, id_ in enumerate(ids):
+        sender = f"{'F' * 300}{i % 9}@example.com"
+        google.answer("GET", f"messages/{id_}", body=gmail_message(id_, "S" * 300, sender))
+    gateway = make_gateway(kinds=(gmail_tools.trash_kind(gmail),))
+
+    gateway.propose("gmail_trash", {"messages": ids})
+
+    assert len(telegram.sent) == 1
+    assert len(telegram.sent[0][1]) <= 4096
+
+
+def test_a_trash_plan_with_many_failures_still_fits_one_telegram_message(gateway, google, telegram):
+    ids = _messages(google, MAX_MESSAGES)
+    for id_ in ids:
+        google.answer(
+            "POST", f"messages/{id_}/trash", status=500, body={"error": {"message": "x" * 200}}
+        )
+
+    gateway.propose("gmail_trash", {"messages": ids})
+    gateway.on_update(press(1, "approve:1"))
+
+    result = gateway.status("1")["result"]
+    assert result.startswith(f"GmailError: moved 0 of {MAX_MESSAGES} messages to the trash")
+    assert result.endswith(f"and {MAX_MESSAGES - gmail_tools.FAILURES_NAMED} more")
+    assert len(telegram.edited[-1][2]) <= 4096
