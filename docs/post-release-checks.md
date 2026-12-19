@@ -25,6 +25,14 @@ Done before the release is published: without them its deploy stops.
 - [ ] Both keys in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC; `platform/services.yaml` stops the deploy of the hermes-gateway LXC while one is empty.
 - [ ] `HERMES_GATEWAY_BACKUP_AGE_IDENTITY`, from the laptop's `.env`, saved in the password manager: it is the only copy of what decrypts the gateway's S3 backups.
 
+### Hermes gateway Gmail keys ([#292](https://github.com/JSisques/homelab/issues/292))
+
+([Hermes gateway secrets](domains/ai.md#hermes-gateway-secrets))
+
+- [ ] A Google Cloud project with the Gmail API enabled; its OAuth consent screen External, published **In production** (a Testing app's refresh tokens expire in 7 days); an OAuth client of type **Desktop app**: `HERMES_GATEWAY_GMAIL_CLIENT_ID` and `HERMES_GATEWAY_GMAIL_CLIENT_SECRET`.
+- [ ] `HERMES_GATEWAY_GMAIL_REFRESH_TOKEN`, printed by the authorize script run on the laptop.
+- [ ] The three `HERMES_GATEWAY_GMAIL_` keys in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC; `platform/services.yaml` stops the deploy of the hermes-gateway LXC while one is empty.
+
 ## After the release
 
 Run every command from any machine on the LAN or the VPN. First, confirm the release is deployed:
@@ -237,12 +245,7 @@ Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-gatew
 
 ### Hermes gateway Gmail ([#292](https://github.com/JSisques/homelab/issues/292))
 
-Owner steps first, before the release that declares the keys is deployed: without them the deploy of the hermes-gateway LXC stops ([Hermes gateway secrets](domains/ai.md#hermes-gateway-secrets)).
-
-- [ ] A Google Cloud project with the Gmail API enabled; its OAuth consent screen External, published **In production** (a Testing app's refresh tokens expire in 7 days); an OAuth client of type **Desktop app**.
-- [ ] `HERMES_GATEWAY_GMAIL_REFRESH_TOKEN` obtained by running the authorize script on the laptop, and the three `HERMES_GATEWAY_GMAIL_` keys in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC.
-
-Checks after the deploy:
+First, the [Hermes gateway Gmail keys](#hermes-gateway-gmail-keys-292) before the release.
 
 - [ ] Ask Hermes to label and archive a message through the gateway: the label appears in Gmail and the message leaves the inbox.
 - [ ] A trash plan waits for the owner's approval: Hermes proposes one and the gateway's bot lists each sender and subject; "I approve it" in Hermes's chat changes nothing, and pressing **Approve** on the bot moves exactly those messages to the trash.
