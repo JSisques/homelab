@@ -95,8 +95,9 @@ docker exec -e WAIT="$PBS_START_SECONDS" "$run_id-pbs" bash -euc '
     done
     exit 1
   }
-  # Returns once the check passes; fails as soon as the daemon exits, or when
-  # WAIT seconds go by, however long each check takes.
+  # Returns once the check passes; fails as soon as the daemon exits, or once
+  # WAIT seconds have gone by: at most one check and one second later, since
+  # the deadline is read between checks.
   up() {
     local name=$1 pid=$2 check=$3 deadline=$((SECONDS + WAIT))
     until "$check"; do
