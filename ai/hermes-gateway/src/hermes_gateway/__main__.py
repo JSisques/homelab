@@ -1,6 +1,7 @@
 """Runs the gateway: `python -m hermes_gateway --listen 0.0.0.0:8000`.
 
-The bot's token and the owner's chat come from the environment, which systemd
+The bot's token, the owner's chat and the Gmail OAuth client and refresh
+token come from the environment, which systemd
 reads from the secrets of the LXC (ADR-0034). Everything is logged to stderr,
 which systemd sends to the journal, and Grafana Alloy from there to Loki.
 """
@@ -14,12 +15,19 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from hermes_gateway import mcp
-from hermes_gateway.plans import Gateway, log
+from hermes_gateway import gmail_tools, mcp
+from hermes_gateway.gmail import API_URL as GMAIL_API_URL
+from hermes_gateway.gmail import TOKEN_URL, Gmail
+from hermes_gateway.plans import TEST, Gateway, log
 from hermes_gateway.telegram import API_URL, Telegram, TelegramError
 
 TOKEN = "HERMES_GATEWAY_TELEGRAM_BOT_TOKEN"
 CHAT_ID = "HERMES_GATEWAY_TELEGRAM_CHAT_ID"
+GMAIL = (
+    "HERMES_GATEWAY_GMAIL_CLIENT_ID",
+    "HERMES_GATEWAY_GMAIL_CLIENT_SECRET",
+    "HERMES_GATEWAY_GMAIL_REFRESH_TOKEN",
+)
 
 
 def _address(value: str) -> tuple[str, int]:
@@ -40,6 +48,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="the textfile metrics of the heartbeat and the plans",
     )
     parser.add_argument("--api-url", default=API_URL, help="the Telegram Bot API")
+    parser.add_argument("--gmail-api-url", default=GMAIL_API_URL, help="the Gmail API")
+    parser.add_argument("--gmail-token-url", default=TOKEN_URL, help="Google's token endpoint")
     parser.add_argument(
         "--poll", type=int, default=10, help="seconds to wait for a Telegram update"
     )
@@ -54,15 +64,21 @@ def main(argv: list[str] | None = None) -> int:
     if not token or not chat_id.lstrip("-").isdigit():
         log.error("%s and %s must be set, the chat ID as a number (ADR-0034)", TOKEN, CHAT_ID)
         return 1
+    gmail_secrets = [os.environ.get(key, "") for key in GMAIL]
+    if not all(gmail_secrets):
+        log.error("%s must be set (ADR-0034)", ", ".join(GMAIL))
+        return 1
 
     telegram = Telegram(token, args.api_url)
+    gmail = Gmail(*gmail_secrets, api_url=args.gmail_api_url, token_url=args.gmail_token_url)
     gateway = Gateway(
         telegram=telegram,
         owner_chat_id=int(chat_id),
         state_path=args.state,
         metrics_path=args.metrics,
+        kinds=(TEST, gmail_tools.trash_kind(gmail)),
     )
-    httpd = mcp.server(gateway, *args.listen)
+    httpd = mcp.server(gateway, *args.listen, tools=gmail_tools.tools(gmail))
     serving = threading.Thread(target=httpd.serve_forever, name="mcp", daemon=True)
     serving.start()
     log.info("started listen=%s:%s", *args.listen)

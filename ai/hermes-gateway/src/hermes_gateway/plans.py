@@ -80,8 +80,8 @@ def _carry_out_test(arguments: dict) -> str:
     return "Nothing was changed: a test plan only checks the approvals"
 
 
-# The only kind until the Gmail (#292) and NAS (#293) plans exist: it lets the
-# owner check the whole flow, approval, log and alerts, without touching anything.
+# Lets the owner check the whole flow, approval, log and alerts, without
+# touching anything. The Gmail plans are in gmail_tools.py.
 TEST = Kind(
     name="test",
     description=(
@@ -190,15 +190,16 @@ class Gateway:
 
     def propose(self, kind_name: str, arguments: dict) -> dict:
         """Records a plan and asks the owner about it. Raises PlanError if it is not valid."""
+        kind = self._kinds.get(kind_name)
+        if kind is None:
+            raise PlanError(f"no kind of plan named {kind_name!r}")
+        # Only what the kind declares is kept: anything else could fill the state.
+        unknown = sorted(set(arguments) - set(kind.input_schema.get("properties", {})))
+        if unknown:
+            raise PlanError(f"unknown argument {', '.join(unknown)}")
+        # Outside the lock: a summary may read Gmail, and the bot must not wait for it.
+        summary = kind.summarize(arguments)
         with self._lock:
-            kind = self._kinds.get(kind_name)
-            if kind is None:
-                raise PlanError(f"no kind of plan named {kind_name!r}")
-            # Only what the kind declares is kept: anything else could fill the state.
-            unknown = sorted(set(arguments) - set(kind.input_schema.get("properties", {})))
-            if unknown:
-                raise PlanError(f"unknown argument {', '.join(unknown)}")
-            summary = kind.summarize(arguments)
             now = self._clock()
             plans = self._plans.values()
             if sum(plan["status"] == WAITING for plan in plans) >= MAX_WAITING:

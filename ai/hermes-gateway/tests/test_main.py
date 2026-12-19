@@ -1,7 +1,7 @@
 import pytest
 from conftest import text_message
 
-from hermes_gateway.__main__ import CHAT_ID, TOKEN, _parse_args, main, serve
+from hermes_gateway.__main__ import CHAT_ID, GMAIL, TOKEN, _parse_args, main, serve
 from hermes_gateway.telegram import TelegramError
 
 
@@ -80,3 +80,14 @@ def test_the_loop_stops_without_a_heartbeat_once_the_mcp_server_stops(make_gatew
 
     assert len(telegram.offsets) == 1
     assert "heartbeat" not in (tmp_path / "hermes-gateway.prom").read_text()
+
+
+@pytest.mark.parametrize("missing", GMAIL)
+def test_it_will_not_start_without_the_gmail_client_and_refresh_token(monkeypatch, missing):
+    monkeypatch.setenv(TOKEN, "1:x")
+    monkeypatch.setenv(CHAT_ID, "1234")
+    for key in GMAIL:
+        monkeypatch.setenv(key, "set")
+    monkeypatch.setenv(missing, "")
+
+    assert main(["--listen", "127.0.0.1:1"]) == 1

@@ -1,0 +1,215 @@
+import json
+import threading
+
+import pytest
+from conftest import gmail_message, press, text_message
+from test_mcp import _call, _rpc
+
+from hermes_gateway import gmail_tools, mcp
+from hermes_gateway.gmail import MAX_MESSAGES
+from hermes_gateway.plans import TEST, PlanError
+
+DIRECT = [
+    "gmail_search",
+    "gmail_read",
+    "gmail_labels",
+    "gmail_create_label",
+    "gmail_label",
+    "gmail_archive",
+    "gmail_mark_read",
+]
+
+
+@pytest.fixture
+def gateway(make_gateway, gmail):
+    return make_gateway(kinds=(TEST, gmail_tools.trash_kind(gmail)))
+
+
+@pytest.fixture
+def server(gateway, gmail):
+    httpd = mcp.server(gateway, "127.0.0.1", 0, tools=gmail_tools.tools(gmail))
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    yield httpd.server_address[1]
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def _batch_modifies(google):
+    return [json.loads(d) for m, u, _, d in google.api_calls() if u.endswith("/batchModify")]
+
+
+def _trashed(google):
+    return [u.split("/")[-2] for m, u, _, _ in google.api_calls() if u.endswith("/trash")]
+
+
+def _messages(google, count, senders=("a@example.com",)):
+    ids = [f"m{i}" for i in range(count)]
+    for i, id_ in enumerate(ids):
+        sender = senders[i % len(senders)]
+        google.answer("GET", f"messages/{id_}", body=gmail_message(id_, f"Subject {i}", sender))
+        google.answer("POST", f"messages/{id_}/trash", body={"id": id_})
+    return ids
+
+
+def test_hermes_sees_the_gmail_tools_and_none_that_sends_or_approves(server):
+    names = [tool["name"] for tool in _rpc(server, "tools/list")["result"]["tools"]]
+
+    assert names == ["propose_test_plan", "propose_gmail_trash_plan", *DIRECT, "plan_status"]
+
+
+# AC3: no tool of the gateway sends, replies, drafts, forwards or deletes for good.
+@pytest.mark.parametrize(
+    "word", ["send", "reply", "forward", "draft", "delete", "untrash", "approve", "filter"]
+)
+def test_no_tool_sends_or_deletes(server, word):
+    tools = _rpc(server, "tools/list")["result"]["tools"]
+
+    assert [t["name"] for t in tools if word in t["name"]] == []
+
+
+def test_every_direct_tool_refuses_undeclared_arguments(gmail):
+    for tool in gmail_tools.tools(gmail):
+        assert tool.input_schema["additionalProperties"] is False
+        properties = set(tool.input_schema["properties"])
+        assert set(tool.input_schema.get("required", [])) <= properties
+
+
+# AC1: Hermes labels and archives messages through the gateway.
+def test_hermes_labels_and_archives_through_the_gateway(server, google):
+    google.answer("POST", "messages/batchModify", status=204)
+
+    labelled = _call(
+        server, "gmail_label", {"messages": ["a1", "b2"], "add": ["Label_3"], "remove": []}
+    )
+    archived = _call(server, "gmail_archive", {"messages": ["a1", "b2"]})
+    read = _call(server, "gmail_mark_read", {"messages": ["a1"]})
+
+    assert labelled["structuredContent"] == {"changed": 2}
+    assert archived["structuredContent"] == {"archived": 2}
+    assert read["structuredContent"] == {"marked_read": 1}
+    assert _batch_modifies(google) == [
+        {"ids": ["a1", "b2"], "addLabelIds": ["Label_3"], "removeLabelIds": []},
+        {"ids": ["a1", "b2"], "addLabelIds": [], "removeLabelIds": ["INBOX"]},
+        {"ids": ["a1"], "addLabelIds": [], "removeLabelIds": ["UNREAD"]},
+    ]
+
+
+def test_hermes_searches_reads_and_creates_labels(server, google):
+    google.answer("GET", "messages", body={"messages": [{"id": "a1"}]})
+    google.answer("GET", "messages/a1", body=gmail_message("a1", "Invoice"))
+    google.answer("GET", "labels", body={"labels": [{"id": "Label_1", "name": "Bills"}]})
+    google.answer("POST", "labels", body={"id": "Label_2", "name": "Trips"})
+
+    found = _call(server, "gmail_search", {"query": "invoice"})["structuredContent"]
+    message = _call(server, "gmail_read", {"message": "a1"})["structuredContent"]
+    labels = _call(server, "gmail_labels", {})["structuredContent"]
+    created = _call(server, "gmail_create_label", {"name": "Trips"})["structuredContent"]
+
+    assert [m["subject"] for m in found["messages"]] == ["Invoice"]
+    assert message["subject"] == "Invoice" and "body" in message
+    assert labels == {"labels": [{"id": "Label_1", "name": "Bills", "type": None}]}
+    assert created == {"id": "Label_2", "name": "Trips"}
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("gmail_archive", {"messages": ["a1"], "label": "TRASH"}),
+        ("gmail_archive", {}),
+        ("gmail_label", {"messages": ["a1"], "add": ["TRASH"], "remove": []}),
+        ("gmail_label", {"messages": ["a1"], "add": [], "remove": ["SPAM"]}),
+        ("gmail_read", {"message": "../send"}),
+        ("gmail_search", {"query": "x", "max_results": MAX_MESSAGES + 1}),
+        ("gmail_create_label", {"name": ""}),
+    ],
+)
+def test_a_refused_gmail_call_is_a_tool_error_and_changes_nothing(server, google, name, arguments):
+    result = _call(server, name, arguments)
+
+    assert result["isError"] is True
+    assert result["content"][0]["text"]
+    assert google.api_calls() == []
+
+
+def test_a_failure_of_gmail_is_a_tool_error_hermes_can_read(server, google):
+    google.answer("POST", "messages/batchModify", status=403, body={"error": {"message": "No"}})
+
+    result = _call(server, "gmail_archive", {"messages": ["a1"]})
+
+    assert result["isError"] is True
+    assert "HTTP 403 No" in result["content"][0]["text"]
+
+
+# AC2: trashing a message waits for the owner's approval.
+def test_trashing_waits_for_the_owners_approval(server, gateway, google, telegram):
+    ids = _messages(google, 2)
+
+    proposed = _call(server, "propose_gmail_trash_plan", {"messages": ids})
+    gateway.on_update(text_message(1, "approve plan 1"))
+
+    assert proposed["structuredContent"]["status"] == "waiting"
+    assert _trashed(google) == []
+    text = telegram.sent[0][1]
+    assert "Move 2 messages to the trash" in text
+    assert "a@example.com: Subject 0" in text and "a@example.com: Subject 1" in text
+
+    gateway.on_update(press(2, "approve:1"))
+
+    assert _trashed(google) == ids
+    assert gateway.status("1")["status"] == "done"
+    assert gateway.status("1")["result"] == "Moved 2 messages to the trash"
+
+
+def test_a_rejected_trash_plan_trashes_nothing(server, gateway, google):
+    ids = _messages(google, 1)
+
+    _call(server, "propose_gmail_trash_plan", {"messages": ids})
+    gateway.on_update(press(1, "reject:1"))
+
+    assert _trashed(google) == []
+    assert gateway.status("1")["status"] == "rejected"
+
+
+def test_a_long_trash_plan_lists_the_first_messages_and_counts_the_rest(gmail, google):
+    ids = _messages(google, MAX_MESSAGES, senders=("a@example.com", "b@example.com"))
+
+    summary = gmail_tools.summarize_trash(gmail, {"messages": ids})
+
+    lines = summary.splitlines()
+    assert lines[0] == f"Move {MAX_MESSAGES} messages to the trash (Gmail keeps them 30 days):"
+    assert len([line for line in lines if line.startswith("- ")]) == gmail_tools.LISTED
+    assert lines[-1] == "And 80 more: 40 from a@example.com, 40 from b@example.com"
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [[], ["a1", "a1"], ["a1"] * (MAX_MESSAGES + 1), ["../send"], "a1", None],
+)
+def test_a_trash_plan_needs_1_to_100_distinct_message_ids(gateway, google, telegram, messages):
+    with pytest.raises(PlanError):
+        gateway.propose("gmail_trash", {"messages": messages})
+
+    assert telegram.sent == []
+    assert google.api_calls() == []
+
+
+def test_a_trash_plan_of_a_message_gmail_cannot_find_is_refused(gateway, google, telegram):
+    with pytest.raises(PlanError, match="HTTP 404"):
+        gateway.propose("gmail_trash", {"messages": ["nope"]})
+
+    assert telegram.sent == []
+
+
+def test_a_partly_failed_trash_plan_fails_and_names_what_failed(gateway, google):
+    ids = _messages(google, 3)
+    google.answer("POST", "messages/m1/trash", status=500, body={"error": {"message": "Boom"}})
+
+    gateway.propose("gmail_trash", {"messages": ids})
+    gateway.on_update(press(1, "approve:1"))
+
+    status = gateway.status("1")
+    assert status["status"] == "failed"
+    assert "moved 2 of 3 messages to the trash" in status["result"]
+    assert "m1: POST messages/m1/trash: HTTP 500 Boom" in status["result"]
+    assert _trashed(google) == ids

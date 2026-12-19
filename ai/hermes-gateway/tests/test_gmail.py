@@ -1,83 +1,10 @@
-import base64
 import json
 import urllib.parse
 
 import pytest
+from conftest import ACCESS, REFRESH, SECRET, b64, gmail_message
 
 from hermes_gateway.gmail import API_URL, MAX_BODY, MAX_MESSAGES, TOKEN_URL, Gmail, GmailError
-
-SECRET, REFRESH, ACCESS = "the-client-secret", "the-refresh-token", "the-access-token"
-API_PATH = urllib.parse.urlsplit(API_URL).path
-
-
-class FakeGoogle:
-    """Answers the token endpoint and the Gmail API, recording every request."""
-
-    def __init__(self):
-        self.calls = []
-        self.answers = {}
-        self.token_answer = (200, {"access_token": ACCESS, "expires_in": 3600})
-
-    def answer(self, method, path, status=200, body=None):
-        self.answers[(method, path)] = (status, body)
-
-    def __call__(self, method, url, headers, data, timeout):
-        split = urllib.parse.urlsplit(url)
-        self.calls.append((method, url, headers, data))
-        if url == TOKEN_URL:
-            status, body = self.token_answer
-        else:
-            path = split.path.removeprefix(API_PATH + "/")
-            status, body = self.answers.get((method, path), (404, {"error": {"message": "nope"}}))
-        if callable(body):
-            status, body = body()
-        return status, b"" if body is None else json.dumps(body).encode()
-
-    def api_calls(self):
-        return [(m, u, h, d) for m, u, h, d in self.calls if u != TOKEN_URL]
-
-
-class Clock:
-    def __init__(self):
-        self.now = 1_000_000.0
-
-    def __call__(self):
-        return self.now
-
-
-@pytest.fixture
-def google():
-    return FakeGoogle()
-
-
-@pytest.fixture
-def clock():
-    return Clock()
-
-
-@pytest.fixture
-def gmail(google, clock):
-    return Gmail("the-client-id", SECRET, REFRESH, transport=google, clock=clock)
-
-
-def _b64(text):
-    return base64.urlsafe_b64encode(text.encode()).decode()
-
-
-def _message(id_, subject="Hello", sender="a@example.com", payload=None):
-    headers = [
-        {"name": "From", "value": sender},
-        {"name": "To", "value": "owner@example.com"},
-        {"name": "Subject", "value": subject},
-        {"name": "Date", "value": "Mon, 1 Jan 2026 10:00:00 +0000"},
-    ]
-    return {
-        "id": id_,
-        "threadId": "t" + id_,
-        "labelIds": ["INBOX", "UNREAD"],
-        "snippet": "Hi there",
-        "payload": {"headers": headers, **(payload or {})},
-    }
 
 
 # AC3: the gateway has no operation that sends or permanently deletes. Every
@@ -123,8 +50,8 @@ def test_the_client_has_no_operation_that_sends_or_deletes(word):
 
 def test_search_lists_the_messages_with_their_headers(gmail, google):
     google.answer("GET", "messages", body={"messages": [{"id": "a1"}, {"id": "b2"}]})
-    google.answer("GET", "messages/a1", body=_message("a1", "First"))
-    google.answer("GET", "messages/b2", body=_message("b2", "Second", "b@example.com"))
+    google.answer("GET", "messages/a1", body=gmail_message("a1", "First"))
+    google.answer("GET", "messages/b2", body=gmail_message("b2", "Second", "b@example.com"))
 
     found = gmail.search("is:unread", 2)
 
@@ -164,12 +91,12 @@ def test_read_returns_the_plain_text_body_and_the_attachments(gmail, google):
     payload = {
         "mimeType": "multipart/mixed",
         "parts": [
-            {"mimeType": "text/plain", "body": {"data": _b64("Dear owner,\nhello")}},
-            {"mimeType": "text/html", "body": {"data": _b64("<p>ignored</p>")}},
+            {"mimeType": "text/plain", "body": {"data": b64("Dear owner,\nhello")}},
+            {"mimeType": "text/html", "body": {"data": b64("<p>ignored</p>")}},
             {"mimeType": "application/pdf", "filename": "bill.pdf", "body": {"size": 3}},
         ],
     }
-    google.answer("GET", "messages/a1", body=_message("a1", payload=payload))
+    google.answer("GET", "messages/a1", body=gmail_message("a1", payload=payload))
 
     message = gmail.read("a1")
 
@@ -180,15 +107,15 @@ def test_read_returns_the_plain_text_body_and_the_attachments(gmail, google):
 
 def test_read_falls_back_to_the_text_of_the_html(gmail, google):
     html = "<html><style>p{}</style><p>Pay <b>now</b></p><script>x()</script></html>"
-    payload = {"mimeType": "text/html", "body": {"data": _b64(html)}}
-    google.answer("GET", "messages/a1", body=_message("a1", payload=payload))
+    payload = {"mimeType": "text/html", "body": {"data": b64(html)}}
+    google.answer("GET", "messages/a1", body=gmail_message("a1", payload=payload))
 
     assert gmail.read("a1")["body"] == "Pay now"
 
 
 def test_read_cuts_a_long_body(gmail, google):
-    payload = {"mimeType": "text/plain", "body": {"data": _b64("x" * (MAX_BODY + 50))}}
-    google.answer("GET", "messages/a1", body=_message("a1", payload=payload))
+    payload = {"mimeType": "text/plain", "body": {"data": b64("x" * (MAX_BODY + 50))}}
+    google.answer("GET", "messages/a1", body=gmail_message("a1", payload=payload))
 
     body = gmail.read("a1")["body"]
 
