@@ -1,8 +1,15 @@
+import base64
+import json
+import urllib.parse
+
 import pytest
 
+from hermes_gateway.gmail import API_URL, TOKEN_URL, Gmail
 from hermes_gateway.plans import Gateway
 
 OWNER = 1234
+SECRET, REFRESH, ACCESS = "the-client-secret", "the-refresh-token", "the-access-token"
+API_PATH = urllib.parse.urlsplit(API_URL).path
 
 
 class FakeTelegram:
@@ -89,4 +96,61 @@ def text_message(update_id, text, chat=OWNER, user=OWNER):
     return {
         "update_id": update_id,
         "message": {"message_id": 2, "from": {"id": user}, "chat": {"id": chat}, "text": text},
+    }
+
+
+class FakeGoogle:
+    """Answers the token endpoint and the Gmail API, recording every request."""
+
+    def __init__(self):
+        self.calls = []
+        self.answers = {}
+        self.token_answer = (200, {"access_token": ACCESS, "expires_in": 3600})
+
+    def answer(self, method, path, status=200, body=None):
+        self.answers[(method, path)] = (status, body)
+
+    def __call__(self, method, url, headers, data, timeout):
+        split = urllib.parse.urlsplit(url)
+        self.calls.append((method, url, headers, data))
+        if url == TOKEN_URL:
+            status, body = self.token_answer
+        else:
+            path = split.path.removeprefix(API_PATH + "/")
+            status, body = self.answers.get((method, path), (404, {"error": {"message": "nope"}}))
+        if callable(body):
+            status, body = body()
+        return status, b"" if body is None else json.dumps(body).encode()
+
+    def api_calls(self):
+        return [(m, u, h, d) for m, u, h, d in self.calls if u != TOKEN_URL]
+
+
+@pytest.fixture
+def google():
+    return FakeGoogle()
+
+
+@pytest.fixture
+def gmail(google, clock):
+    return Gmail("the-client-id", SECRET, REFRESH, transport=google, clock=clock)
+
+
+def b64(text):
+    return base64.urlsafe_b64encode(text.encode()).decode()
+
+
+def gmail_message(id_, subject="Hello", sender="a@example.com", payload=None):
+    headers = [
+        {"name": "From", "value": sender},
+        {"name": "To", "value": "owner@example.com"},
+        {"name": "Subject", "value": subject},
+        {"name": "Date", "value": "Mon, 1 Jan 2026 10:00:00 +0000"},
+    ]
+    return {
+        "id": id_,
+        "threadId": "t" + id_,
+        "labelIds": ["INBOX", "UNREAD"],
+        "snippet": "Hi there",
+        "payload": {"headers": headers, **(payload or {})},
     }

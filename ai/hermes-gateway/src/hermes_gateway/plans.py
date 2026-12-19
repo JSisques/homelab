@@ -37,6 +37,9 @@ MAX_WAITING = 10
 MAX_PER_DAY = 50
 STEPS = ("proposed", "approved", "rejected", "expired", "done", "failed")
 WAITING, APPROVED = "waiting", "approved"
+# Telegram refuses a message longer than this, counted in UTF-16 units.
+MAX_TEXT = 4096
+_CUT = "\n[cut]"
 CLOSED = "This plan is no longer open"
 
 log = logging.getLogger("hermes_gateway")
@@ -80,8 +83,8 @@ def _carry_out_test(arguments: dict) -> str:
     return "Nothing was changed: a test plan only checks the approvals"
 
 
-# The only kind until the Gmail (#292) and NAS (#293) plans exist: it lets the
-# owner check the whole flow, approval, log and alerts, without touching anything.
+# Lets the owner check the whole flow, approval, log and alerts, without
+# touching anything. The Gmail plans are in gmail_tools.py.
 TEST = Kind(
     name="test",
     description=(
@@ -104,6 +107,22 @@ TEST = Kind(
     summarize=_summarize_test,
     carry_out=_carry_out_test,
 )
+
+
+def utf16_length(text: str) -> int:
+    # surrogatepass: a lone half of a pair, which JSON allows, counts as one unit.
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _fit(text: str) -> str:
+    """The text, cut so Telegram takes it: an edit refused for its length would
+    leave a finished plan's buttons in the owner's chat."""
+    if utf16_length(text) <= MAX_TEXT:
+        return text
+    end = MAX_TEXT - len(_CUT)
+    while utf16_length(text[:end]) > MAX_TEXT - len(_CUT):
+        end -= 1
+    return text[:end] + _CUT
 
 
 def _write_atomically(path: Path, text: str) -> None:
@@ -190,15 +209,16 @@ class Gateway:
 
     def propose(self, kind_name: str, arguments: dict) -> dict:
         """Records a plan and asks the owner about it. Raises PlanError if it is not valid."""
+        kind = self._kinds.get(kind_name)
+        if kind is None:
+            raise PlanError(f"no kind of plan named {kind_name!r}")
+        # Only what the kind declares is kept: anything else could fill the state.
+        unknown = sorted(set(arguments) - set(kind.input_schema.get("properties", {})))
+        if unknown:
+            raise PlanError(f"unknown argument {', '.join(unknown)}")
+        # Outside the lock: a summary may read Gmail, and the bot must not wait for it.
+        summary = kind.summarize(arguments)
         with self._lock:
-            kind = self._kinds.get(kind_name)
-            if kind is None:
-                raise PlanError(f"no kind of plan named {kind_name!r}")
-            # Only what the kind declares is kept: anything else could fill the state.
-            unknown = sorted(set(arguments) - set(kind.input_schema.get("properties", {})))
-            if unknown:
-                raise PlanError(f"unknown argument {', '.join(unknown)}")
-            summary = kind.summarize(arguments)
             now = self._clock()
             plans = self._plans.values()
             if sum(plan["status"] == WAITING for plan in plans) >= MAX_WAITING:
@@ -243,7 +263,7 @@ class Gateway:
             {"text": "Reject", "callback_data": f"reject:{plan_id}"},
         ]
         try:
-            plan["message_id"] = self._telegram.send_message(self._owner, text, buttons)
+            plan["message_id"] = self._telegram.send_message(self._owner, _fit(text), buttons)
         except _FAILURES as error:
             log.warning("could not send plan %s to the owner, retrying later: %s", plan_id, error)
 
@@ -317,7 +337,7 @@ class Gateway:
             answer = outcome
         try:
             if plan["message_id"] is not None:
-                self._telegram.edit_message(self._owner, plan["message_id"], text)
+                self._telegram.edit_message(self._owner, plan["message_id"], _fit(text))
         except _FAILURES as error:
             log.warning("could not edit the message of plan %s: %s", plan_id, error)
         self._reply(callback, answer)
@@ -360,7 +380,7 @@ class Gateway:
         if plan["message_id"] is None:
             return
         try:
-            self._telegram.edit_message(self._owner, plan["message_id"], text)
+            self._telegram.edit_message(self._owner, plan["message_id"], _fit(text))
         except _FAILURES as error:
             log.warning("could not edit the message of plan %s: %s", plan_id, error)
 

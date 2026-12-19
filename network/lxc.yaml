@@ -137,8 +137,14 @@ all:
           temporary: false
           allowlist:
             # The Telegram Bot API, which the gateway's own bot sends the
-            # owner's plans to (ADR-0095). The Gmail API joins it with #292.
+            # owner's plans to (ADR-0095).
             - api.telegram.org
+            # The Gmail API and Google's token endpoint, for the owner's mail
+            # (#292). Only the gateway reaches them: sending goes to the same
+            # host as reading, so the gateway's code is what keeps it from
+            # sending (ADR-0095).
+            - gmail.googleapis.com
+            - oauth2.googleapis.com
             # The packages of the LXC itself, as the platform base role
             # installs them: Debian, Docker and Grafana Alloy.
             - deb.debian.org

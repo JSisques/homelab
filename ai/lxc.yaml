@@ -186,6 +186,13 @@ all:
       secrets:
         - HERMES_GATEWAY_TELEGRAM_BOT_TOKEN
         - HERMES_GATEWAY_TELEGRAM_CHAT_ID
+        # The Gmail OAuth client and the owner's refresh token, scope
+        # gmail.modify (docs/domains/ai.md#hermes-gateway-secrets). Only this
+        # LXC holds them: the scope can send, and only the gateway's code
+        # keeps it from sending (ADR-0095, #292).
+        - HERMES_GATEWAY_GMAIL_CLIENT_ID
+        - HERMES_GATEWAY_GMAIL_CLIENT_SECRET
+        - HERMES_GATEWAY_GMAIL_REFRESH_TOKEN
         # The keys of the backup, written by the service_backup role
         # (ADR-0091). Never an age identity: OpenTofu refuses it.
         - PBS_SERVICE_BACKUP_PASSWORD

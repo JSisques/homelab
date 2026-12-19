@@ -525,12 +525,15 @@ run "hermes_gateway_lxc" {
     condition = output.secrets["hermes-gateway"] == [
       "HERMES_GATEWAY_TELEGRAM_BOT_TOKEN",
       "HERMES_GATEWAY_TELEGRAM_CHAT_ID",
+      "HERMES_GATEWAY_GMAIL_CLIENT_ID",
+      "HERMES_GATEWAY_GMAIL_CLIENT_SECRET",
+      "HERMES_GATEWAY_GMAIL_REFRESH_TOKEN",
       "PBS_SERVICE_BACKUP_PASSWORD",
       "PBS_ENCRYPTION_KEY",
       "SERVICE_BACKUP_AWS_ACCESS_KEY_ID",
       "SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY",
     ]
-    error_message = "The hermes-gateway LXC must declare exactly its bot token, the owner's chat and the four keys of the service backups (ADR-0034, ADR-0091, ADR-0095)."
+    error_message = "The hermes-gateway LXC must declare exactly its bot token, the owner's chat, the Gmail OAuth client and refresh token, and the four keys of the service backups (ADR-0034, ADR-0091, ADR-0095)."
   }
 }
 

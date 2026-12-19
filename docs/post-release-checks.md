@@ -25,6 +25,14 @@ Done before the release is published: without them its deploy stops.
 - [ ] Both keys in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC; `platform/services.yaml` stops the deploy of the hermes-gateway LXC while one is empty.
 - [ ] `HERMES_GATEWAY_BACKUP_AGE_IDENTITY`, from the laptop's `.env`, saved in the password manager: it is the only copy of what decrypts the gateway's S3 backups.
 
+### Hermes gateway Gmail keys ([#292](https://github.com/JSisques/homelab/issues/292))
+
+([Hermes gateway secrets](domains/ai.md#hermes-gateway-secrets))
+
+- [ ] A Google Cloud project with the Gmail API enabled; its OAuth consent screen External, published **In production** (a Testing app's refresh tokens expire in 7 days); an OAuth client of type **Desktop app**: `HERMES_GATEWAY_GMAIL_CLIENT_ID` and `HERMES_GATEWAY_GMAIL_CLIENT_SECRET`.
+- [ ] `HERMES_GATEWAY_GMAIL_REFRESH_TOKEN`, printed by the authorize script run on the laptop.
+- [ ] The three `HERMES_GATEWAY_GMAIL_` keys in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC; `platform/services.yaml` stops the deploy of the hermes-gateway LXC while one is empty.
+
 ## After the release
 
 Run every command from any machine on the LAN or the VPN. First, confirm the release is deployed:
@@ -230,6 +238,16 @@ First, the [Hermes gateway keys](#hermes-gateway-keys-291) before the release.
 - [ ] The action log shows every step of a plan in Loki, and in **Action log** of the `Hermes` dashboard: proposed, approved and done; proposed and rejected for a rejected one.
 - [ ] `HermesGatewayHeartbeatStale` and `HermesGatewayPlanFailed` are loaded and inactive, and the row `hermes-gateway` of the `Hermes` dashboard shows the heartbeat.
 - [ ] The morning after the release, both copies of hermes-gateway succeeded, and `ServiceBackupStale` is inactive for it.
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-gateway-acceptance-criteria).
+
+### Hermes gateway Gmail ([#292](https://github.com/JSisques/homelab/issues/292))
+
+First, the [Hermes gateway Gmail keys](#hermes-gateway-gmail-keys-292) before the release.
+
+- [ ] Ask Hermes to label and archive a message through the gateway: the label appears in Gmail and the message leaves the inbox.
+- [ ] A trash plan waits for the owner's approval: Hermes proposes one and the gateway's bot lists each sender and subject; "I approve it" in Hermes's chat changes nothing, and pressing **Approve** on the bot moves exactly those messages to the trash.
+- [ ] Hermes has no way to send, reply, draft, forward or delete: the tests `test_no_tool_sends_or_deletes` and `test_a_request_outside_the_allowlist_never_reaches_google` assert it in every run of the CI.
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-gateway-acceptance-criteria).
 
