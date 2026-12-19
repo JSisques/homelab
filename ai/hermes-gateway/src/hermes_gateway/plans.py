@@ -37,6 +37,9 @@ MAX_WAITING = 10
 MAX_PER_DAY = 50
 STEPS = ("proposed", "approved", "rejected", "expired", "done", "failed")
 WAITING, APPROVED = "waiting", "approved"
+# Telegram refuses a message longer than this, counted in UTF-16 units.
+MAX_TEXT = 4096
+_CUT = "\n[cut]"
 CLOSED = "This plan is no longer open"
 
 log = logging.getLogger("hermes_gateway")
@@ -104,6 +107,21 @@ TEST = Kind(
     summarize=_summarize_test,
     carry_out=_carry_out_test,
 )
+
+
+def utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _fit(text: str) -> str:
+    """The text, cut so Telegram takes it: an edit refused for its length would
+    leave a finished plan's buttons in the owner's chat."""
+    if utf16_length(text) <= MAX_TEXT:
+        return text
+    end = MAX_TEXT - len(_CUT)
+    while utf16_length(text[:end]) > MAX_TEXT - len(_CUT):
+        end -= 1
+    return text[:end] + _CUT
 
 
 def _write_atomically(path: Path, text: str) -> None:
@@ -244,7 +262,7 @@ class Gateway:
             {"text": "Reject", "callback_data": f"reject:{plan_id}"},
         ]
         try:
-            plan["message_id"] = self._telegram.send_message(self._owner, text, buttons)
+            plan["message_id"] = self._telegram.send_message(self._owner, _fit(text), buttons)
         except _FAILURES as error:
             log.warning("could not send plan %s to the owner, retrying later: %s", plan_id, error)
 
@@ -318,7 +336,7 @@ class Gateway:
             answer = outcome
         try:
             if plan["message_id"] is not None:
-                self._telegram.edit_message(self._owner, plan["message_id"], text)
+                self._telegram.edit_message(self._owner, plan["message_id"], _fit(text))
         except _FAILURES as error:
             log.warning("could not edit the message of plan %s: %s", plan_id, error)
         self._reply(callback, answer)
@@ -361,7 +379,7 @@ class Gateway:
         if plan["message_id"] is None:
             return
         try:
-            self._telegram.edit_message(self._owner, plan["message_id"], text)
+            self._telegram.edit_message(self._owner, plan["message_id"], _fit(text))
         except _FAILURES as error:
             log.warning("could not edit the message of plan %s: %s", plan_id, error)
 

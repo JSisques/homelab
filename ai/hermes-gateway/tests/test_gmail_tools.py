@@ -243,3 +243,51 @@ def test_a_trash_plan_with_many_failures_still_fits_one_telegram_message(gateway
     assert result.startswith(f"GmailError: moved 0 of {MAX_MESSAGES} messages to the trash")
     assert result.endswith(f"and {MAX_MESSAGES - gmail_tools.FAILURES_NAMED} more")
     assert len(telegram.edited[-1][2]) <= 4096
+
+
+def _utf16(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
+# S6: a failed trash plan of long headers still fits one Telegram message.
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [(429, "User-rate limit exceeded.  Retry after 2026-01-01T10:00:00.000Z"), (500, "x" * 300)],
+)
+def test_a_failed_trash_plan_of_long_headers_fits_one_telegram_message(
+    make_gateway, gmail, google, telegram, status, message
+):
+    ids = [f"18c2f0a1b2c3{i:04d}" for i in range(MAX_MESSAGES)]
+    for i, id_ in enumerate(ids):
+        sender = (
+            f"Newsletter {i % 7} Marketing <no-reply-{i % 7}@mail.a-very-long-domain.example.com>"
+        )
+        google.answer(
+            "GET", f"messages/{id_}", body=gmail_message(id_, "Weekly digest " * 30, sender)
+        )
+        google.answer(
+            "POST", f"messages/{id_}/trash", status=status, body={"error": {"message": message}}
+        )
+    gateway = make_gateway(kinds=(gmail_tools.trash_kind(gmail),))
+
+    gateway.propose("gmail_trash", {"messages": ids})
+    gateway.on_update(press(1, "approve:1"))
+
+    assert gateway.status("1")["status"] == "failed"
+    assert _utf16(telegram.edited[-1][2]) <= 4096
+
+
+# Telegram counts UTF-16 units: a plan of emoji headers still reaches the owner whole.
+def test_a_trash_plan_of_emoji_headers_fits_in_utf16_units(make_gateway, gmail, google, telegram):
+    ids = [f"m{i}" for i in range(MAX_MESSAGES)]
+    for i, id_ in enumerate(ids):
+        sender = f"{'📣' * 200}{i % 9}"
+        google.answer("GET", f"messages/{id_}", body=gmail_message(id_, "🎉" * 300, sender))
+    gateway = make_gateway(kinds=(gmail_tools.trash_kind(gmail),))
+
+    gateway.propose("gmail_trash", {"messages": ids})
+
+    text = telegram.sent[0][1]
+    assert _utf16(text) <= 4096
+    assert text.splitlines()[-3].startswith("And ")
+    assert "It is carried out only if you approve it here." in text

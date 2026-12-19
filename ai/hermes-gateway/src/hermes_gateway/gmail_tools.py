@@ -12,12 +12,14 @@ from dataclasses import dataclass
 from functools import partial
 
 from hermes_gateway.gmail import MAX_MESSAGES, Gmail, GmailError
-from hermes_gateway.plans import Kind, PlanError
+from hermes_gateway.plans import Kind, PlanError, utf16_length
 
 # The messages of a trash plan the owner reads one by one; the rest are counted by sender.
-# Their lengths keep the whole plan under Telegram's 4096 characters a message:
-# about 70 + 20 x 153 + 400 = 3530, with room for the gateway's own lines.
+# A summary stays within SUMMARY_BUDGET UTF-16 units, as Telegram counts them,
+# leaving room for the gateway's own lines in a message of 4096: when long
+# headers would pass it, fewer messages are listed and more are counted.
 LISTED = 20
+SUMMARY_BUDGET = 3500
 _LINE = 150
 _SENDER = 60
 _SENDERS = 5
@@ -150,9 +152,17 @@ def summarize_trash(gmail: Gmail, arguments: dict) -> str:
         found = [gmail.metadata(id_) for id_ in ids]
     except GmailError as error:
         raise PlanError(str(error)) from None
-    lines = [f"Move {len(ids)} messages to the trash (Gmail keeps them 30 days):"]
-    lines += [f"- {_short(m['from'] + ': ' + m['subject'], _LINE)}" for m in found[:LISTED]]
-    rest = found[LISTED:]
+    for listed in range(min(LISTED, len(found)), -1, -1):
+        summary = _summary(found, listed)
+        if utf16_length(summary) <= SUMMARY_BUDGET:
+            return summary
+    return summary
+
+
+def _summary(found: list[dict], listed: int) -> str:
+    lines = [f"Move {len(found)} messages to the trash (Gmail keeps them 30 days):"]
+    lines += [f"- {_short(m['from'] + ': ' + m['subject'], _LINE)}" for m in found[:listed]]
+    rest = found[listed:]
     if rest:
         senders = Counter(m["from"] for m in rest).most_common()
         named = sorted(senders, key=lambda s: (-s[1], s[0]))[:_SENDERS]
