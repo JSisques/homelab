@@ -110,7 +110,8 @@ TEST = Kind(
 
 
 def utf16_length(text: str) -> int:
-    return len(text.encode("utf-16-le")) // 2
+    # surrogatepass: a lone half of a pair, which JSON allows, counts as one unit.
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
 def _fit(text: str) -> str:

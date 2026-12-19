@@ -291,3 +291,14 @@ def test_a_trash_plan_of_emoji_headers_fits_in_utf16_units(make_gateway, gmail, 
     assert _utf16(text) <= 4096
     assert text.splitlines()[-3].startswith("And ")
     assert "It is carried out only if you approve it here." in text
+
+
+# A lone UTF-16 half in a header, which JSON allows, never breaks a proposal.
+def test_a_header_with_a_lone_surrogate_is_still_proposed(make_gateway, gmail, google, telegram):
+    google.answer("GET", "messages/a1", body=gmail_message("a1", "Hi \ud83d there"))
+    gateway = make_gateway(kinds=(gmail_tools.trash_kind(gmail),))
+
+    gateway.propose("gmail_trash", {"messages": ["a1"]})
+
+    assert gateway.status("1")["status"] == "waiting"
+    assert len(telegram.sent) == 1
