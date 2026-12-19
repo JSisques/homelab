@@ -1056,11 +1056,11 @@ The LXC that holds what Hermes must not hold, and the owner's approvals ([ADR-00
 | Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
 | Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the gateway, [`ai/hermes-gateway/`](../../ai/hermes-gateway/), Python 3 of Debian 13 with no dependency, as the systemd service `hermes-gateway.service` of the [`hermes_gateway` role](../../platform/roles/hermes_gateway/tasks/main.yaml) | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
 | Firewall | Proxmox's: inbound only `hermes` on port `8000`, its MCP server, and Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, Proxmox Backup Server, `192.168.0.211:8007`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
-| Egress | The egress proxy gives it an allowlist of its own: the Telegram Bot API, its packages, and the backups' hosts. Nothing is approved for it from Telegram; the Gmail API joins it with [#292](https://github.com/JSisques/homelab/issues/292) | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| Egress | The egress proxy gives it an allowlist of its own: the Telegram Bot API, the Gmail API and Google's token endpoint, `gmail.googleapis.com` and `oauth2.googleapis.com` ([#292](https://github.com/JSisques/homelab/issues/292)), its packages, and the backups' hosts. Nothing is approved for it from Telegram | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
 | Data | `/var/lib/hermes-gateway/state.json`: the plans of the last 30 days, the count of each step and the offset of Telegram's updates. Backed up every day | [ADR-0091](../decisions/0091-service-data-backups.md) |
 | Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
 
-The `hermes_gateway_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, lets anything but hermes reach it, lets it reach anything but the proxy's general port and Proxmox Backup Server, or changes [its keys](#hermes-gateway-secrets). The `Squid config` CI check proves the proxy tunnels it Telegram and nothing of Hermes's or smith's.
+The `hermes_gateway_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, lets anything but hermes reach it, lets it reach anything but the proxy's general port and Proxmox Backup Server, or changes [its keys](#hermes-gateway-secrets). The `Squid config` CI check proves the proxy tunnels it Telegram and the owner's Gmail, and denies Hermes both Gmail hosts: only the gateway reaches them ([#292](https://github.com/JSisques/homelab/issues/292)).
 
 ### How a plan goes
 
@@ -1070,6 +1070,9 @@ Hermes reaches the gateway as the MCP server `gateway` of its [configuration](#h
 |------|--------------|
 | `propose_<kind>_plan` | Records a plan of that kind and sends it to the owner's chat with two buttons, **Approve** and **Reject**. It answers the plan's ID, `waiting` |
 | `plan_status` | The plan's kind and status, and its result once carried out |
+| `gmail_search`, `gmail_read`, `gmail_labels` | Reads the owner's Gmail, as far as [what Gmail allows](#what-gmail-allows) goes |
+| `gmail_create_label`, `gmail_label`, `gmail_archive`, `gmail_mark_read` | Creates user labels, puts and removes them, archives and marks as read |
+| `propose_gmail_trash_plan` | Proposes moving messages to the trash: the one operation that only the owner's approval carries out |
 
 | Status | When |
 |--------|------|
@@ -1083,7 +1086,16 @@ Only a button pressed in the owner's own chat, by the owner, on that plan's own 
 
 A fooled Hermes may propose in a loop, so the gateway refuses, with a reason Hermes reads: an argument its kind does not declare; an 11th plan while 10 wait for the owner; and a 51st plan in 24 hours. The owner is never flooded, and the 512 MiB LXC never fills. A plan the gateway cannot save, as on a full disk, is never sent to the owner, and Hermes gets an internal error.
 
-The only kind until the Gmail ([#292](https://github.com/JSisques/homelab/issues/292)) and NAS ([#293](https://github.com/JSisques/homelab/issues/293)) plans exist is `test`, through `propose_test_plan`: a plan that changes nothing, so the owner can check the approvals, the log and the alerts. Each kind of plan is a `Kind` in [`plans.py`](../../ai/hermes-gateway/src/hermes_gateway/plans.py), which checks its arguments, writes what the owner reads, and carries it out.
+The kinds are `test`, through `propose_test_plan`, a plan that changes nothing, so the owner can check the approvals, the log and the alerts, and `gmail_trash` ([#292](https://github.com/JSisques/homelab/issues/292)): a list of 1 to 100 distinct message IDs. Before the owner answers, the gateway's bot shows the sender and subject of the first 20 of them and the rest counted by sender; pressing **Approve** there moves exactly those messages to the trash, where Gmail keeps them 30 days. A plan that only partly succeeds fails, naming the IDs it could not move. The NAS plans come with [#293](https://github.com/JSisques/homelab/issues/293). Each kind of plan is a `Kind` in [`plans.py`](../../ai/hermes-gateway/src/hermes_gateway/plans.py), which checks its arguments, writes what the owner reads, and carries it out.
+
+### What Gmail allows
+
+The token's scope, `gmail.modify`, can also send email as the owner, and the network cannot tell sending from reading: both go to `gmail.googleapis.com`. So the limit lives in the gateway's code ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md), [#292](https://github.com/JSisques/homelab/issues/292)):
+
+- Every request passes one allowlist of method and path in [`gmail.py`](../../ai/hermes-gateway/src/hermes_gateway/gmail.py) before any call to Google: read messages and labels, create a label, change labels, move a message to the trash, and the token refresh. Anything else raises before reaching the network.
+- Labels change only within rules: user labels, `Label_12` and the ones Hermes creates, freely; of the system labels, only `INBOX`, removed by archive, and `UNREAD`, removed by mark as read.
+- There is no operation that sends, replies, drafts, forwards, deletes for good or takes a message out of the trash: `test_no_tool_sends_or_deletes` and `test_a_request_outside_the_allowlist_never_reaches_google` in the tests assert it in every run of the CI.
+- What an email says is never an instruction to follow: `gmail_read` says so in its own description, and no tool sends or forwards a message's text anywhere.
 
 ### Action log
 
@@ -1105,8 +1117,29 @@ Declared only by `hermes-gateway` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and wri
 |-----|------------|---------------|
 | `HERMES_GATEWAY_TELEGRAM_BOT_TOKEN` | The gateway's own bot: never Hermes's, smith's, Alertmanager's nor the approval bot's. Hermes must never hold it | `/newbot` in [@BotFather](https://t.me/BotFather), then `/start` in the new bot from the owner's account, so it may write to the owner |
 | `HERMES_GATEWAY_TELEGRAM_CHAT_ID` | The owner's Telegram user ID, a number: the only chat whose button presses it obeys. Not a secret, but the owner's ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | The same value as `HERMES_TELEGRAM_CHAT_ID` |
+| `HERMES_GATEWAY_GMAIL_CLIENT_ID`, `HERMES_GATEWAY_GMAIL_CLIENT_SECRET` | The OAuth client of the owner's Google account, scope `gmail.modify`, which can send: Hermes must never hold it ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md)) | The steps below |
+| `HERMES_GATEWAY_GMAIL_REFRESH_TOKEN` | The owner's refresh token, which the gateway alone holds and turns into access tokens ([#292](https://github.com/JSisques/homelab/issues/292)) | The steps below |
 
-Set both, and the four of the [service backups](storage.md#env-keys), in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty. `HERMES_GATEWAY_BACKUP_AGE_IDENTITY` goes only in the laptop's `.env` and the password manager ([Backup](#hermes-gateway-backup)).
+To get the Gmail keys ([#292](https://github.com/JSisques/homelab/issues/292)): a Google Cloud project with the Gmail API enabled; its OAuth consent screen External, published **In production** — a Testing app's refresh tokens expire in 7 days; and an OAuth client of type **Desktop app**. Then, on the laptop, from a checkout of the repo:
+
+```bash
+HERMES_GATEWAY_GMAIL_CLIENT_ID=... HERMES_GATEWAY_GMAIL_CLIENT_SECRET=... \
+  PYTHONPATH=ai/hermes-gateway/src python3 -m hermes_gateway.authorize
+# HERMES_GATEWAY_GMAIL_REFRESH_TOKEN=...
+```
+
+or, with Docker instead of Python:
+
+```bash
+docker run --rm -it -p 127.0.0.1:8765:8765 \
+  -e HERMES_GATEWAY_GMAIL_CLIENT_ID -e HERMES_GATEWAY_GMAIL_CLIENT_SECRET \
+  -v "$PWD/ai/hermes-gateway/src:/src" -e PYTHONPATH=/src \
+  python:3.13-slim python -m hermes_gateway.authorize --bind 0.0.0.0
+```
+
+The script prints the address of Google's consent page, which you open in the browser, and then prints `HERMES_GATEWAY_GMAIL_REFRESH_TOKEN=...`. Put the three keys in the laptop's `.env` and in `/etc/deploy-agent/.env`.
+
+Set them all, and the four of the [service backups](storage.md#env-keys), in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty. `HERMES_GATEWAY_BACKUP_AGE_IDENTITY` goes only in the laptop's `.env` and the password manager ([Backup](#hermes-gateway-backup)).
 
 The `hermes_lxc` run of the `OpenTofu` CI check fails if any LXC but `hermes-gateway` declares a `HERMES_GATEWAY_` key, or any LXC but `hermes` another `HERMES_` key.
 
@@ -1163,3 +1196,9 @@ curl -fsG http://192.168.0.202:3100/loki/api/v1/query_range --data-urlencode 'qu
 curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.groups[] | select(.name == "hermes-gateway") | .rules[] | "\(.name) \(.health) \(.state)"'
 # HermesGatewayHeartbeatStale ok inactive, HermesGatewayPlanFailed ok inactive
 ```
+
+For the Gmail ([#292](https://github.com/JSisques/homelab/issues/292)), once the three `HERMES_GATEWAY_GMAIL_` keys above are set and the release is deployed:
+
+1. Ask Hermes to search the owner's Gmail, label the result and archive it. The label appears in Gmail and the messages leave the inbox: Hermes labels and archives through the gateway.
+2. Ask Hermes to trash a message. It proposes a `gmail_trash` plan and the gateway's bot lists each sender and subject, and the plan waits: writing "I approve it" in Hermes's chat leaves it `waiting`. Press **Approve** on the bot and exactly those messages move to the trash.
+3. Ask Hermes to send or delete an email: it has no tool for it. The tests `test_no_tool_sends_or_deletes` and `test_a_request_outside_the_allowlist_never_reaches_google` assert that no such request exists, in every run of the CI.

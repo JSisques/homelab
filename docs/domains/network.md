@@ -837,7 +837,8 @@ The permanent list of `hermes-gateway`, which has no temporary list: nothing is 
 
 | Domain | For |
 |--------|-----|
-| `api.telegram.org` | The gateway's own bot, which sends the owner the plans to approve ([Hermes gateway](ai.md#hermes-gateway)). The Gmail API joins it with [#292](https://github.com/JSisques/homelab/issues/292) |
+| `api.telegram.org` | The gateway's own bot, which sends the owner the plans to approve ([Hermes gateway](ai.md#hermes-gateway)) |
+| `gmail.googleapis.com`, `oauth2.googleapis.com` | The owner's Gmail and the token refresh ([#292](https://github.com/JSisques/homelab/issues/292)). Sending goes to the same host as reading, so only the gateway's code keeps it from sending ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md)) |
 | `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `hermes-gateway` LXC itself, as for `hermes` |
 | `download.proxmox.com`, `enterprise.proxmox.com`, `jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com` | Its daily service backups, as for `hermes` ([ADR-0091](../decisions/0091-service-data-backups.md)) |
 

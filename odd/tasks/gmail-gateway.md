@@ -24,7 +24,7 @@ Design (L3):
 - T1 [S2, S5, AC3] inline: `gmail.py` client with the request allowlist and the no-send/no-delete test. Risk: item 2 (the guard that keeps Hermes from sending). Status: done. RED: collection failed without gmail.py; mutation dropping the allowlist check fails the 20 forbidden-request cases. GREEN: 143 passed, ruff clean (python:3.13-slim).
 - T2 [S2, S5, S6, AC1, AC2] inline: MCP Gmail tools, the `gmail_trash` plan kind, wiring in `__main__.py`, tests. Status: done. FakeGoogle moved to conftest. A trash summary reads Gmail outside the gateway lock. RED: collection failed (gmail_tools missing). GREEN: 177 passed, ruff clean.
 - T3 [S1, S4] inline: `hermes_gateway.authorize`, the laptop script that prints the refresh token, tests. Status: done. RED: collection failed (authorize missing). GREEN: 188 passed, ruff clean.
-- T4 [S1, S3] inline: secrets (ai/lxc.yaml, .env.example, tftest), Squid allowlist and CI expectations, docs (ai.md, network.md, post-release checks), full checks, verifier (item 2), commits. Status: pending.
+- T4 [S1, S3] inline: secrets (ai/lxc.yaml, .env.example, tftest), Squid allowlist and CI expectations, docs (ai.md, network.md, post-release checks), full checks, verifier (item 2), commits. Status: done. tofu test 44/44 passed after the owner added the three keys to the example env file; lychee offline 0 errors (worker); Squid CI job not emulated, runs in CI.
 
 ## Log
 

@@ -964,9 +964,14 @@ jobs:
           expect "$HERMES_IP" api.github.com 403
           expect "$HERMES_IP" registry.npmjs.org 403
           expect "$HERMES_IP" example.com 403
+          # Hermes never reaches Gmail itself: only through hermes-gateway (ADR-0095, #292).
+          expect "$HERMES_IP" gmail.googleapis.com 403
+          expect "$HERMES_IP" oauth2.googleapis.com 403
           # hermes-gateway reaches Telegram for its own bot, and nothing of
-          # Hermes's or smith's (ADR-0095, #291).
+          # Hermes's or smith's (ADR-0095, #291), and Gmail for the owner's mail (#292).
           expect "$GATEWAY_IP" api.telegram.org 200
+          expect "$GATEWAY_IP" gmail.googleapis.com 200
+          expect "$GATEWAY_IP" oauth2.googleapis.com 200
           expect "$GATEWAY_IP" api.openai.com 403
           expect "$GATEWAY_IP" api.github.com 403
           expect "$GATEWAY_IP" example.com 403

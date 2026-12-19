@@ -235,6 +235,21 @@ First, the [Hermes gateway keys](#hermes-gateway-keys-291) before the release.
 
 Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-gateway-acceptance-criteria).
 
+### Hermes gateway Gmail ([#292](https://github.com/JSisques/homelab/issues/292))
+
+Owner steps first, before the release that declares the keys is deployed: without them the deploy of the hermes-gateway LXC stops ([Hermes gateway secrets](domains/ai.md#hermes-gateway-secrets)).
+
+- [ ] A Google Cloud project with the Gmail API enabled; its OAuth consent screen External, published **In production** (a Testing app's refresh tokens expire in 7 days); an OAuth client of type **Desktop app**.
+- [ ] `HERMES_GATEWAY_GMAIL_REFRESH_TOKEN` obtained by running the authorize script on the laptop, and the three `HERMES_GATEWAY_GMAIL_` keys in the laptop's `.env` and in `/etc/deploy-agent/.env` of the control LXC.
+
+Checks after the deploy:
+
+- [ ] Ask Hermes to label and archive a message through the gateway: the label appears in Gmail and the message leaves the inbox.
+- [ ] A trash plan waits for the owner's approval: Hermes proposes one and the gateway's bot lists each sender and subject; "I approve it" in Hermes's chat changes nothing, and pressing **Approve** on the bot moves exactly those messages to the trash.
+- [ ] Hermes has no way to send, reply, draft, forward or delete: the tests `test_no_tool_sends_or_deletes` and `test_a_request_outside_the_allowlist_never_reaches_google` assert it in every run of the CI.
+
+Details, with the commands: [domains/ai.md](domains/ai.md#check-the-hermes-gateway-acceptance-criteria).
+
 ## Monitoring
 
 ### Probes of Engram, AdGuard Home, the egress proxy and smith ([#155](https://github.com/JSisques/homelab/issues/155))
