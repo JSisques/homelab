@@ -11,7 +11,7 @@
 # manages everything else. A second run changes nothing.
 #
 # Needs bash, tofu and Docker. On Windows, run it from Git Bash;
-# docs/domains/control.md shows how.
+# docs/features/deploy-agent/operations.md shows how.
 
 set -euo pipefail
 

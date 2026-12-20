@@ -13,14 +13,14 @@ Each domain is a folder at the repository root, and each LXC in it is declared i
 
 | Domain | LXC (IP) | What it does | Since |
 |--------|----------|--------------|-------|
-| [`platform`](docs/domains/platform.md) | Proxmox host (`.200`) | Unattended host install from an `answer.toml` ISO, host configuration, NAS mount, Saturday 04:00 reboot window, and the base every LXC gets: Docker, Grafana Alloy, its own secrets | v0.1.0 |
-| [`control`](docs/domains/control.md) | `control` (`.201`) | The deploy agent: polls GitHub every 5 minutes and applies each new release with OpenTofu and Ansible | v0.1.0 |
-| [`monitoring`](docs/domains/monitoring.md) | `monitoring` (`.202`) | Prometheus, Alertmanager to Telegram, Grafana, Loki (30 days), blackbox exporter, and a dead man's switch heartbeat to healthchecks.io | v0.2.0 |
-| [`network`](docs/domains/network.md) | `adguard-home-1` (`.203`), `adguard-home-2` (`.204`), `egress-proxy` (`.206`) | Two AdGuard Home replicas for `homelab.jsisques.net`, and a Squid egress proxy with an approval bot for temporary domains | v0.3.0 |
-| [`network`](docs/domains/network.md) | `tailscale` (`.208`), `wireguard` (`.209`), `traefik` (`.210`) | The ways in: a Tailscale subnet router with its policy and split DNS from Git, and an admin WireGuard VPN at `vpn.jsisques.net`, kept at the home's public IP. A shared Traefik with a wildcard certificate serves every service by name, and the homepage at `homelab.jsisques.net` | v0.4.0 |
-| [`ai`](docs/domains/ai.md) | `engram` (`.205`), `smith` (`.207`) | Engram Cloud with Postgres, its own TLS and a daily encrypted backup to S3; smith, the issue-to-pull-request agent, behind a Proxmox firewall | v0.3.0 |
+| [`platform`](docs/architecture/deployment.md) | Proxmox host (`.200`) | Unattended host install from an `answer.toml` ISO, host configuration, NAS mount, Saturday 04:00 reboot window, and the base every LXC gets: Docker, Grafana Alloy, its own secrets | v0.1.0 |
+| [`control`](docs/features/deploy-agent/operations.md) | `control` (`.201`) | The deploy agent: polls GitHub every 5 minutes and applies each new release with OpenTofu and Ansible | v0.1.0 |
+| [`monitoring`](docs/operations/observability.md) | `monitoring` (`.202`) | Prometheus, Alertmanager to Telegram, Grafana, Loki (30 days), blackbox exporter, and a dead man's switch heartbeat to healthchecks.io | v0.2.0 |
+| [`network`](docs/operations/network.md) | `adguard-home-1` (`.203`), `adguard-home-2` (`.204`), `egress-proxy` (`.206`) | Two AdGuard Home replicas for `homelab.jsisques.net`, and a Squid egress proxy with an approval bot for temporary domains | v0.3.0 |
+| [`network`](docs/operations/network.md) | `tailscale` (`.208`), `wireguard` (`.209`), `traefik` (`.210`) | The ways in: a Tailscale subnet router with its policy and split DNS from Git, and an admin WireGuard VPN at `vpn.jsisques.net`, kept at the home's public IP. A shared Traefik with a wildcard certificate serves every service by name, and the homepage at `homelab.jsisques.net` | v0.4.0 |
+| [`ai`](docs/operations/ai.md) | `engram` (`.205`), `smith` (`.207`) | Engram Cloud with Postgres, its own TLS and a daily encrypted backup to S3; smith, the issue-to-pull-request agent, behind a Proxmox firewall | v0.3.0 |
 
-The rest of the catalog (`media`, `tools`, `automation`, `storage` and `games`) is planned in [docs/domains.md](docs/domains.md) and not built yet.
+The rest of the catalog (`media`, `tools`, `automation`, `storage` and `games`) is planned in [docs/architecture/c4-containers.md](docs/architecture/c4-containers.md) and not built yet.
 
 ## Rebuild from nothing
 
@@ -33,9 +33,9 @@ The OpenTofu state lives encrypted in AWS S3, so it survives the server too.
 
 | Step | How |
 |------|-----|
-| 1. Install Proxmox unattended | [Install the host](docs/domains/platform.md#install-the-host) |
-| 2. Configure the host with Ansible | [Configure the host](docs/domains/platform.md#configure-the-host) |
-| 3. Create the control LXC and install the agent | `scripts/bootstrap.sh`, from the repository root with the `.env` restored ([Bootstrap](docs/domains/control.md#bootstrap)) |
+| 1. Install Proxmox unattended | [Install the host](docs/operations/local-setup.md#install-the-host) |
+| 2. Configure the host with Ansible | [Configure the host](docs/operations/local-setup.md#configure-the-host) |
+| 3. Create the control LXC and install the agent | `scripts/bootstrap.sh`, from the repository root with the `.env` restored ([Bootstrap](docs/operations/local-setup.md#bootstrap)) |
 | 4. Wait | The agent applies the latest release and creates every other LXC |
 
 `scripts/bootstrap.sh` needs bash, `tofu` and Docker. On Windows, run it from Git Bash. A second run changes nothing.
@@ -52,7 +52,7 @@ PR, squash merge to main
   -> Telegram on a failed deploy, a stale agent or version drift
 ```
 
-Full flow, with diagrams: [docs/architecture.md](docs/architecture.md).
+Full flow, with diagrams: [docs/architecture/c4-context.md](docs/architecture/c4-context.md).
 
 ## Principles
 
@@ -69,7 +69,7 @@ Full flow, with diagrams: [docs/architecture.md](docs/architecture.md).
 
 ## Checks
 
-Every pull request runs [CI](.github/workflows/ci.yml): gitleaks, actionlint, shellcheck, ansible-lint, `tofu fmt`, `tofu validate` and `tofu test`, the Prometheus, Alertmanager, Loki, Grafana and blackbox configuration, end-to-end checks of AdGuard Home, Traefik and its routes, the egress proxy, the approval bot and Engram, the tailnet policy and the WireGuard peers, and ruff and pytest for the Python projects. To run the agent's checks locally, see [Run the checks locally](docs/domains/control.md#run-the-checks-locally).
+Every pull request runs [CI](.github/workflows/ci.yml): gitleaks, actionlint, shellcheck, ansible-lint, `tofu fmt`, `tofu validate` and `tofu test`, the Prometheus, Alertmanager, Loki, Grafana and blackbox configuration, end-to-end checks of AdGuard Home, Traefik and its routes, the egress proxy, the approval bot and Engram, the tailnet policy and the WireGuard peers, and ruff and pytest for the Python projects. To run the agent's checks locally, see [Run the checks locally](docs/operations/local-setup.md#run-the-checks-locally).
 
 ## Documentation
 

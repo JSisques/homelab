@@ -72,7 +72,7 @@ changes() {
 }
 
 changes monitoring/prometheus/rules.yaml "false false false false false"
-changes docs/domains/ai.md "false false false false false"
+changes docs/operations/ai.md "false false false false false"
 changes ai/smith/daemon/src/smith_daemon/daemon.py "false false false false false"
 changes ai/lxc.yamlx "false false false false false"
 changes ai/smith/work-container/Dockerfile "true true true false false"

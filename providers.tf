@@ -1,5 +1,5 @@
 # The API token comes from PROXMOX_VE_API_TOKEN in the .env. Its user and
-# least-privilege role are created as docs/domains/platform.md describes.
+# least-privilege role are created as docs/architecture/deployment.md describes.
 provider "proxmox" {
   # The host address is static, set by the answer.toml (ADR-0022).
   endpoint = "https://192.168.0.200:8006/"
@@ -13,6 +13,6 @@ provider "proxmox" {
 # The Tailscale OAuth client comes from TAILSCALE_OAUTH_CLIENT_ID and
 # TAILSCALE_OAUTH_CLIENT_SECRET in the .env, read by tofu like
 # PROXMOX_VE_API_TOKEN above. The owner creates the client once, with the
-# policy_file and dns scopes (docs/domains/network.md#tailscale). The tailnet
+# policy_file and dns scopes (docs/operations/network.md#tailscale). The tailnet
 # is the one the client belongs to.
 provider "tailscale" {}

@@ -2,7 +2,7 @@
 
 What the homelab builds next, in order. Each release adds what [ADR-0012](docs/adr/0012-rollout-order.md) allows: one step, verified before the next starts. The decisions behind each step are in its ADRs; what is still undecided is in [open questions](docs/open-questions.md).
 
-When a release is planned, add it here with its ADRs and issues. When it is deployed and its [post-release checks](docs/post-release-checks.md) pass, remove it from here.
+When a release is planned, add it here with its ADRs and issues. When it is deployed and its [post-release checks](docs/operations/post-release-checks.md) pass, remove it from here.
 
 ## Release 4: the rest of `network`
 

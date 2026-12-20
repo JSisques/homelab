@@ -233,7 +233,7 @@ snapshots=$(pbs_client snapshot list --output-format json)
 snapshot=$(jq -r '.[0] | "host/\(.["backup-id"])/\(.["backup-time"] | todate)"' <<<"$snapshots")
 printf '%s' "$pbs_key" | docker exec -i "$run_id-client" sh -c 'base64 --decode > /tmp/key.json'
 pbs_client restore "$snapshot" srv-backup-test.pxar /tmp/restored-pbs --keyfile /tmp/key.json >/dev/null 2>&1 ||
-  fail docs/domains/storage.md "the copy on the server cannot be restored with PBS_ENCRYPTION_KEY"
+  fail docs/operations/backups.md "the copy on the server cannot be restored with PBS_ENCRYPTION_KEY"
 [ "$(client cat /tmp/restored-pbs/nested/canary)" = "$canary" ] ||
   fail "$SCRIPT" "the copy restored from the server differs from the data"
 ! pbs_client restore "$snapshot" srv-backup-test.pxar /tmp/restored-nokey >/dev/null 2>&1 ||
@@ -255,7 +255,7 @@ docker run --rm --network "$network" -e AWS_ACCESS_KEY_ID=ci -e AWS_SECRET_ACCES
   fail "$SCRIPT" "another age identity decrypts the object"
 mkdir "$scratch/restored"
 age --decrypt --identity "$scratch/identity" "$scratch/backup.tar.age" | tar --extract --directory "$scratch/restored" ||
-  fail docs/domains/storage.md "the copy in S3 cannot be restored with the identity of the .env"
+  fail docs/operations/backups.md "the copy in S3 cannot be restored with the identity of the .env"
 [ "$(cat "$scratch/restored$DATA/nested/canary")" = "$canary" ] || fail "$SCRIPT" "the copy restored from S3 differs from the data"
 ! client grep -rqs AGE-SECRET-KEY- /etc /opt /var/lib /usr/local ||
   fail platform/roles/service_backup/tasks/main.yaml "the LXC holds an age identity, which would decrypt its copies in S3"
