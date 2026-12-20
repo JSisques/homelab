@@ -3,7 +3,7 @@ title: "ADR-0085: The LAN accepts no DNS during planned host reboots, and falls 
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0085: The LAN accepts no DNS during planned host reboots, and falls back to the router by hand when the host fails

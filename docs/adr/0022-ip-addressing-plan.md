@@ -3,7 +3,7 @@ title: "ADR-0022: IP addressing plan"
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0022: IP addressing plan

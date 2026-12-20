@@ -3,7 +3,7 @@ title: "ADR-0044: The agent publishes its state in one textfile at the end of ev
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0044: The agent publishes its state in one textfile at the end of every run

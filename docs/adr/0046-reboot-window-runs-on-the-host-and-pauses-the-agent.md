@@ -3,7 +3,7 @@ title: "ADR-0046: The reboot window runs on the host, pauses the agent, and publ
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0046: The reboot window runs on the host, pauses the agent, and publishes its metric through the control LXC

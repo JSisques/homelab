@@ -3,7 +3,7 @@ title: "ADR-0001: One deployment path, no Kubernetes"
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0001: One deployment path, no Kubernetes

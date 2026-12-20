@@ -5,7 +5,7 @@ sources:
   - ai/lxc.yaml
   - platform/services.yaml
   - platform/roles/**
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 

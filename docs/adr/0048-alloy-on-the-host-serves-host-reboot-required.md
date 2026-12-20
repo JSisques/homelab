@@ -3,7 +3,7 @@ title: "ADR-0048: The Proxmox host runs Alloy, which serves the host's metrics a
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0048: The Proxmox host runs Alloy, which serves the host's metrics and `host_reboot_required`

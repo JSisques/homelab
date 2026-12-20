@@ -3,7 +3,7 @@ title: "ADR-0088: An Ansible callback publishes which LXC each playbook of a dep
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0088: An Ansible callback publishes which LXC each playbook of a deploy has finished

@@ -3,7 +3,7 @@ title: "ADR-0052: Every Compose service restarts unless stopped, and the deploy 
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0052: Every Compose service restarts unless stopped, and the deploy refuses one that does not

@@ -3,7 +3,7 @@ title: "ADR-0090: smith checks types with the repository's own commands, not wit
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0090: smith checks types with the repository's own commands, not with language servers

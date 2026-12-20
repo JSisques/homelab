@@ -3,7 +3,7 @@ title: "ADR-0021: Agent polling interval and health check"
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0021: Agent polling interval and health check

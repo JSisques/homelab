@@ -3,7 +3,7 @@ title: "ADR-0089: The slow CI checks run only when a pull request touches what t
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0089: The slow CI checks run only when a pull request touches what they check

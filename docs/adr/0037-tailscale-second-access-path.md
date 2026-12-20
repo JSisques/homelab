@@ -3,7 +3,7 @@ title: "ADR-0037: Tailscale is a second access path alongside WireGuard"
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0037: Tailscale is a second access path alongside WireGuard

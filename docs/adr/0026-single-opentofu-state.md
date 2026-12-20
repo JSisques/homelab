@@ -3,7 +3,7 @@ title: "ADR-0026: One OpenTofu root module and one state, on a bucket created by
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0026: One OpenTofu root module and one state, on a bucket created by hand

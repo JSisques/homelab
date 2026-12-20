@@ -4,7 +4,7 @@ owner: TBD
 sources:
   - platform/**
   - *.tf
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 

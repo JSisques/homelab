@@ -3,7 +3,7 @@ title: Approval bot — states
 owner: TBD
 sources:
   - network/approval-bot/src/approval_bot/bot.py
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 

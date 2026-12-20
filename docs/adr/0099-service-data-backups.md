@@ -3,7 +3,7 @@ title: "ADR-0099: Service data is backed up daily to Proxmox Backup Server on th
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0099: Service data is backed up daily to Proxmox Backup Server on the NAS, and copied to S3

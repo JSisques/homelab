@@ -4,7 +4,7 @@ owner: TBD
 sources:
   - ai/smith/daemon/src/smith_daemon/*.py
   - platform/roles/smith_daemon/**
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 

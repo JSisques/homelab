@@ -5,7 +5,7 @@ sources:
   - ai/smith/**
   - platform/roles/smith_daemon/**
   - ai/lxc.yaml
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 

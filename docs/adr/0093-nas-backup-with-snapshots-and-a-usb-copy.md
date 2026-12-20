@@ -3,7 +3,7 @@ title: "ADR-0093: The NAS is protected by its own snapshots and a copy of its ir
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0093: The NAS is protected by its own snapshots and a copy of its irreplaceable folders to a USB disk, and nothing leaves the house

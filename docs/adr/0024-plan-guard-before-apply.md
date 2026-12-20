@@ -3,7 +3,7 @@ title: "ADR-0024: The agent refuses plans that destroy or replace resources"
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0024: The agent refuses plans that destroy or replace resources

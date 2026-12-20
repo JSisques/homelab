@@ -3,7 +3,7 @@ title: "ADR-0039: The agent records the deployed version in a file, and ignores 
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0039: The agent records the deployed version in a file, and ignores an older latest release

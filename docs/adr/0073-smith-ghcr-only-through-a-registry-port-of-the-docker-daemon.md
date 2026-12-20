@@ -3,7 +3,7 @@ title: "ADR-0073: smith reaches GHCR only through a registry port of the egress 
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0073: smith reaches GHCR only through a registry port of the egress proxy that only its Docker daemon uses

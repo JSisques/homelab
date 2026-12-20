@@ -18,13 +18,13 @@ Branch `docs/architecture-docs-layout`, from `main` (50c8399).
 | T1 | S2, S4 | Map: section → target file, external references to `docs/` paths, which duplicate ADR is later | explore | — (done, L6) |
 | T2 | S4 | Renumber the later duplicate ADRs and fix links (repo-wide, per L5/L6) | inline (worker timed out) | 88abce6 |
 | T3 | S2 | Move `docs/decisions/` to `docs/adr/` and fix links | inline | 9d65d81 |
-| T4 | S2, S5 | Split `architecture.md`, `domains.md`, `domains/*.md`, `repository.md` into the new tree, with front matter | writer | 5b5d636, e4d4ef2 |
-| T5 | S1, S5 | Glossary, C4 context and containers | writer | 7ce0f88 |
+| T4 | S2, S5 | Split `architecture.md`, `domains.md`, `domains/*.md`, `repository.md` into the new tree, with front matter | writer | 465d959..4888585 (10 commits), 3f9b161 |
+| T5 | S1, S5 | Glossary, C4 context and containers | writer | dba8480 |
 | T6 | S3 | `features/deploy-agent/` | writer | 975458a |
 | T7 | S3 | `features/smith-daemon/` | writer | 280aae0 |
 | T8 | S3 | `features/hermes-gateway/` | writer | 1cd2945 |
 | T9 | S3 | `features/approval-bot/` | writer | 927f30c |
-| T10 | S5 | `docs/README.md` map, docs policy paths, `docs-check` clean, report open questions | inline | 8d9b828, abc3846 |
+| T10 | S5 | `docs/README.md` map, docs policy paths, `docs-check` clean, report open questions | inline | f6ec006, 9f0c95f |
 
 ## Log
 
@@ -62,3 +62,4 @@ Branch `docs/architecture-docs-layout`, from `main` (50c8399).
 - L16. T5 done (7ce0f88, writer): System context and Containers diagrams, glossary of 33 terms; c4-containers sources gained */vm.yaml; glossary sources lost docs/adr/** (a document is not code). T10: docs/README.md rewritten as the map (policy rules kept, paths updated, front-matter rule added), docs/adr/README.md renumbering note (review advisory R2-001), open-questions "Documentation not written yet" (nfr, config, errors, runbooks), every `verified` set to 7ce0f88. Checks: skill docs-check "144 document(s), all current at 7ce0f88"; relative-link check 0 broken.
 - L17. User answer on native review of the rest: "Review the slices that touch code or CI" — T3 (88abce6..9d65d81), T4 plus gitleaks (1cd2945..e4d4ef2); docs-only commits go unreviewed.
 - L18. Native review results: T3 slice (88abce6..9d65d81) assessed medium and not due ("under_budget"), so no review started. T4+gitleaks slice (1cd2945..e4d4ef2) stopped at START with `lens_context_budget_exceeded` (no authority created): reviewing it needs smaller commits, which means rewriting 5b5d636 and updating the gitleaks fingerprint — left to the user. Temporary review worktrees removed.
+- L19. User: "Si haz split y si puedes borrar el script". Stray script deleted. 5b5d636 split into 10 commits (465d959..4888585): one per moved area, then one for every reference rewrite; the final tree equals 5b5d636's. The later commits were replayed (new hashes: 3f9b161 gitleaks, f6ec006 front matter, dba8480 glossary and C4, 9f0c95f README map). The gitleaks fingerprints now name d8219c7 (the commit that adds docs/security/data-classification.md), lines 68 and 158 checked. `verified:` moved from 7ce0f88 to its replay dba8480. Old history kept on local branch backup/architecture-docs-layout-pre-split.

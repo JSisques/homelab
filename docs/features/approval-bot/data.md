@@ -6,7 +6,7 @@ sources:
   - network/approval-bot/src/approval_bot/access_log.py
   - platform/roles/approval_bot/templates/approval-bot.service.j2
   - platform/roles/squid/templates/squid.conf.j2
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 

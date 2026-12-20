@@ -4,7 +4,7 @@ owner: TBD
 sources:
   - control/agent/src/deploy_agent/**
   - control/files/deploy-agent.service
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 

@@ -3,7 +3,7 @@ title: "ADR-0092: Proxmox Backup Server runs in a VM of `storage`, installed una
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0092: Proxmox Backup Server runs in a VM of `storage`, installed unattended, with its datastore on the NAS

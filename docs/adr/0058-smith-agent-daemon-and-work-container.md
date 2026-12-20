@@ -3,7 +3,7 @@ title: "ADR-0058: The issue-to-pull-request agent is smith, written in this repo
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0058: The issue-to-pull-request agent is smith, written in this repository, with a daemon and a disposable work container

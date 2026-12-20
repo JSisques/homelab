@@ -3,7 +3,7 @@ title: "ADR-0009: Roll forward instead of rollback"
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0009: Roll forward instead of rollback

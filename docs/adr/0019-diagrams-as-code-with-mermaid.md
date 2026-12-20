@@ -3,7 +3,7 @@ title: "ADR-0019: Diagrams as code with Mermaid"
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0019: Diagrams as code with Mermaid

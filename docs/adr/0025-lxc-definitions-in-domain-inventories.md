@@ -3,7 +3,7 @@ title: "ADR-0025: LXC definitions live in one inventory file per domain"
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0025: LXC definitions live in one inventory file per domain

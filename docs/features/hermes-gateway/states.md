@@ -3,7 +3,7 @@ title: Hermes gateway — states
 owner: TBD
 sources:
   - ai/hermes-gateway/src/hermes_gateway/plans.py
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 

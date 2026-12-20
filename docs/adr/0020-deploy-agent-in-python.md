@@ -3,7 +3,7 @@ title: "ADR-0020: Deploy agent in Python, run by a systemd timer"
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0020: Deploy agent in Python, run by a systemd timer

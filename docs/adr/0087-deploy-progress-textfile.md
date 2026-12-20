@@ -3,7 +3,7 @@ title: "ADR-0087: The agent writes its progress to deploy-progress.prom at every
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0087: The agent writes its progress to deploy-progress.prom at every step of a deploy

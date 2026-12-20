@@ -3,7 +3,7 @@ title: "ADR-0097: One shared playbook deploys the Compose project of every LXC"
 owner: TBD
 sources:
   - TBD
-verified: 7ce0f88
+verified: dba8480
 status: current
 ---
 # ADR-0097: One shared playbook deploys the Compose project of every LXC
