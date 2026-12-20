@@ -6,7 +6,7 @@
 # upstream of AdGuard Home and resolves no name under homelab.jsisques.net.
 #
 # A change here reaches a replica that already has a configuration only
-# after that configuration is deleted (docs/domains/network.md#replica).
+# after that configuration is deleted (docs/operations/network.md#replica).
 http:
   # The web interface and the API adguard-home-sync uses. Reachable only from
   # the LAN and the VPN (ADR-0010).
@@ -20,7 +20,7 @@ dns:
     - 0.0.0.0
   port: 53
 # To the container's output, which Docker sends to the journal and Alloy to
-# Loki (docs/domains/platform.md#grafana-alloy). Without this section
+# Loki (docs/architecture/deployment.md#grafana-alloy). Without this section
 # AdGuard Home logs an error at every start.
 log:
   enabled: true

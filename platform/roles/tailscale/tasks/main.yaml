@@ -124,7 +124,7 @@
       tag:subnet-router in the Tailscale admin console (Settings, Keys,
       Generate auth key), and set it as TAILSCALE_AUTH_KEY in the .env of the
       control LXC before the deploy
-      (docs/domains/network.md#tailscale). The key is spent once it has
+      (docs/operations/network.md#tailscale). The key is spent once it has
       joined: a rejoin after a logout or a removal needs a new one.
   when: tailscale_must_join and (lookup('ansible.builtin.env', 'TAILSCALE_AUTH_KEY') | trim | length == 0)
 

@@ -1,7 +1,7 @@
 # The VMs of the storage domain, created empty by OpenTofu with the VM base
 # module (ADR-0092). The same shape and checks as an lxc.yaml: the name,
 # address and VMID unique across every lxc.yaml and vm.yaml, and the VMID
-# the last octet of the address (ADR-0022). See docs/domains/platform.md.
+# the last octet of the address (ADR-0022). See docs/architecture/deployment.md.
 all:
   hosts:
     # Proxmox Backup Server (ADR-0092), installed from its ISO by issue #285:

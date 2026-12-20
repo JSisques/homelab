@@ -5,7 +5,7 @@
 # Installed by the hermes role.
 [Unit]
 Description=Dump the Hindsight database into the Hermes data directory, every night
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#hermes-backup
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/operations/ai.md#hermes-backup
 
 [Timer]
 OnCalendar=*-*-* 02:15:00

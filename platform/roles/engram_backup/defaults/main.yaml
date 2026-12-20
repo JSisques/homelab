@@ -7,7 +7,7 @@
 engram_backup_recipient: ""
 
 # The bucket and its region, made by hand with ai/backup-bucket/
-# (docs/domains/ai.md#create-the-backup-bucket).
+# (docs/operations/ai.md#create-the-backup-bucket).
 engram_backup_bucket: jsisques-homelab-engram-backup
 engram_backup_region: eu-south-2
 

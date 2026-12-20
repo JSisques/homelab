@@ -1,7 +1,7 @@
 // Grafana Alloy on every LXC and on the Proxmox host (ADR-0005, ADR-0048),
 // from the platform Alloy role. It ships the systemd journal to Loki, and
 // Prometheus, in the monitoring LXC, scrapes these metrics (see
-// docs/domains/monitoring.md):
+// docs/operations/observability.md):
 // http://<address>:12345/api/v0/component/prometheus.exporter.unix.system/metrics
 
 // System metrics of the machine, plus every *.prom file in the textfile
@@ -41,7 +41,7 @@ loki.relabel "journal" {
   }
 }
 
-// Loki in the monitoring LXC (docs/domains/monitoring.md#loki). While it is
+// Loki in the monitoring LXC (docs/operations/observability.md#loki). While it is
 // unreachable, Alloy retries each batch for a few minutes and then drops it;
 // the lines stay in the local journal.
 loki.write "monitoring" {

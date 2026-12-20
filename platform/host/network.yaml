@@ -1,7 +1,7 @@
 # The host network bridge vmbr0 (ADR-0015). Changing it cuts the network of
 # everything on the host, the deploy agent included, so this playbook is not
 # part of host.yaml: the owner runs it by hand, with console access, as
-# docs/domains/platform.md describes. A second run reports no changes.
+# docs/architecture/deployment.md describes. A second run reports no changes.
 - name: Configure the Proxmox host network bridge
   hosts: pve
   gather_facts: false

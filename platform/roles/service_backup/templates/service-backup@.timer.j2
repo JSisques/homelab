@@ -6,7 +6,7 @@
 # alert (26 hours) fires only when runs fail, not for one missed slot.
 [Unit]
 Description=Back up the data of the LXC to %i, every day
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/storage.md#service-backups
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/operations/backups.md#service-backups
 
 [Timer]
 OnCalendar={{ service_backup_schedule }}

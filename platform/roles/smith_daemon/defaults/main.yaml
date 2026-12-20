@@ -12,7 +12,7 @@ smith_daemon_secrets: /opt/services/.secrets
 smith_daemon_owner: JSisques
 
 # The Client ID of the work app, jsisques-smith. Not a secret
-# (docs/domains/ai.md#create-the-github-apps).
+# (docs/security/data-classification.md#create-the-github-apps).
 smith_daemon_client_id: Iv23libDuy8tPAEXmGXi # gitleaks:allow: Client IDs are public
 
 # Seconds between polls while idle (ADR-0030).

@@ -112,7 +112,7 @@
       The certificate of Proxmox Backup Server has the fingerprint {{ pbs_fingerprint }},
       but service_backup_pbs_fingerprint in platform/roles/service_backup/defaults/main.yaml
       is '{{ service_backup_pbs_fingerprint }}': set it to the server's, or no service can
-      back up to it (docs/domains/storage.md#service-backups)
+      back up to it (docs/operations/backups.md#service-backups)
     quiet: true
   vars:
     pbs_fingerprint: "{{ pbs_cert.stdout.split('=')[-1] | trim | lower }}"
@@ -125,5 +125,5 @@
     msg: >-
       Set service_backup_pbs_fingerprint in platform/roles/service_backup/defaults/main.yaml
       to {{ pbs_cert.stdout.split('=')[-1] | trim | lower }}, so the LXC back up to
-      Proxmox Backup Server (docs/domains/storage.md#service-backups)
+      Proxmox Backup Server (docs/operations/backups.md#service-backups)
   when: service_backup_pbs_fingerprint | length == 0

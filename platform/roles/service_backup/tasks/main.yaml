@@ -22,7 +22,7 @@
       {{ inventory_hostname }} lists the service_backup role without a valid
       service_backup_recipient, the age1... public key, or service_backup_paths,
       a list of absolute paths without spaces; or service_backup_pbs_fingerprint
-      is not a SHA-256 fingerprint (ADR-0099, docs/domains/storage.md#service-backups)
+      is not a SHA-256 fingerprint (ADR-0099, docs/operations/backups.md#service-backups)
     quiet: true
 
 # Ansible runs with every key of the .env in its environment (ADR-0042).

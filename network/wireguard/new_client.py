@@ -5,7 +5,7 @@ Usage: python3 network/wireguard/new_client.py NAME ADDRESS
 
 Run it on a trusted machine, never in the CI: it prints the client's private
 key. It needs `wg` (the wireguard-tools package) and `qrencode` on the PATH;
-docs/domains/network.md#wireguard shows how to run it in a container.
+docs/operations/network.md#wireguard shows how to run it in a container.
 
 It prints, in this order:
 

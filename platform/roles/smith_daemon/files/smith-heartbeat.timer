@@ -4,7 +4,7 @@
 # smith_daemon role.
 [Unit]
 Description=Publish smith's heartbeat, every minute
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#heartbeat
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/features/smith-daemon/operations.md#heartbeat
 
 [Timer]
 OnCalendar=minutely

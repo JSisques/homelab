@@ -3,7 +3,7 @@
 # (ADR-0002), the egress proxy, the Tailscale subnet router, the WireGuard
 # VPN server, and the shared Traefik. Addresses, VMIDs and sizes are fixed by
 # ADR-0060, ADR-0061, ADR-0082, ADR-0083 and ADR-0084. See
-# docs/domains/network.md.
+# docs/operations/network.md.
 all:
   hosts:
     # The primary: its configuration comes from Git on every start.
@@ -13,7 +13,7 @@ all:
       cores: 1
       memory: 512
       disk: 8
-      # Read by AdGuard Home (docs/domains/network.md#admin-user).
+      # Read by AdGuard Home (docs/security/auth.md#admin-user-1).
       secrets:
         - ADGUARD_ADMIN_PASSWORD_HASH
     # The replica, kept a copy of the primary by adguard-home-sync.
@@ -24,7 +24,7 @@ all:
       memory: 512
       disk: 8
       # Read by AdGuard Home, and the password also by adguard-home-sync
-      # (docs/domains/network.md#admin-user).
+      # (docs/security/auth.md#admin-user-1).
       secrets:
         - ADGUARD_ADMIN_PASSWORD
         - ADGUARD_ADMIN_PASSWORD_HASH
@@ -40,7 +40,7 @@ all:
       lxc_roles:
         - squid
         - approval_bot
-      # Read by the approval bot (docs/domains/network.md#approval-bot). Only
+      # Read by the approval bot (docs/features/approval-bot/operations.md#approval-bot). Only
       # this LXC holds them (ADR-0035).
       secrets:
         - EGRESS_APPROVAL_TELEGRAM_BOT_TOKEN
@@ -56,7 +56,7 @@ all:
         - name: smith
           ip: 192.168.0.207
           temporary: true
-          # The permanent allowlist (docs/domains/network.md#allowlists). A
+          # The permanent allowlist (docs/security/threat-model.md#allowlists). A
           # domain needed only for a while is approved from Telegram instead
           # (#146).
           allowlist:
@@ -175,7 +175,7 @@ all:
       lxc_roles:
         - tailscale
       # The pre-authorized, single-use key with tag:subnet-router the role
-      # joins the tailnet with once (docs/domains/network.md#tailscale). Only
+      # joins the tailnet with once (docs/operations/network.md#tailscale). Only
       # this LXC holds it (ADR-0034).
       secrets:
         - TAILSCALE_AUTH_KEY
@@ -262,7 +262,7 @@ all:
       # the domain, a missing title, a route shown on homepage without its
       # category, icon or description, or a backend that skips TLS
       # verification without the mark (network/routes/routes_check.py). See
-      # docs/domains/network.md#routes.
+      # docs/operations/network.md#routes.
       routes:
         - name: grafana.homelab.jsisques.net
           title: Grafana via Traefik

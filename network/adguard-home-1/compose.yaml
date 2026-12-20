@@ -1,7 +1,7 @@
 # The services of the adguard-home-1 LXC, the primary AdGuard Home (ADR-0060),
 # deployed to /opt/services/ by platform/services.yaml (ADR-0097). Its limits
 # fit inside the 1 core and 512 MiB of the LXC (ADR-0002), and it restarts
-# unless stopped (ADR-0052). See docs/domains/network.md.
+# unless stopped (ADR-0052). See docs/operations/network.md.
 services:
   adguard-home:
     image: adguard/adguardhome:v1.0.0

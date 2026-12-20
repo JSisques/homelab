@@ -4,7 +4,7 @@
 # platform/host/host.yaml.
 [Unit]
 Description=Host reboot maintenance window, Saturday at 04:00
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/platform.md#host-reboot-window
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/operations/deploy-and-rollback.md#host-reboot-window
 
 [Timer]
 OnCalendar=Sat *-*-* 04:00:00

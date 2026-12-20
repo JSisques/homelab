@@ -13,7 +13,7 @@ service_backup_paths: []
 service_backup_recipient: ""
 
 # The bucket and its region, made by hand with storage/backup-bucket/
-# (docs/domains/storage.md#create-the-service-backup-bucket).
+# (docs/operations/backups.md#create-the-service-backup-bucket).
 service_backup_bucket: jsisques-homelab-service-backup
 service_backup_region: eu-south-2
 
@@ -27,7 +27,7 @@ service_backup_pbs_repository: "{{ service_backup_pbs_user }}@192.168.0.211:nas"
 # the client trusts this one and no other. While empty, as before the server
 # is installed, the copy to it does not run and pbs.yaml prints the server's;
 # once set, pbs.yaml stops the deploy when the server's differs, after it is
-# installed again (docs/domains/storage.md#service-backups).
+# installed again (docs/operations/backups.md#service-backups).
 service_backup_pbs_fingerprint: ""
 
 # When the timers start a backup, as a systemd calendar event, in the time

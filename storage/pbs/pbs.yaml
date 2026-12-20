@@ -1,5 +1,5 @@
 # Configuration of Proxmox Backup Server, the VM pbs (ADR-0099, ADR-0092),
-# after its unattended installation (docs/domains/storage.md). Every task is
+# after its unattended installation (docs/operations/backups.md). Every task is
 # idempotent: a second run reports no changes. The deploy agent runs it on
 # every release; until the VM is installed it ends without a change.
 - name: Configure Proxmox Backup Server

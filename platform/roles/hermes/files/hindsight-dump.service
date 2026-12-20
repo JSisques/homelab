@@ -4,7 +4,7 @@
 # role.
 [Unit]
 Description=Dump the Hindsight database of Hermes for the backups
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#hermes-backup
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/operations/ai.md#hermes-backup
 After=docker.service
 
 [Service]

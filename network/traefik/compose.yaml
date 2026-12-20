@@ -9,7 +9,7 @@
 # Docker socket, since the routed backends live in other LXC containers. The
 # limits of the two fit the 1 core and 1024 MiB of the LXC (ADR-0002), and
 # every service restarts unless stopped (ADR-0052). See
-# docs/domains/network.md#traefik.
+# docs/operations/network.md#traefik.
 services:
   traefik:
     image: traefik:v3.8.0

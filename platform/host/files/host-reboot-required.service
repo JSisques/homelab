@@ -3,7 +3,7 @@
 # platform/host/host.yaml.
 [Unit]
 Description=Publish whether the Proxmox host needs a reboot
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/platform.md#host-reboot-window
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/operations/deploy-and-rollback.md#host-reboot-window
 
 [Service]
 Type=oneshot

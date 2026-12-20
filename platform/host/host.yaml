@@ -89,7 +89,7 @@
     # The NAS (ADR-0022) as Proxmox storage: Proxmox keeps the password in
     # /etc/pve/priv/storage/nas.pw, mounts the share at /mnt/pve/nas, and
     # mounts it again after every boot. A password change is not applied
-    # here; see docs/domains/platform.md.
+    # here; see docs/architecture/deployment.md.
     # Read-only, so it also runs with --check.
     - name: Check whether the NAS storage exists
       ansible.builtin.command: pvesm status --storage nas
