@@ -5,7 +5,7 @@ sources:
   - control/**
   - platform/host/**
   - scripts/bootstrap.sh
-verified: 36a6566
+verified: b3b6b1b
 status: current
 ---
 

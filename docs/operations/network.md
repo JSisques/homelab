@@ -3,7 +3,7 @@ title: Network
 owner: TBD
 sources:
   - network/**
-verified: 36a6566
+verified: b3b6b1b
 status: current
 ---
 
