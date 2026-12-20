@@ -16,11 +16,11 @@ Branch `docs/architecture-docs-layout`, from `main` (50c8399).
 | ID | Specs | Task | Route | Commit |
 |----|-------|------|-------|--------|
 | T1 | S2, S4 | Map: section → target file, external references to `docs/` paths, which duplicate ADR is later | explore | — (done, L6) |
-| T2 | S4 | Renumber the later duplicate ADRs and fix links (repo-wide, per L5/L6) | worker | |
-| T3 | S2 | Move `docs/decisions/` to `docs/adr/` and fix links | inline | |
+| T2 | S4 | Renumber the later duplicate ADRs and fix links (repo-wide, per L5/L6) | inline (worker timed out) | 88abce6 |
+| T3 | S2 | Move `docs/decisions/` to `docs/adr/` and fix links | inline | 9d65d81 |
 | T4 | S2, S5 | Split `architecture.md`, `domains.md`, `domains/*.md`, `repository.md` into the new tree, with front matter | writers | |
 | T5 | S1, S5 | Glossary, C4 context and containers | inline | |
-| T6 | S3 | `features/deploy-agent/` | writer | |
+| T6 | S3 | `features/deploy-agent/` | writer | (next commit) |
 | T7 | S3 | `features/smith-daemon/` | writer | |
 | T8 | S3 | `features/hermes-gateway/` | writer | |
 | T9 | S3 | `features/approval-bot/` | writer | |
@@ -34,3 +34,5 @@ Branch `docs/architecture-docs-layout`, from `main` (50c8399).
 - L5. User answer on references outside docs/: "Update everything, deployed files included" (systemd Documentation= URLs, ci.yml messages, changed-areas-test.sh fixture, README/ROADMAP, ADR comments in compose/yaml/Dockerfile/py/tf).
 - L6. T1 result: later duplicates confirmed by `git log --diff-filter=A`: 0048-one-playbook (2026-11-30 vs alloy 2026-11-29) -> 0097; 0090-release-5 (2026-12-13 vs smith-checks 2026-12-11) -> 0098; 0091-service-data-backups (2026-12-13 vs playwright 2026-12-12) -> 0099. Textual `ADR-0048` that mean Alloy stay (platform/roles/alloy/**, platform/roles/base/tasks/main.yaml:164, platform/host/host.yaml:170,185,248, platform/host/files/host-reboot-required.service, maintenance-reboot.sh, control/agent/tests/test_maintenance_reboot.py, docs/domains/platform.md:116,163,659, ADR-0046). Textual `ADR-0091` that mean Playwright stay (ai/smith/work-container/Dockerfile, ci.yml:1851,1869,1961, ADR-0077, decisions/README 0077 row). Textual `ADR-0090` meaning smith-checks stay (ADR-0078, decisions/README 0069/0078 rows). `.gitleaksignore` fingerprint `docs/domains/ai.md:...:350` (GitHub App Client ID) needs a new fingerprint line once that text moves. Extra target files proposed: operations/observability.md (monitoring.md + 'Knowing that it works'), operations/backups.md (storage.md), operations/post-release-checks.md + post-release-checks/<version>/, features/engram/ (Engram LXC), keep docs/open-questions.md.
 - L3. Branched from `main` (50c8399), not from the unmerged `feat/328-plan-summary-budget`; the hermes-gateway feature docs describe `main`.
+- L7. Local subagent model (`llama.cpp/qwen4-35b-a3b`) failed or stalled with 4-5 concurrent agents (2 start failures, 2 timeouts); hypothesis: it serves about 3 at once. T2 done inline (88abce6), T3 inline (9d65d81): 598 replacements of `decisions/` in 18 files, relative-link check of every tracked .md: 0 broken outside in-progress docs/features. Slice boundary: T2+T3 are one ~1,100-line review slice (mostly mechanical renames); T4 starts the next.
+- L8. T6 done. Glossary terms for T5: held release (release.py:PENDING_VERSION_FILE, ADR-0008/0040); deploy lock (deploy.py:deploy_lock, ADR-0016/0042); plan guard (deploy.py:destructive_changes, shrunk_disks, ADR-0024/0051); changed container (health.py:_changed, ADR-0043). Findings in features/deploy-agent/states.md: pending-version not cleared on the not-on-origin/main path; record_pending not atomic; metrics not published when run() raises. features/deploy-agent/README.md mentions docs/domains/control.md as prose: re-point after T4. All feature docs carry verified: 50c8399; set to final HEAD in T10.
