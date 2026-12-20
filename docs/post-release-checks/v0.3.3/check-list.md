@@ -1,6 +1,6 @@
 # Post-release checks: v0.3.3
 
-Checks of the change that shipped in v0.3.3, [#196](https://github.com/JSisques/homelab/pull/196) ([ADR-0074](../../decisions/0074-smith-commits-as-the-owner-on-conventional-branches.md)). Archived on 2026-12-03, at the owner's request, before they were run: the owner reviews them on 2026-12-04 and ticks the items that pass. The checks of the earlier releases are in [v0.3.0](../v0.3.0/check-list.md), [v0.3.1](../v0.3.1/check-list.md) and [v0.3.2](../v0.3.2/check-list.md).
+Checks of the change that shipped in v0.3.3, [#196](https://github.com/JSisques/homelab/pull/196) ([ADR-0074](../../adr/0074-smith-commits-as-the-owner-on-conventional-branches.md)). Archived on 2026-12-03, at the owner's request, before they were run: the owner reviews them on 2026-12-04 and ticks the items that pass. The checks of the earlier releases are in [v0.3.0](../v0.3.0/check-list.md), [v0.3.1](../v0.3.1/check-list.md) and [v0.3.2](../v0.3.2/check-list.md).
 
 To check it, the work of `agent-radar#9` and `skills#34`, first done on `smith/9` and `smith/34`, is asked for again. Their pull requests (`agent-radar#19`, `skills#35`) were closed and their branches deleted, and the same text was opened as `agent-radar#21` and `skills#37`, labelled `smith` once v0.3.3 was deployed: a closed pull request of smith still stops its issue from being taken again, which [#203](https://github.com/JSisques/homelab/issues/203) is to change.
 

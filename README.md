@@ -27,7 +27,7 @@ The rest of the catalog (`media`, `tools`, `automation`, `storage` and `games`) 
 If the server dies, two things bring the whole homelab back:
 
 1. This repository: all code and configuration.
-2. The `.env` file: every secret, kept outside the repository ([ADR-0006](docs/decisions/0006-secrets-management.md)). [`.env.example`](.env.example) lists every key with an empty value.
+2. The `.env` file: every secret, kept outside the repository ([ADR-0006](docs/adr/0006-secrets-management.md)). [`.env.example`](.env.example) lists every key with an empty value.
 
 The OpenTofu state lives encrypted in AWS S3, so it survives the server too.
 
@@ -73,7 +73,7 @@ Every pull request runs [CI](.github/workflows/ci.yml): gitleaks, actionlint, sh
 
 ## Documentation
 
-Start at [docs/README.md](docs/README.md). Every decision has its ADR in [docs/decisions/](docs/decisions/README.md); what is still undecided is in [docs/open-questions.md](docs/open-questions.md).
+Start at [docs/README.md](docs/README.md). Every decision has its ADR in [docs/adr/](docs/adr/README.md); what is still undecided is in [docs/open-questions.md](docs/open-questions.md).
 
 ## License
 

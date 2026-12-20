@@ -1,10 +1,10 @@
 # Platform
 
-The ground every domain stands on ([ADR-0017](../decisions/0017-platform-includes-the-host.md)). This document covers what is built so far.
+The ground every domain stands on ([ADR-0017](../adr/0017-platform-includes-the-host.md)). This document covers what is built so far.
 
 ## Proxmox host installation
 
-The host is installed unattended from a USB stick: the Proxmox VE ISO with an `answer.toml` embedded by `proxmox-auto-install-assistant prepare-iso` ([ADR-0015](../decisions/0015-automated-proxmox-host.md)).
+The host is installed unattended from a USB stick: the Proxmox VE ISO with an `answer.toml` embedded by `proxmox-auto-install-assistant prepare-iso` ([ADR-0015](../adr/0015-automated-proxmox-host.md)).
 
 | File | Contents |
 |------|----------|
@@ -14,11 +14,11 @@ The host is installed unattended from a USB stick: the Proxmox VE ISO with an `a
 | Setting | Value | Decided by |
 |---------|-------|------------|
 | Proxmox VE | `9.3-1`, the latest ISO on 2026-11-29. Not tracked by Renovate: a newer ISO means changing the version and checksum in this document | |
-| FQDN | `pve.home.arpa`. `home.arpa` is reserved for home networks (RFC 8375); services are named under `homelab.jsisques.net` ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) | Owner, 2026-11-29 |
+| FQDN | `pve.home.arpa`. `home.arpa` is reserved for home networks (RFC 8375); services are named under `homelab.jsisques.net` ([ADR-0056](../adr/0056-internal-domain-and-tls.md)) | Owner, 2026-11-29 |
 | Locale | Keyboard `es`, country `es`, time zone `Europe/Madrid` | Owner, 2026-11-29 |
-| Network | `192.168.0.200/24`, gateway and DNS `192.168.0.1`, on the network card whose MAC address is `PROXMOX_NIC_MAC` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
+| Network | `192.168.0.200/24`, gateway and DNS `192.168.0.1`, on the network card whose MAC address is `PROXMOX_NIC_MAC` | [ADR-0022](../adr/0022-ip-addressing-plan.md) |
 | Disk | `ext4` on LVM-thin, on the disk whose serial (`ID_SERIAL_SHORT`) is `PROXMOX_DISK_SERIAL`. No other disk can match, so no other disk is wiped | Owner, 2026-11-29 |
-| Root password | Only its SHA-512 crypt hash (`root-password-hashed`) reaches the answer file and the ISO | [ADR-0006](../decisions/0006-secrets-management.md) |
+| Root password | Only its SHA-512 crypt hash (`root-password-hashed`) reaches the answer file and the ISO | [ADR-0006](../adr/0006-secrets-management.md) |
 | After installing | The server powers off (`reboot-mode = "power-off"`), so it cannot boot the USB stick again and start a second installation | |
 
 ### `.env` keys
@@ -98,7 +98,7 @@ Remove-Item platform/host/proxmox-ve_9.3-1-auto-from-iso.iso, platform/host/answ
 
 ## Proxmox host configuration
 
-Ansible configures the installed host instead of the community `post-pve-install` script ([ADR-0015](../decisions/0015-automated-proxmox-host.md)). No step asks a question, and a second run reports no changes.
+Ansible configures the installed host instead of the community `post-pve-install` script ([ADR-0015](../adr/0015-automated-proxmox-host.md)). No step asks a question, and a second run reports no changes.
 
 | File | Contents |
 |------|----------|
@@ -112,13 +112,13 @@ Ansible configures the installed host instead of the community `post-pve-install
 | Enterprise repositories disabled | `pve-enterprise.sources` and `ceph.sources` get `Enabled: false`. Without a subscription, `apt update` fails on them with `401 Unauthorized` |
 | No-subscription repository enabled | `proxmox.sources`, with `pve-no-subscription` for Debian `trixie` |
 | Subscription notice removed | The script is installed as `/usr/local/bin/remove-subscription-notice` and runs after every package change, through `/etc/apt/apt.conf.d/no-subscription-notice`, since an upgrade of the interface packages restores the notice. Reload the browser page without its cache to see the change |
-| Package updates | `apt dist-upgrade`, keeping the current configuration files. The host never reboots here, only in the [maintenance window](#host-reboot-window) ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)) |
-| Grafana Alloy | The [Alloy role](#grafana-alloy), the same as every LXC: the host's system metrics on `http://192.168.0.200:12345/api/v0/component/prometheus.exporter.unix.system/metrics`, and its own textfile directory. The base role is not used, since it also installs Docker and is written for LXC ([ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). The run fails unless the endpoint serves system metrics |
+| Package updates | `apt dist-upgrade`, keeping the current configuration files. The host never reboots here, only in the [maintenance window](#host-reboot-window) ([ADR-0016](../adr/0016-host-reboot-maintenance-window.md)) |
+| Grafana Alloy | The [Alloy role](#grafana-alloy), the same as every LXC: the host's system metrics on `http://192.168.0.200:12345/api/v0/component/prometheus.exporter.unix.system/metrics`, and its own textfile directory. The base role is not used, since it also installs Docker and is written for LXC ([ADR-0048](../adr/0048-alloy-on-the-host-serves-host-reboot-required.md)). The run fails unless the endpoint serves system metrics |
 | Reboot window | The script and timers of the [host reboot window](#host-reboot-window). Only the timers are started. The `host.prom` that ADR-0046 wrote in CT `201` is removed, when CT `201` is running |
-| NAS mounted | The SMB share `homelab` on `192.168.0.111` ([ADR-0022](../decisions/0022-ip-addressing-plan.md)) is added as the Proxmox storage `nas`, with content `backup`. Proxmox mounts it at `/mnt/pve/nas` and mounts it again after every boot. The password is kept in `/etc/pve/priv/storage/nas.pw`, readable only by `root`, and never in the repository |
-| LXC template downloaded | `debian-13-standard_13.6-1_amd64.tar.zst` ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)) is downloaded to the `local` storage with `pveam`, which checks it against the signed Proxmox index. It runs only while the template is missing. See [LXC base module](#lxc-base-module) |
-| WireGuard module loaded | `/etc/modules-load.d/wireguard.conf` loads the `wireguard` kernel module at every boot, and the run loads it now if it is not loaded yet: the `wireguard` LXC needs it and, unprivileged, cannot load it itself ([WireGuard](network.md#wireguard), [ADR-0083](../decisions/0083-admin-wireguard-vpn-configured-from-git.md)) |
-| Datacenter firewall on | `pvesh set /cluster/firewall/options --enable 1 --policy_in ACCEPT --policy_out ACCEPT`, and the host's own firewall off, with `pvesh set /nodes/pve/firewall/options --enable 0`, each only when it differs. Only an LXC that declares a [firewall](#firewall) is filtered ([ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md)) |
+| NAS mounted | The SMB share `homelab` on `192.168.0.111` ([ADR-0022](../adr/0022-ip-addressing-plan.md)) is added as the Proxmox storage `nas`, with content `backup`. Proxmox mounts it at `/mnt/pve/nas` and mounts it again after every boot. The password is kept in `/etc/pve/priv/storage/nas.pw`, readable only by `root`, and never in the repository |
+| LXC template downloaded | `debian-13-standard_13.6-1_amd64.tar.zst` ([ADR-0028](../adr/0028-bpg-provider-and-debian-13.md)) is downloaded to the `local` storage with `pveam`, which checks it against the signed Proxmox index. It runs only while the template is missing. See [LXC base module](#lxc-base-module) |
+| WireGuard module loaded | `/etc/modules-load.d/wireguard.conf` loads the `wireguard` kernel module at every boot, and the run loads it now if it is not loaded yet: the `wireguard` LXC needs it and, unprivileged, cannot load it itself ([WireGuard](network.md#wireguard), [ADR-0083](../adr/0083-admin-wireguard-vpn-configured-from-git.md)) |
+| Datacenter firewall on | `pvesh set /cluster/firewall/options --enable 1 --policy_in ACCEPT --policy_out ACCEPT`, and the host's own firewall off, with `pvesh set /nodes/pve/firewall/options --enable 0`, each only when it differs. Only an LXC that declares a [firewall](#firewall) is filtered ([ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md)) |
 
 ### `.env` keys
 
@@ -160,7 +160,7 @@ docker volume rm homelab-ssh
 
 ## Host reboot window
 
-The host installs updates without rebooting, and reboots only on **Saturday at 04:00**, only if an update requires it, and never while a deploy runs ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md), [ADR-0046](../decisions/0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md), [ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). [Configure the host](#configure-the-host) installs it, and the deploy agent keeps it up to date with every release that changes it.
+The host installs updates without rebooting, and reboots only on **Saturday at 04:00**, only if an update requires it, and never while a deploy runs ([ADR-0016](../adr/0016-host-reboot-maintenance-window.md), [ADR-0046](../adr/0046-reboot-window-runs-on-the-host-and-pauses-the-agent.md), [ADR-0048](../adr/0048-alloy-on-the-host-serves-host-reboot-required.md)). [Configure the host](#configure-the-host) installs it, and the deploy agent keeps it up to date with every release that changes it.
 
 | File on the host | From | Contents |
 |------------------|------|----------|
@@ -232,11 +232,11 @@ The bridge `vmbr0` is defined in [`platform/host/templates/interfaces.j2`](../..
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Bridge | `vmbr0`, `192.168.0.200/24`, gateway `192.168.0.1`, STP off, forward delay `0`, the same values the installer writes | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
+| Bridge | `vmbr0`, `192.168.0.200/24`, gateway `192.168.0.1`, STP off, forward delay `0`, the same values the installer writes | [ADR-0022](../adr/0022-ip-addressing-plan.md) |
 | Bridge port | The network card whose MAC address is `PROXMOX_NIC_MAC`, the key the ISO already uses. The run stops before any change unless exactly one physical card has it | |
-| Who applies it | The owner, by hand, with console access. Changing the bridge cuts the network of the host and of every LXC, the deploy agent included, so `network.yaml` is not part of `host.yaml` | [ADR-0015](../decisions/0015-automated-proxmox-host.md) |
+| Who applies it | The owner, by hand, with console access. Changing the bridge cuts the network of the host and of every LXC, the deploy agent included, so `network.yaml` is not part of `host.yaml` | [ADR-0015](../adr/0015-automated-proxmox-host.md) |
 
-The file is owned by the repository: a bridge change made in the web interface (**System > Network**) is overwritten by the next run. The web interface keeps unapplied changes in `/etc/network/interfaces.new` and applies them at the next boot, so the run stops before any change while that file exists. A change to `interfaces.j2` is a breaking change, `feat!:` ([ADR-0008](../decisions/0008-release-versioning.md)).
+The file is owned by the repository: a bridge change made in the web interface (**System > Network**) is overwritten by the next run. The web interface keeps unapplied changes in `/etc/network/interfaces.new` and applies them at the next boot, so the run stops before any change while that file exists. A change to `interfaces.j2` is a breaking change, `feat!:` ([ADR-0008](../adr/0008-release-versioning.md)).
 
 ### Apply a bridge change
 
@@ -280,7 +280,7 @@ Then revert the change in the repository, so the next run does not write it agai
 
 ## OpenTofu foundation
 
-One root module and one state for the whole homelab ([ADR-0026](../decisions/0026-single-opentofu-state.md)), at the repository root ([ADR-0036](../decisions/0036-opentofu-root-module-at-repository-root.md)).
+One root module and one state for the whole homelab ([ADR-0026](../adr/0026-single-opentofu-state.md)), at the repository root ([ADR-0036](../adr/0036-opentofu-root-module-at-repository-root.md)).
 
 | File | Contents |
 |------|----------|
@@ -291,17 +291,17 @@ One root module and one state for the whole homelab ([ADR-0026](../decisions/002
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Provider | `bpg/proxmox`, exactly `0.124.0`, the latest release on 2026-11-29 | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md) |
-| OpenTofu | `1.10.0` or later; CI uses `1.13.10` | [ADR-0018](../decisions/0018-state-bucket-on-aws-s3.md) |
-| State | `s3://jsisques-homelab-tofu-state/homelab.tfstate`, region `eu-south-2` | [ADR-0018](../decisions/0018-state-bucket-on-aws-s3.md) |
-| Lock | `use_lockfile = true`: a `homelab.tfstate.tflock` object next to the state | [ADR-0018](../decisions/0018-state-bucket-on-aws-s3.md) |
-| Encryption | `pbkdf2` key provider and `aes_gcm` method, enforced for the state and saved plans | [ADR-0007](../decisions/0007-encrypted-remote-state.md) |
-| Proxmox API | `https://192.168.0.200:8006/`, self-signed certificate accepted (`insecure = true`). Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)); the host keeps its self-signed one | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
-| Tailscale API | The `tailscale/tailscale` provider, exactly `0.30.0`, pinned like `bpg/proxmox`. It authenticates with the OAuth client of `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET`, and manages the tailnet policy and the split DNS ([network.md](network.md#tailscale)) | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md), [ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md) |
+| Provider | `bpg/proxmox`, exactly `0.124.0`, the latest release on 2026-11-29 | [ADR-0028](../adr/0028-bpg-provider-and-debian-13.md) |
+| OpenTofu | `1.10.0` or later; CI uses `1.13.10` | [ADR-0018](../adr/0018-state-bucket-on-aws-s3.md) |
+| State | `s3://jsisques-homelab-tofu-state/homelab.tfstate`, region `eu-south-2` | [ADR-0018](../adr/0018-state-bucket-on-aws-s3.md) |
+| Lock | `use_lockfile = true`: a `homelab.tfstate.tflock` object next to the state | [ADR-0018](../adr/0018-state-bucket-on-aws-s3.md) |
+| Encryption | `pbkdf2` key provider and `aes_gcm` method, enforced for the state and saved plans | [ADR-0007](../adr/0007-encrypted-remote-state.md) |
+| Proxmox API | `https://192.168.0.200:8006/`, self-signed certificate accepted (`insecure = true`). Certificates for service names come with the `network` domain ([ADR-0056](../adr/0056-internal-domain-and-tls.md)); the host keeps its self-signed one | [ADR-0022](../adr/0022-ip-addressing-plan.md) |
+| Tailscale API | The `tailscale/tailscale` provider, exactly `0.30.0`, pinned like `bpg/proxmox`. It authenticates with the OAuth client of `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET`, and manages the tailnet policy and the split DNS ([network.md](network.md#tailscale)) | [ADR-0028](../adr/0028-bpg-provider-and-debian-13.md), [ADR-0082](../adr/0082-tailscale-subnet-router-in-userspace-networking.md) |
 
 ### `.env` keys
 
-Listed, with empty values, in [`.env.example`](../../.env.example) ([ADR-0006](../decisions/0006-secrets-management.md)).
+Listed, with empty values, in [`.env.example`](../../.env.example) ([ADR-0006](../adr/0006-secrets-management.md)).
 
 | Key | Value |
 |-----|-------|
@@ -314,7 +314,7 @@ Losing the passphrase makes the state unreadable; it is backed up with the rest 
 
 ### Create the state bucket
 
-Done once, from the owner's laptop, with an AWS profile that can create buckets and IAM users ([ADR-0026](../decisions/0026-single-opentofu-state.md)). Bucket names are global: if the name is taken, change it in `versions.tf`, `iam-policy.json` and this document. Run it from the repository root, since the policy path is relative.
+Done once, from the owner's laptop, with an AWS profile that can create buckets and IAM users ([ADR-0026](../adr/0026-single-opentofu-state.md)). Bucket names are global: if the name is taken, change it in `versions.tf`, `iam-policy.json` and this document. Run it from the repository root, since the policy path is relative.
 
 Every command on the laptop is given for bash, then for PowerShell.
 
@@ -438,7 +438,7 @@ A plan without `TF_ENCRYPTION` fails with `There is no key_provider "pbkdf2" "st
 
 ## LXC base module
 
-Every LXC is defined in its domain's `<domain>/lxc.yaml` and created, empty, by OpenTofu ([ADR-0025](../decisions/0025-lxc-definitions-in-domain-inventories.md)). What runs inside it is configured by Ansible.
+Every LXC is defined in its domain's `<domain>/lxc.yaml` and created, empty, by OpenTofu ([ADR-0025](../adr/0025-lxc-definitions-in-domain-inventories.md)). What runs inside it is configured by Ansible.
 
 | File | Contents |
 |------|----------|
@@ -471,15 +471,15 @@ all:
 OpenTofu builds the container from the first five keys and `firewall`; all but `disk` and `firewall` are required, and any other host variable is for Ansible. `secrets` is only checked here; Ansible delivers it ([Secrets of an LXC](#secrets-of-an-lxc)). Every plan, and the `OpenTofu` CI check, fails when:
 
 - a required key is missing, or `disk` is not a whole number of GB;
-- `secrets` is not a list of `.env` key names, or names a key that is not in [`.env.example`](../../.env.example) as a `KEY=` line ([ADR-0034](../decisions/0034-per-lxc-secrets.md));
+- `secrets` is not a list of `.env` key names, or names a key that is not in [`.env.example`](../../.env.example) as a `KEY=` line ([ADR-0034](../adr/0034-per-lxc-secrets.md));
 - a name is used in two files, or an IP address or VMID is used twice, in one file or across files, `vm.yaml` files included ([VM base module](#vm-base-module)). A name repeated in one file is not refused: YAML keeps only its last entry, and the earlier one is silently dropped;
-- an address is outside `192.168.0.201` – `192.168.0.250` ([ADR-0022](../decisions/0022-ip-addressing-plan.md));
+- an address is outside `192.168.0.201` – `192.168.0.250` ([ADR-0022](../adr/0022-ip-addressing-plan.md));
 - the VMID is not the last octet of the address;
 - `firewall` is not the shape below, a rule's address is not an IPv4 address or network, or its port is not a number from 1 to 65535.
 
 ### Firewall
 
-An LXC that sets `firewall` in its `lxc.yaml` goes through the Proxmox firewall, written by OpenTofu with the LXC base module ([ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md)). Its rules are applied on the host, where root in the container cannot change them. Every rule is TCP, and replies to an accepted connection are always let through.
+An LXC that sets `firewall` in its `lxc.yaml` goes through the Proxmox firewall, written by OpenTofu with the LXC base module ([ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md)). Its rules are applied on the host, where root in the container cannot change them. Every rule is TCP, and replies to an accepted connection are always let through.
 
 | Key | Rule | When unset |
 |-----|------|------------|
@@ -502,9 +502,9 @@ Turning a firewall on or off for an existing LXC reboots it once: `bpg/proxmox` 
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Template | `local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst`, the latest Debian 13 template on 2026-11-29, downloaded by [Configure the host](#configure-the-host) | [ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md) |
-| Network | `eth0` on `vmbr0`, the address from `lxc.yaml` with `/24`, gateway `192.168.0.1`. Through the Proxmox firewall only when `lxc.yaml` sets `firewall` ([Firewall](#firewall)) | [ADR-0022](../decisions/0022-ip-addressing-plan.md), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
-| Disk | `disk` GB from `lxc.yaml`, 8 when unset, on `local-lvm`. A larger value grows the disk in place. A smaller one is also planned in place, but Proxmox cannot shrink a disk, so the deploy agent refuses the plan and marks the release as failed ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | |
+| Template | `local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst`, the latest Debian 13 template on 2026-11-29, downloaded by [Configure the host](#configure-the-host) | [ADR-0028](../adr/0028-bpg-provider-and-debian-13.md) |
+| Network | `eth0` on `vmbr0`, the address from `lxc.yaml` with `/24`, gateway `192.168.0.1`. Through the Proxmox firewall only when `lxc.yaml` sets `firewall` ([Firewall](#firewall)) | [ADR-0022](../adr/0022-ip-addressing-plan.md), [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Disk | `disk` GB from `lxc.yaml`, 8 when unset, on `local-lvm`. A larger value grows the disk in place. A smaller one is also planned in place, but Proxmox cannot shrink a disk, so the deploy agent refuses the plan and marks the release as failed ([ADR-0051](../adr/0051-plan-guard-refuses-a-disk-shrink.md)) | |
 | Privileges | Unprivileged | |
 | Features | `nesting`, which Docker needs in an unprivileged container. The only feature flag a token other than `root@pam` may set, and only through `VM.Allocate` | |
 | Start | Started when created, and at every host boot | |
@@ -549,7 +549,7 @@ tofu test -test-directory=platform/lxc/tests
 
 ## VM base module
 
-A VM is defined in its domain's `<domain>/vm.yaml`, in the shape of an `lxc.yaml`, and created, empty, by OpenTofu ([ADR-0092](../decisions/0092-proxmox-backup-server-vm.md)). The [catalog](../domains.md) says which services need a VM. What runs inside it is installed from its ISO and configured by Ansible, as each VM's domain documents.
+A VM is defined in its domain's `<domain>/vm.yaml`, in the shape of an `lxc.yaml`, and created, empty, by OpenTofu ([ADR-0092](../adr/0092-proxmox-backup-server-vm.md)). The [catalog](../domains.md) says which services need a VM. What runs inside it is installed from its ISO and configured by Ansible, as each VM's domain documents.
 
 | File | Contents |
 |------|----------|
@@ -582,11 +582,11 @@ Every key is required; any other host variable is ignored by OpenTofu. Every pla
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Address | Not set by OpenTofu: a VM has no cloud-init here. Its installer sets the address of `vm.yaml` | [ADR-0092](../decisions/0092-proxmox-backup-server-vm.md) |
+| Address | Not set by OpenTofu: a VM has no cloud-init here. Its installer sets the address of `vm.yaml` | [ADR-0092](../adr/0092-proxmox-backup-server-vm.md) |
 | Network | `virtio` on `vmbr0`, without the Proxmox firewall | |
-| Disk | `scsi0`, `disk` GB on `local-lvm`, raw, with an I/O thread and discard. A larger value grows the disk in place; a smaller one is refused by the deploy agent, as for an LXC ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | |
+| Disk | `scsi0`, `disk` GB on `local-lvm`, raw, with an I/O thread and discard. A larger value grows the disk in place; a smaller one is refused by the deploy agent, as for an LXC ([ADR-0051](../adr/0051-plan-guard-refuses-a-disk-shrink.md)) | |
 | CPU | `cores` from `vm.yaml`, type `x86-64-v2-AES`, the default of a new VM in Proxmox VE | |
-| Memory | `memory` from `vm.yaml`, without ballooning: the VM takes all of it | [ADR-0092](../decisions/0092-proxmox-backup-server-vm.md) |
+| Memory | `memory` from `vm.yaml`, without ballooning: the VM takes all of it | [ADR-0092](../adr/0092-proxmox-backup-server-vm.md) |
 | Start | Started when created, and at every host boot. Until its system is installed, it finds nothing to boot | |
 | Guest agent | Off, so a destroy stops the VM instead of asking it to shut down | |
 | Tags | `vm` and the domain, the folder of its `vm.yaml` | Owner, 2026-11-29 |
@@ -607,7 +607,7 @@ A smaller `disk` in `vm.yaml` is refused by the deploy agent, which names `modul
 
 ## Platform base role
 
-Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017-platform-includes-the-host.md)), on Debian 13 only ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)). No step asks a question, and a second run reports no changes.
+Every LXC gets the same base from one Ansible role ([ADR-0017](../adr/0017-platform-includes-the-host.md)), on Debian 13 only ([ADR-0028](../adr/0028-bpg-provider-and-debian-13.md)). No step asks a question, and a second run reports no changes.
 
 | File | Contents |
 |------|----------|
@@ -629,23 +629,23 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../decisions/0017
 | [`platform/requirements.yaml`](../../platform/requirements.yaml) | The `community.proxmox` collection, pinned; Renovate proposes its updates |
 | [`platform/health.yaml`](../../platform/health.yaml) | Not part of the role: reads every Docker container of every LXC, the same way, for the deploy agent's [health check](control.md#health-check). It changes nothing |
 
-Ansible reaches each container through the host ([ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md)): it logs in to `192.168.0.200` as `root` with `PROXMOX_ROOT_PASSWORD`, and runs every task inside the container with `pct exec`, using the container's `vmid` from `lxc.yaml`. No LXC needs SSH or a key.
+Ansible reaches each container through the host ([ADR-0038](../adr/0038-ansible-reaches-lxc-through-the-host.md)): it logs in to `192.168.0.200` as `root` with `PROXMOX_ROOT_PASSWORD`, and runs every task inside the container with `pct exec`, using the container's `vmid` from `lxc.yaml`. No LXC needs SSH or a key.
 
 | Change | How |
 |--------|-----|
 | Python | Installed first, with a raw command, if the template lacks it; every other task needs it |
-| Egress proxy | Only with `egress_proxy` in the inventory, before any package: `/etc/hosts`, apt over HTTPS through the proxy, and the proxy for Docker and its containers ([Egress](ai.md#egress), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md)). The run fails unless `docker info` reports the proxy, and restarts Docker while it reports another |
+| Egress proxy | Only with `egress_proxy` in the inventory, before any package: `/etc/hosts`, apt over HTTPS through the proxy, and the proxy for Docker and its containers ([Egress](ai.md#egress), [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md)). The run fails unless `docker info` reports the proxy, and restarts Docker while it reports another |
 | Debian 13 only | The run stops before any change on any other distribution or release |
 | Time zone | `Europe/Madrid`, the same as the host |
 | Docker repository | `https://download.docker.com/linux/debian`, `trixie`, `stable`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`. If Docker replaces the key, the run fails until the checksum in the role is updated |
 | Package updates | `apt dist-upgrade`, keeping the current configuration files, Docker and Alloy included. The container never reboots here |
 | Docker | `docker-ce`, `docker-ce-cli`, `containerd.io` and `docker-compose-plugin`, started now and at every boot |
-| Container logs | `/etc/docker/daemon.json` sets the `journald` log driver, so every container logs to the systemd journal, where Alloy reads it without the Docker socket ([ADR-0047](../decisions/0047-monitoring-stack.md)); `docker logs` still works. The run fails unless `docker info` reports `journald`. When the file changes, Docker restarts and stops every running container; only those with a restart policy start again |
+| Container logs | `/etc/docker/daemon.json` sets the `journald` log driver, so every container logs to the systemd journal, where Alloy reads it without the Docker socket ([ADR-0047](../adr/0047-monitoring-stack.md)); `docker logs` still works. The run fails unless `docker info` reports `journald`. When the file changes, Docker restarts and stops every running container; only those with a restart policy start again |
 | Grafana Alloy | The [Alloy role](#grafana-alloy). The run fails unless the endpoint serves system metrics |
 | Container state | The script and timer of the [container state](#container-state), last, since Alloy creates the textfile directory. Only the timer is started. The run executes the script once and fails if it does |
-| Roles of the LXC | After the base role, `platform/base.yaml` applies the roles the LXC lists as `lxc_roles` in its inventory, in order, from `platform/roles/`. They are for software installed from the Debian packages instead of Docker Compose ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)); most LXCs list none |
+| Roles of the LXC | After the base role, `platform/base.yaml` applies the roles the LXC lists as `lxc_roles` in its inventory, in order, from `platform/roles/`. They are for software installed from the Debian packages instead of Docker Compose ([ADR-0061](../adr/0061-egress-proxy-squid-from-debian-packages.md)); most LXCs list none |
 
-Docker Compose files set CPU and memory limits per container ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) under `deploy.resources.limits`; Docker applies them inside the LXC, as the check below shows.
+Docker Compose files set CPU and memory limits per container ([ADR-0002](../adr/0002-lxc-grouping-rule.md)) under `deploy.resources.limits`; Docker applies them inside the LXC, as the check below shows.
 
 A container keeps the log driver it was created with. One created before the `journald` driver keeps logging to `json-file`, and Alloy does not see its logs, until it is recreated. Inside the LXC, in the folder of its Compose project:
 
@@ -656,19 +656,19 @@ docker compose up -d --force-recreate
 
 ### Grafana Alloy
 
-Every LXC and the Proxmox host expose their system metrics, and the metrics other components write, through Alloy, and ship their systemd journal to Loki with it ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0047](../decisions/0047-monitoring-stack.md), [ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). One role, [`platform/roles/alloy`](../../platform/roles/alloy/tasks/main.yaml), installs it with the same settings everywhere: the base role applies it to every LXC, and [`host.yaml`](#proxmox-host-configuration) to the host. [Prometheus](monitoring.md#prometheus), in the `monitoring` LXC, scrapes them all, and [Loki](monitoring.md#loki), in the same LXC, stores their logs.
+Every LXC and the Proxmox host expose their system metrics, and the metrics other components write, through Alloy, and ship their systemd journal to Loki with it ([ADR-0005](../adr/0005-deploy-observability.md), [ADR-0047](../adr/0047-monitoring-stack.md), [ADR-0048](../adr/0048-alloy-on-the-host-serves-host-reboot-required.md)). One role, [`platform/roles/alloy`](../../platform/roles/alloy/tasks/main.yaml), installs it with the same settings everywhere: the base role applies it to every LXC, and [`host.yaml`](#proxmox-host-configuration) to the host. [Prometheus](monitoring.md#prometheus), in the `monitoring` LXC, scrapes them all, and [Loki](monitoring.md#loki), in the same LXC, stores their logs.
 
 | Setting | Value |
 |---------|-------|
 | Grafana repository | `https://apt.grafana.com`, `stable`, `main`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `B53A E77B ADB6 30A6 8304 6005 963F A277 1045 8545`, expiring 2027-08-22. If Grafana replaces the key, the run fails until the checksum in the role is updated |
 | Package | `alloy`, started now and at every boot. Not pinned: the package updates of the base role and of `host.yaml` upgrade it |
-| Endpoint | `http://192.168.0.2NN:12345/api/v0/component/prometheus.exporter.unix.system/metrics` on an LXC, `http://192.168.0.200:12345/...` on the host, on every address of the machine, so Prometheus can reach it from the `monitoring` LXC. Port `12345` also serves, with no authentication, the Alloy debugging interface at `/`, which shows the configuration of every component, and Go profiling at `/debug/pprof`. It is reachable only from the LAN and the VPN ([ADR-0010](../decisions/0010-vpn-only-access.md)), and no secret goes in this configuration |
+| Endpoint | `http://192.168.0.2NN:12345/api/v0/component/prometheus.exporter.unix.system/metrics` on an LXC, `http://192.168.0.200:12345/...` on the host, on every address of the machine, so Prometheus can reach it from the `monitoring` LXC. Port `12345` also serves, with no authentication, the Alloy debugging interface at `/`, which shows the configuration of every component, and Go profiling at `/debug/pprof`. It is reachable only from the LAN and the VPN ([ADR-0010](../adr/0010-vpn-only-access.md)), and no secret goes in this configuration |
 | System metrics | `prometheus.exporter.unix`, with its default collectors: CPU, memory, disks, filesystems, network. Inside an unprivileged LXC they describe the container; on the host, the physical machine: its disks, total memory and CPU. In an LXC, at every start the log shows one `Failed to open directory, disabling udev device properties` error, since a container has no `/run/udev`; disk metrics are still served |
 | Textfile directory | `/var/lib/alloy/textfile`. Every `*.prom` file in it, in the [Prometheus text format](https://prometheus.io/docs/instrumenting/exposition_formats/), is served on the endpoint at each scrape. Only `root` can write there, since `/var/lib/alloy` is closed to every user but `alloy` |
 | Turned off | The support bundle at `/-/support`, which would hand out the logs (`403`), and the anonymous usage report Alloy sends to Grafana |
 | Logs | `loki.source.journal` reads the whole systemd journal of the machine, and `loki.write` pushes it to `http://192.168.0.202:3100/loki/api/v1/push`. Container logs are in it, since Docker logs to the journal ([Configure every LXC](#configure-every-lxc)). The journal of an LXC is its own: the host's Alloy does not see it. At its first start Alloy ships the last 7 hours; after that, it resumes from the position it saved. While Loki is unreachable, Alloy retries each batch for a few minutes and then drops it; the lines stay in the local journal |
 | Log labels | `instance`, the LXC's name or `host`, the same values as in [Prometheus](monitoring.md#scrape-targets); `unit`, the systemd unit, such as `deploy-agent.service` (`docker.service` for container logs); and `container`, the container name, only on container logs |
-| Journal access | `alloy` is in the `systemd-journal` group. It is never in the `docker` group: the Docker socket is the same as root ([ADR-0047](../decisions/0047-monitoring-stack.md)). The run fails if `alloy` can write to `/var/run/docker.sock` |
+| Journal access | `alloy` is in the `systemd-journal` group. It is never in the `docker` group: the Docker socket is the same as root ([ADR-0047](../adr/0047-monitoring-stack.md)). The run fails if `alloy` can write to `/var/run/docker.sock` |
 | Flags | `CUSTOM_ARGS` in `/etc/default/alloy`, and `ALLOY_INSTANCE`, the `instance` label of the logs, which `config.alloy` reads. The rest of that file stays as the package ships it |
 
 A component writes its metrics to a temporary file in the directory and renames it to `<name>.prom`, so Alloy never reads half a file:
@@ -680,7 +680,7 @@ mv /var/lib/alloy/textfile/.deploy.prom.tmp /var/lib/alloy/textfile/deploy.prom
 
 ### Container state
 
-Every LXC publishes the state of its Docker containers in `containers.prom`, in the [textfile directory](#grafana-alloy), so Alloy serves it without access to the Docker socket ([ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)). `container-metrics.timer` runs `container-metrics.service` every minute, as `root`; the service runs `/usr/local/sbin/container-metrics`, which reads `docker ps -a` and `docker inspect`. A stopped container is seen within a minute plus the scrape interval.
+Every LXC publishes the state of its Docker containers in `containers.prom`, in the [textfile directory](#grafana-alloy), so Alloy serves it without access to the Docker socket ([ADR-0049](../adr/0049-container-state-as-a-textfile-metric.md)). `container-metrics.timer` runs `container-metrics.service` every minute, as `root`; the service runs `/usr/local/sbin/container-metrics`, which reads `docker ps -a` and `docker inspect`. A stopped container is seen within a minute plus the scrape interval.
 
 | Metric | Value, per container, labelled `name` with its name |
 |--------|------------------------------------------------------|
@@ -694,7 +694,7 @@ Every LXC publishes the state of its Docker containers in `containers.prom`, in 
 | Docker cannot be read | `containers.prom` is removed, so no old state is served, and the service fails with `container-metrics: cannot read the containers from Docker; /var/lib/alloy/textfile/containers.prom removed` |
 | The file cannot be written | `container-metrics: cannot write /var/lib/alloy/textfile/containers.prom`, and the service fails |
 
-A container that was never created is not in the file: a deploy that cannot create it already fails ([ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). There is no CPU or memory per container; the LXC's own metrics cover them. Monitoring alerts on a container that stops or keeps restarting ([Container alerts](monitoring.md#container-alerts)).
+A container that was never created is not in the file: a deploy that cannot create it already fails ([ADR-0043](../adr/0043-health-check-of-changed-containers.md)). There is no CPU or memory per container; the LXC's own metrics cover them. Monitoring alerts on a container that stops or keeps restarting ([Container alerts](monitoring.md#container-alerts)).
 
 ### Configure every LXC
 
@@ -777,7 +777,7 @@ pct exec 2NN -- docker rm state-check
 
 ## Domain services
 
-Every domain deploys its Docker Compose services the same way, with one playbook, [`platform/services.yaml`](../../platform/services.yaml) ([ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md), [ADR-0050](../decisions/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). The deploy agent runs it after `platform/base.yaml`, with every `<domain>/lxc.yaml` as inventory ([release apply](control.md#release-apply)). It reaches each LXC as the base role does, through the host with `pct exec`, and, as `platform/base.yaml`, runs each LXC at its own pace and ends with the task that tells the deploy agent it is done ([Deploy progress](control.md#deploy-progress)). Adding a service is adding files; no Ansible is written.
+Every domain deploys its Docker Compose services the same way, with one playbook, [`platform/services.yaml`](../../platform/services.yaml) ([ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md), [ADR-0050](../adr/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). The deploy agent runs it after `platform/base.yaml`, with every `<domain>/lxc.yaml` as inventory ([release apply](control.md#release-apply)). It reaches each LXC as the base role does, through the host with `pct exec`, and, as `platform/base.yaml`, runs each LXC at its own pace and ends with the task that tells the deploy agent it is done ([Deploy progress](control.md#deploy-progress)). Adding a service is adding files; no Ansible is written.
 
 ```text
 monitoring/
@@ -792,7 +792,7 @@ monitoring/
 |------|-------|
 | Folder | `<domain>/<lxc>/`, next to the `lxc.yaml` that defines the LXC, with a `compose.yaml` at its root. An LXC without that folder, or whose folder has no `compose.yaml` or `compose.yaml.j2` at its root, runs no services and is skipped: `ai/smith/` holds the code of smith's daemon and work container, not services |
 | Files of a service | In `<domain>/<lxc>/<service>/`, the folder named after the service in `compose.yaml`. Every folder at the root must match a service: one that matches none fails the run with `no such service: <folder>`, on every run until it is renamed or removed. Files at the root, `compose.yaml` included, belong to no service. The run also fails if the folder has a file named `.deployed` or `.recreate` at its root, which are the playbook's own, or a file and a template that render to the same path, such as `a.txt` and `a.txt.j2` |
-| Restart policy | Every service sets `restart: unless-stopped`, so it comes back on its own after a Docker restart, a reboot of its LXC or the host, and a crash; one stopped by hand with `docker stop` stays stopped until the next deploy ([ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md)). Before Compose runs, the playbook reads the project with `docker compose config --format json` and fails the LXC when a service sets another value or none, naming the services: `<lxc> has services that do not set restart: unless-stopped: <services>`. Nothing of that project is started or recreated, and the services whose folder changed are still recreated by the run after the fix. Not checked in a `--check` run. The `Compose restart policy` check fails the pull request first ([CI checks](../repository.md#ci-checks), [ADR-0053](../decisions/0053-ci-checks-the-compose-restart-policy.md)) |
+| Restart policy | Every service sets `restart: unless-stopped`, so it comes back on its own after a Docker restart, a reboot of its LXC or the host, and a crash; one stopped by hand with `docker stop` stays stopped until the next deploy ([ADR-0052](../adr/0052-every-compose-service-restarts-unless-stopped.md)). Before Compose runs, the playbook reads the project with `docker compose config --format json` and fails the LXC when a service sets another value or none, naming the services: `<lxc> has services that do not set restart: unless-stopped: <services>`. Nothing of that project is started or recreated, and the services whose folder changed are still recreated by the run after the fix. Not checked in a `--check` run. The `Compose restart policy` check fails the pull request first ([CI checks](../repository.md#ci-checks), [ADR-0053](../adr/0053-ci-checks-the-compose-restart-policy.md)) |
 | In the LXC | The folder is copied to `/opt/services/`, keeping its tree. The Compose project is named `services`, so its containers are `services-<service>-1` and its named volumes `services_<volume>` |
 | Templates | A file ending in `.j2` is rendered with the inventory and loses the extension. Every `<domain>/lxc.yaml` is loaded, so a template can list every LXC with `groups['all']` and read their variables with `hostvars`, as below. Every other file is copied as it is |
 | File modes | Kept from the agent's clone: `0644`, or `0755` for a file committed as executable. Directories get `0755`. Everything is owned by `root` |
@@ -810,11 +810,11 @@ A template that lists every LXC, for example the targets Prometheus scrapes:
 {% endfor %}
 ```
 
-Why a service folder is recreated: Compose compares the `compose.yaml` settings, not the contents of the files a container mounts. A file mounted on its own is worse: the playbook replaces a file by writing a new one and renaming it over the old, and the mount keeps the old file, so the container reads the old contents even if the service reloads. Recreating the container mounts the new file ([ADR-0050](../decisions/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). On the first deploy of a service, its container is created, then recreated once, since all its files are new.
+Why a service folder is recreated: Compose compares the `compose.yaml` settings, not the contents of the files a container mounts. A file mounted on its own is worse: the playbook replaces a file by writing a new one and renaming it over the old, and the mount keeps the old file, so the container reads the old contents even if the service reloads. Recreating the container mounts the new file ([ADR-0050](../adr/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). On the first deploy of a service, its container is created, then recreated once, since all its files are new.
 
 ### Secrets of an LXC
 
-An LXC lists the `.env` keys it needs as `secrets` in its `lxc.yaml` ([Define an LXC](#define-an-lxc)), and receives those keys and no other ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). A new secret goes in the `.env`, in `.env.example`, and in the inventory of every LXC that uses it.
+An LXC lists the `.env` keys it needs as `secrets` in its `lxc.yaml` ([Define an LXC](#define-an-lxc)), and receives those keys and no other ([ADR-0034](../adr/0034-per-lxc-secrets.md)). A new secret goes in the `.env`, in `.env.example`, and in the inventory of every LXC that uses it.
 
 | Rule | Value |
 |------|-------|

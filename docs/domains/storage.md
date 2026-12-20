@@ -1,11 +1,11 @@
 # Storage
 
-Proxmox Backup Server, the destination of the backups of service data ([ADR-0099](../decisions/0099-service-data-backups.md)), in the VM `pbs` of [`storage/vm.yaml`](../../storage/vm.yaml) ([ADR-0092](../decisions/0092-proxmox-backup-server-vm.md)), and the [service backups](#service-backups) themselves, to it and to S3. `rustfs` is not built.
+Proxmox Backup Server, the destination of the backups of service data ([ADR-0099](../adr/0099-service-data-backups.md)), in the VM `pbs` of [`storage/vm.yaml`](../../storage/vm.yaml) ([ADR-0092](../adr/0092-proxmox-backup-server-vm.md)), and the [service backups](#service-backups) themselves, to it and to S3. `rustfs` is not built.
 
 | What | Where |
 |------|-------|
 | The VM | [`storage/vm.yaml`](../../storage/vm.yaml), created by OpenTofu ([platform](platform.md#define-a-vm)) |
-| Its installation | [`storage/pbs/answer.toml.tpl`](../../storage/pbs/answer.toml.tpl) and [`storage/pbs/build-iso.sh`](../../storage/pbs/build-iso.sh), as the host's ([ADR-0015](../decisions/0015-automated-proxmox-host.md)) |
+| Its installation | [`storage/pbs/answer.toml.tpl`](../../storage/pbs/answer.toml.tpl) and [`storage/pbs/build-iso.sh`](../../storage/pbs/build-iso.sh), as the host's ([ADR-0015](../adr/0015-automated-proxmox-host.md)) |
 | Its configuration | [`storage/pbs/pbs.yaml`](../../storage/pbs/pbs.yaml), with the inventory [`storage/pbs/inventory.yaml`](../../storage/pbs/inventory.yaml): `root` with `PBS_ROOT_PASSWORD` from the `.env` |
 | The service backups | The [`service_backup`](../../platform/roles/service_backup/) role, in every LXC that lists it; the user they log in as, in [`storage/pbs/service-backup.yaml`](../../storage/pbs/service-backup.yaml); the bucket's policy and lifecycle, in [`storage/backup-bucket/`](../../storage/backup-bucket/) |
 | The test service | The LXC `backup-test` of [`storage/lxc.yaml`](../../storage/lxc.yaml) ([The test service](#the-test-service)) |
@@ -14,15 +14,15 @@ Proxmox Backup Server, the destination of the backups of service data ([ADR-0099
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Address | `192.168.0.211/24`, gateway and DNS `192.168.0.1`, set by the installer. The web interface is `https://192.168.0.211:8007/`, with a self-signed certificate | [ADR-0092](../decisions/0092-proxmox-backup-server-vm.md) |
+| Address | `192.168.0.211/24`, gateway and DNS `192.168.0.1`, set by the installer. The web interface is `https://192.168.0.211:8007/`, with a self-signed certificate | [ADR-0092](../adr/0092-proxmox-backup-server-vm.md) |
 | Disk | `ext4` on `sda`, the VM's only disk, the 32 GB system disk | |
-| Root password | Only its SHA-512 crypt hash reaches the answer file and the ISO. Its own password, not the host's | [ADR-0006](../decisions/0006-secrets-management.md) |
+| Root password | Only its SHA-512 crypt hash reaches the answer file and the ISO. Its own password, not the host's | [ADR-0006](../adr/0006-secrets-management.md) |
 | Repositories | `pbs-enterprise` disabled, `pbs-no-subscription` enabled. Package updates are installed on every deploy; the VM never reboots by itself | |
-| Datastore | `nas`, in the folder `datastore` of the NAS share `pbs`, mounted over NFS at `/mnt/datastore/nas`. A folder inside the share, so while the share is not mounted the datastore is missing, and nothing is written to the VM's disk instead | [ADR-0092](../decisions/0092-proxmox-backup-server-vm.md) |
-| Prune job | `daily`, every day at 05:00: keeps the last 7 daily, 4 weekly and 6 monthly backups | [ADR-0099](../decisions/0099-service-data-backups.md) |
+| Datastore | `nas`, in the folder `datastore` of the NAS share `pbs`, mounted over NFS at `/mnt/datastore/nas`. A folder inside the share, so while the share is not mounted the datastore is missing, and nothing is written to the VM's disk instead | [ADR-0092](../adr/0092-proxmox-backup-server-vm.md) |
+| Prune job | `daily`, every day at 05:00: keeps the last 7 daily, 4 weekly and 6 monthly backups | [ADR-0099](../adr/0099-service-data-backups.md) |
 | Garbage collection | Every day at 05:30, after the prune job, so pruned backups free their space | |
-| Verify job | `weekly`, on Sunday at 06:00, outside the host's reboot window on Saturday at 04:00 ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)) | [ADR-0099](../decisions/0099-service-data-backups.md) |
-| Metrics and logs | Grafana Alloy, the same role as the host's, with `instance="pbs"`. Prometheus scrapes `192.168.0.211:12345`, and the blackbox exporter probes `https://192.168.0.211:8007/` as `Proxmox Backup Server`: a failed probe fires `ProbeFailed` ([monitoring](monitoring.md)) | [ADR-0099](../decisions/0099-service-data-backups.md) |
+| Verify job | `weekly`, on Sunday at 06:00, outside the host's reboot window on Saturday at 04:00 ([ADR-0016](../adr/0016-host-reboot-maintenance-window.md)) | [ADR-0099](../adr/0099-service-data-backups.md) |
+| Metrics and logs | Grafana Alloy, the same role as the host's, with `instance="pbs"`. Prometheus scrapes `192.168.0.211:12345`, and the blackbox exporter probes `https://192.168.0.211:8007/` as `Proxmox Backup Server`: a failed probe fires `ProbeFailed` ([monitoring](monitoring.md)) | [ADR-0099](../adr/0099-service-data-backups.md) |
 
 The jobs are read from Git: a job that is missing is created, and a setting that differs from [`pbs.yaml`](../../storage/pbs/pbs.yaml) is set back on the next deploy. A setting added by hand that the playbook does not name is left as is.
 
@@ -41,7 +41,7 @@ The script reads the `.env` as shell code, so a password with spaces, `$`, `&` o
 
 ## The NAS share
 
-The datastore is in the share `pbs` of the NAS (QNAP TS-451D2, `192.168.0.111`), reached over NFS by the VM only. No PC mounts it, so ransomware on a PC cannot reach the backups ([ADR-0092](../decisions/0092-proxmox-backup-server-vm.md)). The share is set up once by hand in QTS, before the first deploy that reaches an installed VM:
+The datastore is in the share `pbs` of the NAS (QNAP TS-451D2, `192.168.0.111`), reached over NFS by the VM only. No PC mounts it, so ransomware on a PC cannot reach the backups ([ADR-0092](../adr/0092-proxmox-backup-server-vm.md)). The share is set up once by hand in QTS, before the first deploy that reaches an installed VM:
 
 1. **Control Panel** → **Network & File Services** → **Win/Mac/NFS/WebDAV** → **NFS Service**: enable NFS v4 (and v3, which QTS turns on with it).
 2. **Control Panel** → **Privilege** → **Shared Folders** → **Create** a shared folder `pbs`, on the mirrored volume.
@@ -142,7 +142,7 @@ A reinstalled VM has a new SSH host key, which Ansible refuses. Remove the old o
 
 ## Encryption key
 
-The backups are encrypted by the client before they reach Proxmox Backup Server, with one key ([ADR-0099](../decisions/0099-service-data-backups.md)). The server never has it, so the NAS only holds encrypted chunks. Without the key no backup can be restored: it is kept in the `.env` as `PBS_ENCRYPTION_KEY`, and in the owner's password manager. The [service backups](#service-backups) use it.
+The backups are encrypted by the client before they reach Proxmox Backup Server, with one key ([ADR-0099](../adr/0099-service-data-backups.md)). The server never has it, so the NAS only holds encrypted chunks. Without the key no backup can be restored: it is kept in the `.env` as `PBS_ENCRYPTION_KEY`, and in the owner's password manager. The [service backups](#service-backups) use it.
 
 Create it once, on the laptop, without a passphrase (`--kdf none`), since the backup jobs run unattended. The command prints the base64 for the `.env`, then the paper key for the password manager:
 
@@ -158,7 +158,7 @@ The key exists only in that container's output: copy the base64 line to `PBS_ENC
 
 ## Service backups
 
-Every day at `02:30`, each LXC that lists the [`service_backup`](../../platform/roles/service_backup/) role backs up the paths it declares, twice: to Proxmox Backup Server and to S3 ([ADR-0099](../decisions/0099-service-data-backups.md)). Only the data the service generates and Git cannot rebuild; a deploy rebuilds the rest of the LXC.
+Every day at `02:30`, each LXC that lists the [`service_backup`](../../platform/roles/service_backup/) role backs up the paths it declares, twice: to Proxmox Backup Server and to S3 ([ADR-0099](../adr/0099-service-data-backups.md)). Only the data the service generates and Git cannot rebuild; a deploy rebuilds the rest of the LXC.
 
 | Setting | Proxmox Backup Server | S3 |
 |---------|----------------------|----|

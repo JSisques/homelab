@@ -1,23 +1,23 @@
 # Control
 
-The LXC where the deploy agent runs ([ADR-0004](../decisions/0004-pull-based-deployment.md)). This document covers what is built so far.
+The LXC where the deploy agent runs ([ADR-0004](../adr/0004-pull-based-deployment.md)). This document covers what is built so far.
 
 ## Control LXC
 
-Defined in [`control/lxc.yaml`](../../control/lxc.yaml) and created, like every LXC, by the [LXC base module](platform.md#lxc-base-module) ([ADR-0025](../decisions/0025-lxc-definitions-in-domain-inventories.md)).
+Defined in [`control/lxc.yaml`](../../control/lxc.yaml) and created, like every LXC, by the [LXC base module](platform.md#lxc-base-module) ([ADR-0025](../adr/0025-lxc-definitions-in-domain-inventories.md)).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
 | Name | `control`, so its OpenTofu address is `module.lxc["control"]` | |
-| Address, VMID | `192.168.0.201`, CT `201` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
+| Address, VMID | `192.168.0.201`, CT `201` | [ADR-0022](../adr/0022-ip-addressing-plan.md) |
 | CPU, memory | 2 cores, 2048 MiB, for `tofu` and `ansible-playbook` runs of the agent | |
 | Tags | `control`, `lxc` ([container settings](platform.md#container-settings)) | |
 
-A change that recreates this container cannot be applied by the agent on itself; it is applied through the bootstrap ([ADR-0011](../decisions/0011-greenfield-bootstrap.md)).
+A change that recreates this container cannot be applied by the agent on itself; it is applied through the bootstrap ([ADR-0011](../adr/0011-greenfield-bootstrap.md)).
 
 ### Create only the control LXC
 
-The [bootstrap](#bootstrap) creates the control LXC before any other, with the same code and state as the agent ([ADR-0011](../decisions/0011-greenfield-bootstrap.md), [ADR-0026](../decisions/0026-single-opentofu-state.md)). The same step by hand, after [Configure the host](platform.md#configure-the-host) and [Initialise](platform.md#initialise), with the `.env` loaded:
+The [bootstrap](#bootstrap) creates the control LXC before any other, with the same code and state as the agent ([ADR-0011](../adr/0011-greenfield-bootstrap.md), [ADR-0026](../adr/0026-single-opentofu-state.md)). The same step by hand, after [Configure the host](platform.md#configure-the-host) and [Initialise](platform.md#initialise), with the `.env` loaded:
 
 ```bash
 tofu plan -target='module.lxc["control"]'    # Plan: 1 to add, 0 to change, 0 to destroy; only module.lxc["control"]
@@ -31,16 +31,16 @@ The `control_lxc` run of the `OpenTofu` CI check fails if `control/lxc.yaml` sto
 
 ## Deploy agent
 
-A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../decisions/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. A systemd timer runs it every 5 minutes once it is [installed](#install-the-agent). Each run loads and checks its configuration, [detects a new release](#release-detection), then [applies it](#release-apply) and [checks the containers it changed](#health-check). Every run ends by [publishing its metrics](#metrics).
+A Python project in [`control/agent/`](../../control/agent/) ([ADR-0020](../adr/0020-deploy-agent-in-python.md)). It uses only the standard library: the control LXC already has Python for Ansible. A systemd timer runs it every 5 minutes once it is [installed](#install-the-agent). Each run loads and checks its configuration, [detects a new release](#release-detection), then [applies it](#release-apply) and [checks the containers it changed](#health-check). Every run ends by [publishing its metrics](#metrics).
 
 | Setting | Value |
 |---------|-------|
-| Python | 3.13 or later, the version of Debian 13 ([ADR-0028](../decisions/0028-bpg-provider-and-debian-13.md)) |
+| Python | 3.13 or later, the version of Debian 13 ([ADR-0028](../adr/0028-bpg-provider-and-debian-13.md)) |
 | Entry point | `python -m deploy_agent`, or `deploy-agent` once installed |
 | Configuration | The `.env` given by `--env-file`, `./.env` by default |
 | Repository | The clone given by `--repo-dir`, the current directory by default. Its `origin` is the GitHub repository. The agent checks out each release tag in it, so it is the agent's own clone, never one someone works in |
 | State | The directory given by `--state-dir`, `/var/lib/deploy-agent` by default. It holds `deployed-version`, `failed-versions` once a version failed, `pending-version` while a release is held, `latest-version` once a run read a release, `last-success` once a run exited `0`, `last-deploy-steps` once a deploy succeeded, and `release.tfplan` and `deploy-steps` during a deploy |
-| Deploy lock | The file given by `--lock-file`, `/run/deploy-agent/deploy.lock` by default. It exists only while a deploy runs ([ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
+| Deploy lock | The file given by `--lock-file`, `/run/deploy-agent/deploy.lock` by default. It exists only while a deploy runs ([ADR-0042](../adr/0042-deploy-lock-and-apply-steps.md)) |
 | Metrics | The files `deploy.prom`, rewritten at the end of every run, and `deploy-progress.prom`, rewritten at every step of a deploy, in the directory given by `--textfile-dir`, `/var/lib/alloy/textfile` by default ([Metrics](#metrics)). Only `root` can write there |
 | Tools | `git`, `tofu`, `ansible-galaxy` and `ansible-playbook` on the `PATH` |
 | Tests | pytest, run with ruff by the `Python` CI check ([repository.md](../repository.md#ci-checks)) |
@@ -51,12 +51,12 @@ The agent reads the `.env` the same way `set -a; . ./.env` does for the commands
 
 | Required setting | Why the agent needs it |
 |------------------|------------------------|
-| `DEPLOY_MAX_MAJOR` | Highest major version it applies ([ADR-0008](../decisions/0008-release-versioning.md)), `0` at first ([ADR-0013](../decisions/0013-first-version-and-pre-1-0-behaviour.md)). A non-negative integer |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | `tofu` reaches the state bucket ([ADR-0018](../decisions/0018-state-bucket-on-aws-s3.md)) |
-| `TF_ENCRYPTION` | `tofu` decrypts the state and the plan ([ADR-0007](../decisions/0007-encrypted-remote-state.md)) |
+| `DEPLOY_MAX_MAJOR` | Highest major version it applies ([ADR-0008](../adr/0008-release-versioning.md)), `0` at first ([ADR-0013](../adr/0013-first-version-and-pre-1-0-behaviour.md)). A non-negative integer |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | `tofu` reaches the state bucket ([ADR-0018](../adr/0018-state-bucket-on-aws-s3.md)) |
+| `TF_ENCRYPTION` | `tofu` decrypts the state and the plan ([ADR-0007](../adr/0007-encrypted-remote-state.md)) |
 | `PROXMOX_VE_API_TOKEN` | `tofu` calls the Proxmox API |
-| `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET` | `tofu` calls the Tailscale API for the tailnet policy and the split DNS ([ADR-0082](../decisions/0082-tailscale-subnet-router-in-userspace-networking.md)) |
-| `PROXMOX_ROOT_PASSWORD` | `ansible-playbook` logs in to the host, and through it to every LXC ([ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md)) |
+| `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET` | `tofu` calls the Tailscale API for the tailnet policy and the split DNS ([ADR-0082](../adr/0082-tailscale-subnet-router-in-userspace-networking.md)) |
+| `PROXMOX_ROOT_PASSWORD` | `ansible-playbook` logs in to the host, and through it to every LXC ([ADR-0038](../adr/0038-ansible-reaches-lxc-through-the-host.md)) |
 
 An empty value counts as missing. When the file cannot be read, a line is not `KEY=VALUE`, a required setting is missing, or `DEPLOY_MAX_MAJOR` is not a non-negative integer, the agent exits with status `1` and names the file, line or settings on stderr:
 
@@ -70,26 +70,26 @@ GitHub is not contacted until the configuration is valid.
 
 ### Release detection
 
-Each run compares the latest GitHub release with the deployed version ([ADR-0004](../decisions/0004-pull-based-deployment.md)):
+Each run compares the latest GitHub release with the deployed version ([ADR-0004](../adr/0004-pull-based-deployment.md)):
 
 | Source | How the agent reads it |
 |--------|------------------------|
-| Latest release | `GET https://api.github.com/repos/JSisques/homelab/releases/latest`, unauthenticated ([ADR-0021](../decisions/0021-agent-polling-and-health-check.md)). GitHub never returns drafts or pre-releases there. Its tag must be `vMAJOR.MINOR.PATCH`, as release-please writes it ([ADR-0008](../decisions/0008-release-versioning.md)) |
-| Deployed version | The file `deployed-version` in the state directory, holding one tag such as `v0.1.0` ([ADR-0039](../decisions/0039-deployed-version-record.md)). It is absent until the first deploy, and then any release counts as newer |
-| Failed versions | The file `failed-versions` in the state directory, one tag per line ([ADR-0041](../decisions/0041-failed-versions-record.md)). A version is added when its plan destroys or replaces a resource ([ADR-0024](../decisions/0024-plan-guard-before-apply.md)) or shrinks the disk of an LXC or a VM ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md), [ADR-0092](../decisions/0092-proxmox-backup-server-vm.md)), or its deploy fails the health check, and is never retried ([ADR-0009](../decisions/0009-roll-forward.md)). It is absent until the first failure |
+| Latest release | `GET https://api.github.com/repos/JSisques/homelab/releases/latest`, unauthenticated ([ADR-0021](../adr/0021-agent-polling-and-health-check.md)). GitHub never returns drafts or pre-releases there. Its tag must be `vMAJOR.MINOR.PATCH`, as release-please writes it ([ADR-0008](../adr/0008-release-versioning.md)) |
+| Deployed version | The file `deployed-version` in the state directory, holding one tag such as `v0.1.0` ([ADR-0039](../adr/0039-deployed-version-record.md)). It is absent until the first deploy, and then any release counts as newer |
+| Failed versions | The file `failed-versions` in the state directory, one tag per line ([ADR-0041](../adr/0041-failed-versions-record.md)). A version is added when its plan destroys or replaces a resource ([ADR-0024](../adr/0024-plan-guard-before-apply.md)) or shrinks the disk of an LXC or a VM ([ADR-0051](../adr/0051-plan-guard-refuses-a-disk-shrink.md), [ADR-0092](../adr/0092-proxmox-backup-server-vm.md)), or its deploy fails the health check, and is never retried ([ADR-0009](../adr/0009-roll-forward.md)). It is absent until the first failure |
 
-Versions compare as numbers: `v0.10.0` is newer than `v0.9.0`. A newer release is selected only if its tag's commit is an ancestor of `origin/main` ([ADR-0027](../decisions/0027-release-please-token.md)); the agent runs `git fetch --force --tags origin` in the clone, then `git merge-base --is-ancestor refs/tags/<tag> refs/remotes/origin/main`.
+Versions compare as numbers: `v0.10.0` is newer than `v0.9.0`. A newer release is selected only if its tag's commit is an ancestor of `origin/main` ([ADR-0027](../adr/0027-release-please-token.md)); the agent runs `git fetch --force --tags origin` in the clone, then `git merge-base --is-ancestor refs/tags/<tag> refs/remotes/origin/main`.
 
-A newer release on `origin/main` whose major version is above `DEPLOY_MAX_MAJOR` is **held** ([ADR-0008](../decisions/0008-release-versioning.md)): the agent writes its tag to the file `pending-version` in the state directory and does not apply it ([ADR-0040](../decisions/0040-held-release-record.md)). With `DEPLOY_MAX_MAJOR=0`, `v0.4.0` is selected and `v1.0.0` is held. After the manual steps in the release notes, raise `DEPLOY_MAX_MAJOR` to `1` in the `.env`: the next run selects `v1.0.0`. Whenever the latest release is not held, the agent removes `pending-version`.
+A newer release on `origin/main` whose major version is above `DEPLOY_MAX_MAJOR` is **held** ([ADR-0008](../adr/0008-release-versioning.md)): the agent writes its tag to the file `pending-version` in the state directory and does not apply it ([ADR-0040](../adr/0040-held-release-record.md)). With `DEPLOY_MAX_MAJOR=0`, `v0.4.0` is selected and `v1.0.0` is held. After the manual steps in the release notes, raise `DEPLOY_MAX_MAJOR` to `1` in the `.env`: the next run selects `v1.0.0`. Whenever the latest release is not held, the agent removes `pending-version`.
 
-Every run that reads the latest release records its tag in the file `latest-version` in the state directory, right after reading it and before any other check, through a temporary file it renames ([ADR-0054](../decisions/0054-agent-publishes-the-latest-release-for-the-drift-alert.md)). A run that fails later, such as one whose release is not on `origin/main`, still records it. A `404` removes the file. When the latest release cannot be read (GitHub unreachable, an HTTP error, a response without `tag_name`, or a tag that is not `vMAJOR.MINOR.PATCH`) the file stays as it was, so the [drift alert](monitoring.md#deploy-alerts) keeps the last release read.
+Every run that reads the latest release records its tag in the file `latest-version` in the state directory, right after reading it and before any other check, through a temporary file it renames ([ADR-0054](../adr/0054-agent-publishes-the-latest-release-for-the-drift-alert.md)). A run that fails later, such as one whose release is not on `origin/main`, still records it. A `404` removes the file. When the latest release cannot be read (GitHub unreachable, an HTTP error, a response without `tag_name`, or a tag that is not `vMAJOR.MINOR.PATCH`) the file stays as it was, so the [drift alert](monitoring.md#deploy-alerts) keeps the last release read.
 
 | Situation | Output | Exit status |
 |-----------|--------|-------------|
 | No release published yet (GitHub answers `404`) | stdout: `no release published yet, nothing to do` | `0` |
 | Latest release equals the deployed version | stdout: `v0.2.0 is already deployed, nothing to do` | `0` |
-| Latest release is older than the deployed version ([ADR-0039](../decisions/0039-deployed-version-record.md)) | stderr: `the latest release v0.1.0 is older than the deployed v0.2.0, nothing to do` | `0` |
-| Latest release is newer but marked as failed ([ADR-0041](../decisions/0041-failed-versions-record.md)) | stderr: `v0.3.0 failed before and is not retried, nothing to do`. A later release, such as `v0.3.1`, is selected normally | `0` |
+| Latest release is older than the deployed version ([ADR-0039](../adr/0039-deployed-version-record.md)) | stderr: `the latest release v0.1.0 is older than the deployed v0.2.0, nothing to do` | `0` |
+| Latest release is newer but marked as failed ([ADR-0041](../adr/0041-failed-versions-record.md)) | stderr: `v0.3.0 failed before and is not retried, nothing to do`. A later release, such as `v0.3.1`, is selected normally | `0` |
 | Latest release is newer and on `origin/main` | Selected: the agent [applies it](#release-apply) | See below |
 | Latest release is newer, on `origin/main`, and its major is above `DEPLOY_MAX_MAJOR` | stderr: `release v1.0.0 is held: its major version is above DEPLOY_MAX_MAJOR=0, recorded as pending` | `0` |
 | Latest release is newer but not on `origin/main` | stderr: `release v0.3.0 is not deployed: its commit is not on origin/main` | `1` |
@@ -100,7 +100,7 @@ Every message starts with `deploy-agent: `. In every case but a selected release
 
 ### Release apply
 
-A selected release is applied in these steps, in the clone, with every setting of the `.env` in the environment ([ADR-0024](../decisions/0024-plan-guard-before-apply.md), [ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)). The first step that fails stops the deploy.
+A selected release is applied in these steps, in the clone, with every setting of the `.env` in the environment ([ADR-0024](../adr/0024-plan-guard-before-apply.md), [ADR-0042](../adr/0042-deploy-lock-and-apply-steps.md)). The first step that fails stops the deploy.
 
 ```mermaid
 flowchart TD
@@ -126,20 +126,20 @@ flowchart TD
 | Step | Command |
 |------|---------|
 | Checkout | `git checkout --quiet --detach refs/tags/<tag>`. Local changes to tracked files make it fail |
-| Agent of the release | The agent replaces itself with `python -m deploy_agent <same options> --deploy <tag>`, which loads the code of the tag just checked out, so every later step is the release's own ([ADR-0055](../decisions/0055-agent-applies-a-release-with-its-own-code.md)). The new process takes over the deploy lock only if it holds `<tag>` |
+| Agent of the release | The agent replaces itself with `python -m deploy_agent <same options> --deploy <tag>`, which loads the code of the tag just checked out, so every later step is the release's own ([ADR-0055](../adr/0055-agent-applies-a-release-with-its-own-code.md)). The new process takes over the deploy lock only if it holds `<tag>` |
 | Snapshot | `ansible-playbook -i <domain>/lxc.yaml ... -e health_dir=<temporary directory> platform/health.yaml`: every container of every LXC, before anything changes ([Health check](#health-check)) |
 | Initialise | `tofu init -input=false -lockfile=readonly` |
 | Plan | `tofu plan -input=false -out=<state dir>/release.tfplan`, then `tofu show -json` of that file. The plan is removed once applied or refused |
-| Plan guard | Any resource change whose actions include `delete`, a destroy or a replace, stops the deploy before `tofu apply`. So does a `proxmox_virtual_environment_container` change whose `disk[0].size` is smaller after than before, which Proxmox cannot apply ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) |
+| Plan guard | Any resource change whose actions include `delete`, a destroy or a replace, stops the deploy before `tofu apply`. So does a `proxmox_virtual_environment_container` change whose `disk[0].size` is smaller after than before, which Proxmox cannot apply ([ADR-0051](../adr/0051-plan-guard-refuses-a-disk-shrink.md)) |
 | Apply | `tofu apply -input=false <state dir>/release.tfplan`: only the saved plan |
 | Collections | `ansible-galaxy collection install -r platform/requirements.yaml` |
 | Host | `ansible-playbook -i platform/host/inventory.yaml platform/host/host.yaml`, first with `--check --diff` |
-| Every LXC | `ansible-playbook -i <domain>/lxc.yaml ... platform/base.yaml`, with every `<domain>/lxc.yaml` of the tag, first with `--check --diff`. It also applies the roles an LXC lists as `lxc_roles`, such as Squid on `egress-proxy` ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
-| Services | `ansible-playbook -i <domain>/lxc.yaml ... platform/services.yaml`, with the same inventories, first with `--check --diff`: the Compose project of every LXC that has one ([ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md)) |
+| Every LXC | `ansible-playbook -i <domain>/lxc.yaml ... platform/base.yaml`, with every `<domain>/lxc.yaml` of the tag, first with `--check --diff`. It also applies the roles an LXC lists as `lxc_roles`, such as Squid on `egress-proxy` ([ADR-0061](../adr/0061-egress-proxy-squid-from-debian-packages.md)) |
+| Services | `ansible-playbook -i <domain>/lxc.yaml ... platform/services.yaml`, with the same inventories, first with `--check --diff`: the Compose project of every LXC that has one ([ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md)) |
 | Proxmox Backup Server | `ansible-playbook -i storage/pbs/inventory.yaml storage/pbs/pbs.yaml`, first with `--check --diff`. It ends without a change while the VM `pbs` does not answer on SSH, before it is installed ([storage](storage.md)). Last, it creates the user the service backups log in as, and fails when the server's certificate is not the one Git trusts ([Service backups](storage.md#service-backups)) |
 | Health check | `platform/health.yaml` again, every 10 seconds, until the [changed containers are healthy](#health-check) |
 
-`platform/host/network.yaml` is never run by the agent: it cuts the agent's own network, so the owner applies it by hand ([Apply a bridge change](platform.md#apply-a-bridge-change)). The `--check --diff` runs only inform: a failing one is reported and the real run follows. The first release that installs a systemd unit always fails its check run, because check mode does not copy the unit file, so the task that starts it finds nothing: v0.1.0 logged `Could not find the requested service host-reboot-required.timer` and still deployed. The first release that installs Alloy on the host fails its check run of `host.yaml` the same way: check mode adds no Grafana repository, so the `alloy` package is not found ([ADR-0048](../decisions/0048-alloy-on-the-host-serves-host-reboot-required.md)). The first check run of `pbs.yaml` on a freshly installed VM fails the same way, at `Mount the datastore share`: check mode writes no mount unit. Only the real run decides.
+`platform/host/network.yaml` is never run by the agent: it cuts the agent's own network, so the owner applies it by hand ([Apply a bridge change](platform.md#apply-a-bridge-change)). The `--check --diff` runs only inform: a failing one is reported and the real run follows. The first release that installs a systemd unit always fails its check run, because check mode does not copy the unit file, so the task that starts it finds nothing: v0.1.0 logged `Could not find the requested service host-reboot-required.timer` and still deployed. The first release that installs Alloy on the host fails its check run of `host.yaml` the same way: check mode adds no Grafana repository, so the `alloy` package is not found ([ADR-0048](../adr/0048-alloy-on-the-host-serves-host-reboot-required.md)). The first check run of `pbs.yaml` on a freshly installed VM fails the same way, at `Mount the datastore share`: check mode writes no mount unit. Only the real run decides.
 
 | Situation | Output | Exit status |
 |-----------|--------|-------------|
@@ -159,7 +159,7 @@ The output of `tofu` and `ansible-playbook` goes to the agent's own stdout and s
 
 #### Health check
 
-After the playbooks, the agent watches only the containers the deploy changed, for at most 10 minutes ([ADR-0021](../decisions/0021-agent-polling-and-health-check.md), [ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). It reads them with [`platform/health.yaml`](../../platform/health.yaml), which reaches each LXC through the host like `platform/base.yaml` ([ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md)), runs `docker inspect` of every container, and changes nothing. Its output is not shown.
+After the playbooks, the agent watches only the containers the deploy changed, for at most 10 minutes ([ADR-0021](../adr/0021-agent-polling-and-health-check.md), [ADR-0043](../adr/0043-health-check-of-changed-containers.md)). It reads them with [`platform/health.yaml`](../../platform/health.yaml), which reaches each LXC through the host like `platform/base.yaml` ([ADR-0038](../adr/0038-ansible-reaches-lxc-through-the-host.md)), runs `docker inspect` of every container, and changes nothing. Its output is not shown.
 
 | Rule | Value |
 |------|-------|
@@ -170,11 +170,11 @@ After the playbooks, the agent watches only the containers the deploy changed, f
 | Failed at once | A changed container with 3 restarts or more: `web/web-app-1 is in a restart loop (3 restarts)` |
 | Failed at the timeout | After 10 minutes, naming each container that is not healthy and its state: `not healthy after 10 minutes: web/web-app-1 is unhealthy, web/web-worker-1 is gone`, or `the containers could not be read in every LXC within 10 minutes` |
 
-A container that only runs once and exits never counts as `running`, so a release that adds one fails its health check ([ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). The deploy lock is held, and `deployed-version` is not written, until the health check ends.
+A container that only runs once and exits never counts as `running`, so a release that adds one fails its health check ([ADR-0043](../adr/0043-health-check-of-changed-containers.md)). The deploy lock is held, and `deployed-version` is not written, until the health check ends.
 
 #### Deploy lock
 
-The lock holds the tag being deployed. It is created before the checkout and removed when the deploy ends, after a failure too, so other components can test whether a deploy is running, as the host reboot window does ([ADR-0016](../decisions/0016-host-reboot-maintenance-window.md)):
+The lock holds the tag being deployed. It is created before the checkout and removed when the deploy ends, after a failure too, so other components can test whether a deploy is running, as the host reboot window does ([ADR-0016](../adr/0016-host-reboot-maintenance-window.md)):
 
 ```bash
 ssh root@192.168.0.200 'pct exec 201 -- test -e /run/deploy-agent/deploy.lock' && echo "a deploy is running"
@@ -187,7 +187,7 @@ The lock never outlives the deploy that created it, except in one case:
 | It succeeds, a step fails, or the plan is refused | Removed by the agent |
 | `SIGTERM`, as `systemctl stop` or a systemd timeout sends | Removed by the agent as it exits |
 | A reboot or a power loss | Gone: `/run` is emptied at every boot |
-| `SIGKILL` (`kill -9`, the out-of-memory killer) while run by systemd | Removed by systemd with the unit's runtime directory: [`deploy-agent.service`](#install-the-agent) sets `RuntimeDirectory=deploy-agent` without `RuntimeDirectoryPreserve=` ([ADR-0042](../decisions/0042-deploy-lock-and-apply-steps.md)) |
+| `SIGKILL` (`kill -9`, the out-of-memory killer) while run by systemd | Removed by systemd with the unit's runtime directory: [`deploy-agent.service`](#install-the-agent) sets `RuntimeDirectory=deploy-agent` without `RuntimeDirectoryPreserve=` ([ADR-0042](../adr/0042-deploy-lock-and-apply-steps.md)) |
 | `SIGKILL` while run by hand, outside systemd, with no reboot | **Left in place** |
 
 In that last case every later run reports the lock and exits `1`. Check that no `deploy-agent`, `tofu` or `ansible-playbook` process runs in the LXC, then remove it:
@@ -198,7 +198,7 @@ ssh root@192.168.0.200 'pct exec 201 -- pgrep -af "deploy_agent|deploy-agent|tof
 
 ### Metrics
 
-At the end of every run, whatever its outcome, the agent rewrites `deploy.prom` in the Alloy textfile directory, through a temporary file it renames ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0044](../decisions/0044-deploy-metrics-file.md)). Alloy serves it on the endpoint of the control LXC ([Grafana Alloy](platform.md#grafana-alloy)), where Prometheus alerts on a failed run, a stale agent, a held release and drift from the latest release ([Deploy alerts](monitoring.md#deploy-alerts)), and Grafana shows them in the [deploy agent dashboard](monitoring.md#deploy-agent-dashboard).
+At the end of every run, whatever its outcome, the agent rewrites `deploy.prom` in the Alloy textfile directory, through a temporary file it renames ([ADR-0005](../adr/0005-deploy-observability.md), [ADR-0044](../adr/0044-deploy-metrics-file.md)). Alloy serves it on the endpoint of the control LXC ([Grafana Alloy](platform.md#grafana-alloy)), where Prometheus alerts on a failed run, a stale agent, a held release and drift from the latest release ([Deploy alerts](monitoring.md#deploy-alerts)), and Grafana shows them in the [deploy agent dashboard](monitoring.md#deploy-agent-dashboard).
 
 | Metric | Value |
 |--------|-------|
@@ -223,7 +223,7 @@ curl -s http://192.168.0.201:12345/api/v0/component/prometheus.exporter.unix.sys
 
 #### Deploy progress
 
-While a release is applied, the agent also rewrites `deploy-progress.prom` at the start of every step, the same way, and sets it to idle when the run ends, fails, or is stopped by systemd ([ADR-0079](../decisions/0079-deploy-progress-while-a-release-is-applied.md), [ADR-0087](../decisions/0087-deploy-progress-textfile.md)). The agent of the release carries on the run its predecessor started, through `deploy-steps` in the state directory.
+While a release is applied, the agent also rewrites `deploy-progress.prom` at the start of every step, the same way, and sets it to idle when the run ends, fails, or is stopped by systemd ([ADR-0079](../adr/0079-deploy-progress-while-a-release-is-applied.md), [ADR-0087](../adr/0087-deploy-progress-textfile.md)). The agent of the release carries on the run its predecessor started, through `deploy-steps` in the state directory.
 
 | Step | What runs ([Release apply](#release-apply)) |
 |------|---------------------------------------------|
@@ -249,7 +249,7 @@ While a release is applied, the agent also rewrites `deploy-progress.prom` at th
 | `deploy_in_progress_host_info{host="grafana",state="done"}` | `1` for each LXC of the running playbook, labelled with its state: `pending`, `running`, `done` or `failed`. Only during the `host.yaml`, `base.yaml`, `services.yaml` and `pbs.yaml` steps and their `check` steps |
 | `deploy_in_progress_hosts{state="done"}` | How many LXC of the running playbook are in each of the four states; their sum is the total. Only during the same steps |
 
-During those eight steps, the playbook runs with the agent's Ansible callback, `deploy_progress`, which rewrites the file each time an LXC changes state ([ADR-0088](../decisions/0088-deploy-progress-per-lxc.md)). The LXC plays of `platform/base.yaml` and `platform/services.yaml` run with `strategy: free`, so each LXC finishes on its own, and end with a task tagged `deploy_progress_done`: an LXC that reaches it is `done`, as is one without services, which `services.yaml` reports with the same tag before it ends it. One where a task fails, and is not ignored, or that cannot be reached is `failed`, and the others go on; the playbook then fails and the run ends as before. At the end of the playbook, Ansible's own count settles every LXC. The callback writes nothing to the agent's log, but a `[WARNING]` when it cannot import the agent's code and so publishes nothing; the log keeps Ansible's output, the results of several LXC now interleaved.
+During those eight steps, the playbook runs with the agent's Ansible callback, `deploy_progress`, which rewrites the file each time an LXC changes state ([ADR-0088](../adr/0088-deploy-progress-per-lxc.md)). The LXC plays of `platform/base.yaml` and `platform/services.yaml` run with `strategy: free`, so each LXC finishes on its own, and end with a task tagged `deploy_progress_done`: an LXC that reaches it is `done`, as is one without services, which `services.yaml` reports with the same tag before it ends it. One where a task fails, and is not ignored, or that cannot be reached is `failed`, and the others go on; the playbook then fails and the run ends as before. At the end of the playbook, Ansible's own count settles every LXC. The callback writes nothing to the agent's log, but a `[WARNING]` when it cannot import the agent's code and so publishes nothing; the log keeps Ansible's output, the results of several LXC now interleaved.
 
 A run that ends while another deploy holds the [deploy lock](#deploy-lock) leaves the file as that deploy wrote it. A run killed with `SIGKILL` leaves `deploy_in_progress 1` until the next run, or, when it was run by hand and left its lock, until the lock is removed. A state file with a step name the agent does not write, or the same step twice, counts as absent. The first release with this code is started by an agent without it, so its run starts at `snapshot`.
 
@@ -259,12 +259,12 @@ A run that ends while another deploy holds the [deploy lock](#deploy-lock) leave
 
 ### Install the agent
 
-[`control/agent.yaml`](../../control/agent.yaml) installs the agent in the control LXC and starts its timer ([ADR-0045](../decisions/0045-agent-installed-by-ansible-runs-from-its-clone.md)). It reaches the LXC through the host like `platform/base.yaml` ([ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md)), and a second run reports no changes.
+[`control/agent.yaml`](../../control/agent.yaml) installs the agent in the control LXC and starts its timer ([ADR-0045](../adr/0045-agent-installed-by-ansible-runs-from-its-clone.md)). It reaches the LXC through the host like `platform/base.yaml` ([ADR-0038](../adr/0038-ansible-reaches-lxc-through-the-host.md)), and a second run reports no changes.
 
 | Installed | Where |
 |-----------|-------|
 | Tools | `git`, `ansible-core`, `python3-paramiko` and `sshpass` from Debian; `tofu` from the OpenTofu apt repository, `https://packages.opentofu.org/opentofu/tofu/any/`, whose keys are checked against pinned SHA-256 checksums; fingerprints `E3E6 E43D 84CB 852E ADB0 051D 0C0A F313 E5FD 9F80` and `F4AF 70F6 6EAC 4337 EEEC C974 07D3 DFCD 4C61 499F`. The base role's package updates upgrade them |
-| Clone | `/opt/homelab`, cloned once from `main`. The agent runs from it and checks out each release tag in it, and the agent of that tag applies the release ([ADR-0055](../decisions/0055-agent-applies-a-release-with-its-own-code.md)). Never work in it |
+| Clone | `/opt/homelab`, cloned once from `main`. The agent runs from it and checks out each release tag in it, and the agent of that tag applies the release ([ADR-0055](../adr/0055-agent-applies-a-release-with-its-own-code.md)). Never work in it |
 | `.env` | `/etc/deploy-agent/.env`, mode `0600`: a copy of the `.env` of the machine that runs the playbook. Running it again overwrites the LXC's copy |
 | Host key | The ed25519 key of `192.168.0.200`, read from the host, in `/root/.ssh/known_hosts` |
 | [`deploy-agent.service`](../../control/files/deploy-agent.service) | One run, as `root`: `python3 -m deploy_agent --env-file /etc/deploy-agent/.env --repo-dir /opt/homelab`, with the default state, lock and textfile paths. `Type=oneshot`, `RuntimeDirectory=deploy-agent`, `StateDirectory=deploy-agent`, `TimeoutStartSec=1h`: a run stuck for an hour gets `SIGTERM` |
@@ -312,7 +312,7 @@ PYTHONPATH=src python -m deploy_agent --env-file ../../.env --repo-dir /tmp/home
 
 ## Bootstrap
 
-[`scripts/bootstrap.sh`](../../scripts/bootstrap.sh) is the only manual step of a rebuild ([ADR-0011](../decisions/0011-greenfield-bootstrap.md)): it creates the control LXC and installs the agent, whose timer then applies the latest release and creates every other LXC. A second run changes nothing.
+[`scripts/bootstrap.sh`](../../scripts/bootstrap.sh) is the only manual step of a rebuild ([ADR-0011](../adr/0011-greenfield-bootstrap.md)): it creates the control LXC and installs the agent, whose timer then applies the latest release and creates every other LXC. A second run changes nothing.
 
 | Step | What runs |
 |------|-----------|

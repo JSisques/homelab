@@ -13,7 +13,7 @@ ssh root@192.168.0.200 'pct exec 201 -- cat /var/lib/deploy-agent/deployed-versi
 
 ### AdGuard Home replicas ([#144](https://github.com/JSisques/homelab/issues/144))
 
-- [x] CT `203` and `204` exist with the resources of [ADR-0060](../../decisions/0060-adguard-home-replicas-configured-from-git.md):
+- [x] CT `203` and `204` exist with the resources of [ADR-0060](../../adr/0060-adguard-home-replicas-configured-from-git.md):
 
   ```bash
   for ct in 203 204; do ssh root@192.168.0.200 "pct config $ct" | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'; done
@@ -59,7 +59,7 @@ Details: [domains/network.md](../../domains/network.md#check-the-dns-acceptance-
 
 ### Egress proxy ([#145](https://github.com/JSisques/homelab/issues/145))
 
-- [x] CT `206` exists with the resources of [ADR-0061](../../decisions/0061-egress-proxy-squid-from-debian-packages.md), and Squid runs:
+- [x] CT `206` exists with the resources of [ADR-0061](../../adr/0061-egress-proxy-squid-from-debian-packages.md), and Squid runs:
 
   ```bash
   ssh root@192.168.0.200 'pct config 206' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
@@ -101,7 +101,7 @@ Details, with the commands: [domains/network.md](../../domains/network.md#check-
 
 The managed admin `jsisques` and `smith` were created after the first deploy, through Engram Cloud's own address inside its Compose network, since its certificate was not issued yet ([v0.3.1](../v0.3.1/check-list.md)). The admin token is in the owner's password manager, and smith's in the `.env` as `SMITH_ENGRAM_TOKEN`.
 
-- [x] CT `205` exists with the resources of [ADR-0063](../../decisions/0063-engram-lxc-compose-and-managed-users.md), and every container restarts unless stopped:
+- [x] CT `205` exists with the resources of [ADR-0063](../../adr/0063-engram-lxc-compose-and-managed-users.md), and every container restarts unless stopped:
 
   ```bash
   ssh root@192.168.0.200 'pct config 205' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
@@ -143,7 +143,7 @@ Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-backup
   # {"enable":1,"policy_in":"ACCEPT","policy_out":"ACCEPT",...} {"enable":0,...}
   ```
 
-- [x] CT `207` exists with the resources of [ADR-0065](../../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), its interface through the firewall, and Docker running behind the proxy. Docker reports `:3129`, its registry port since [ADR-0073](../../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md):
+- [x] CT `207` exists with the resources of [ADR-0065](../../adr/0065-smith-lxc-and-the-proxmox-firewall.md), its interface through the firewall, and Docker running behind the proxy. Docker reports `:3129`, its registry port since [ADR-0073](../../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md):
 
   ```bash
   ssh root@192.168.0.200 'pct config 207' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'

@@ -1,20 +1,20 @@
 # AI
 
-What the `ai` domain runs so far: Engram Cloud, the memory server the owner and smith share ([ADR-0031](../decisions/0031-hermes-engram-memory-scope.md)), the [`smith` LXC](#smith-lxc), with its firewall and the [image of its work container](#work-container-image), and the [`hermes` LXC](#hermes-lxc), the owner's personal assistant on Telegram. smith's daemon, and `cookidoo-mcp`, come later ([domains.md](../domains.md)).
+What the `ai` domain runs so far: Engram Cloud, the memory server the owner and smith share ([ADR-0031](../adr/0031-hermes-engram-memory-scope.md)), the [`smith` LXC](#smith-lxc), with its firewall and the [image of its work container](#work-container-image), and the [`hermes` LXC](#hermes-lxc), the owner's personal assistant on Telegram. smith's daemon, and `cookidoo-mcp`, come later ([domains.md](../domains.md)).
 
 ## Engram LXC
 
-Engram Cloud, its Postgres and a Traefik of its own, in one Compose project: [`ai/engram/compose.yaml`](../../ai/engram/compose.yaml) ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md), [ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md)).
+Engram Cloud, its Postgres and a Traefik of its own, in one Compose project: [`ai/engram/compose.yaml`](../../ai/engram/compose.yaml) ([ADR-0057](../adr/0057-engram-cloud-lxc-tls-and-backup.md), [ADR-0063](../adr/0063-engram-lxc-compose-and-managed-users.md)).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Address, VMID | `192.168.0.205`, CT `205` | [ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md) |
-| CPU, memory, disk | 2 cores, 1024 MiB, 16 GB | [ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md) |
+| Address, VMID | `192.168.0.205`, CT `205` | [ADR-0063](../adr/0063-engram-lxc-compose-and-managed-users.md) |
+| CPU, memory, disk | 2 cores, 1024 MiB, 16 GB | [ADR-0063](../adr/0063-engram-lxc-compose-and-managed-users.md) |
 | Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
-| Name | `engram.homelab.jsisques.net`, resolved only by AdGuard Home | [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [network.md](network.md#records) |
-| Published port | `443`, Traefik's. Nothing else | [ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md) |
-| Firewall | Proxmox's: inbound only `443` from `192.168.0.0/24`, smith included, and Prometheus scraping Alloy. Outbound open ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
-| Backup | Every day at `03:30`, encrypted with age, to `s3://jsisques-homelab-engram-backup` ([Backup](#backup)) | [ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md), [ADR-0064](../decisions/0064-engram-backup-with-age-to-its-own-bucket.md) |
+| Name | `engram.homelab.jsisques.net`, resolved only by AdGuard Home | [ADR-0056](../adr/0056-internal-domain-and-tls.md), [network.md](network.md#records) |
+| Published port | `443`, Traefik's. Nothing else | [ADR-0057](../adr/0057-engram-cloud-lxc-tls-and-backup.md) |
+| Firewall | Proxmox's: inbound only `443` from `192.168.0.0/24`, smith included, and Prometheus scraping Alloy. Outbound open ([Firewall](platform.md#firewall)) | [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Backup | Every day at `03:30`, encrypted with age, to `s3://jsisques-homelab-engram-backup` ([Backup](#backup)) | [ADR-0057](../adr/0057-engram-cloud-lxc-tls-and-backup.md), [ADR-0064](../adr/0064-engram-backup-with-age-to-its-own-bucket.md) |
 
 | Service | Image | Listens on | CPU, memory limit |
 |---------|-------|------------|-------------------|
@@ -22,13 +22,13 @@ Engram Cloud, its Postgres and a Traefik of its own, in one Compose project: [`a
 | `engram` | `ghcr.io/gentleman-programming/engram:v3.7.2` | `8080`, on the project's network only | 0.75, 256 MiB |
 | `postgres` | `postgres:18.7-alpine` | `5432`, on the project's network only | 1, 512 MiB |
 
-Every service restarts unless stopped ([ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md)). Postgres keeps its data in the `postgres-data` volume, and Traefik its Let's Encrypt account and certificate in `traefik-acme`.
+Every service restarts unless stopped ([ADR-0052](../adr/0052-every-compose-service-restarts-unless-stopped.md)). Postgres keeps its data in the `postgres-data` volume, and Traefik its Let's Encrypt account and certificate in `traefik-acme`.
 
 The `engram_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with 2 cores, 1024 MiB and 16 GB, or with any other firewall. The `Engram config` check starts the project as it is deployed ([repository.md](../repository.md)).
 
 ### Secrets
 
-Declared only by `engram` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). Each service's main process keeps only the keys it uses; the container itself still holds all of them.
+Declared only by `engram` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../adr/0034-per-lxc-secrets.md)). Each service's main process keeps only the keys it uses; the container itself still holds all of them.
 
 | Key | Used by | Value |
 |-----|---------|-------|
@@ -36,7 +36,7 @@ Declared only by `engram` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to 
 | `ENGRAM_JWT_SECRET` | Engram Cloud | Signs dashboard sessions: `openssl rand -hex 32` |
 | `ENGRAM_CLOUD_TOKEN_PEPPER` | Engram Cloud | Hashes managed tokens. Different from the JWT secret: `openssl rand -hex 32` |
 | `ENGRAM_POSTGRES_PASSWORD` | Postgres, and Engram Cloud's database URL | `openssl rand -hex 32`. Hex only, since it goes into a URL. Postgres reads it only when it creates its database, so changing it later also needs `ALTER USER engram PASSWORD` |
-| `CLOUDFLARE_DNS_API_TOKEN` | Traefik, as `CF_DNS_API_TOKEN` | A Cloudflare API token with **Zone / DNS / Edit** on the `jsisques.net` zone only ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)). The one key of this table the [shared Traefik](network.md#traefik) also declares, with the same token ([ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md)) |
+| `CLOUDFLARE_DNS_API_TOKEN` | Traefik, as `CF_DNS_API_TOKEN` | A Cloudflare API token with **Zone / DNS / Edit** on the `jsisques.net` zone only ([ADR-0056](../adr/0056-internal-domain-and-tls.md)). The one key of this table the [shared Traefik](network.md#traefik) also declares, with the same token ([ADR-0063](../adr/0063-engram-lxc-compose-and-managed-users.md)) |
 | `ENGRAM_BACKUP_AWS_ACCESS_KEY_ID`, `ENGRAM_BACKUP_AWS_SECRET_ACCESS_KEY` | `engram-backup`, outside Compose | The access key of the `homelab-engram-backup` IAM user ([Create the backup bucket](#create-the-backup-bucket)). Never the state bucket's |
 
 Changing `ENGRAM_CLOUD_TOKEN_PEPPER` invalidates every managed token.
@@ -45,7 +45,7 @@ Changing `ENGRAM_CLOUD_TOKEN_PEPPER` invalidates every managed token.
 
 ### Projects
 
-`ENGRAM_CLOUD_ALLOWED_PROJECTS` in `compose.yaml` is `*`, so the owner's `ENGRAM_CLOUD_TOKEN` reaches every project. Which ones are synced is decided on the owner's PC: autosync replicates only the projects enrolled there ([Sync from the owner's PC](#sync-from-the-owners-pc), [ADR-0096](../decisions/0096-engram-owner-token-reaches-every-project.md)). A project enrolled by mistake reaches the cloud. Managed users, like smith, ignore `ENGRAM_CLOUD_ALLOWED_PROJECTS`: they reach only the projects granted to them, and get `403` on any other.
+`ENGRAM_CLOUD_ALLOWED_PROJECTS` in `compose.yaml` is `*`, so the owner's `ENGRAM_CLOUD_TOKEN` reaches every project. Which ones are synced is decided on the owner's PC: autosync replicates only the projects enrolled there ([Sync from the owner's PC](#sync-from-the-owners-pc), [ADR-0096](../adr/0096-engram-owner-token-reaches-every-project.md)). A project enrolled by mistake reaches the cloud. Managed users, like smith, ignore `ENGRAM_CLOUD_ALLOWED_PROJECTS`: they reach only the projects granted to them, and get `403` on any other.
 
 ### Traefik
 
@@ -59,7 +59,7 @@ ssh root@192.168.0.200 'pct exec 205 -- docker logs services-traefik-1 2>&1' | g
 
 ### Managed users
 
-Done once, after the first deploy, from any machine on the LAN. Every token below is shown only once: save it in the owner's password manager as soon as it is printed ([ADR-0063](../decisions/0063-engram-lxc-compose-and-managed-users.md)).
+Done once, after the first deploy, from any machine on the LAN. Every token below is shown only once: save it in the owner's password manager as soon as it is printed ([ADR-0063](../adr/0063-engram-lxc-compose-and-managed-users.md)).
 
 1. Create the managed admin, `jsisques`. It prints its token:
 
@@ -70,7 +70,7 @@ Done once, after the first deploy, from any machine on the LAN. Every token belo
    # egc_live_...
    ```
 
-2. Create `smith`, grant it the pilot repositories ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)), and issue its token:
+2. Create `smith`, grant it the pilot repositories ([ADR-0058](../adr/0058-smith-agent-daemon-and-work-container.md)), and issue its token:
 
    ```bash
    admin='egc_live_...'   # the token of step 1
@@ -99,7 +99,7 @@ Once step 2 has used it, nothing replaces a lost admin token: no other admin exi
 
 ### Sync from the owner's PC
 
-From the LAN only, until a VPN exists ([ADR-0059](../decisions/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). Once per PC, then once per project:
+From the LAN only, until a VPN exists ([ADR-0059](../adr/0059-release-3-builds-only-the-network-pieces-ai-needs.md)). Once per PC, then once per project:
 
 ```bash
 engram cloud config --server https://engram.homelab.jsisques.net
@@ -113,7 +113,7 @@ A new project needs only `engram cloud enroll <project>`, with no change to `com
 
 ### Backup
 
-Every day at `03:30`, `engram-backup.timer` dumps the Engram database, encrypts the dump with age and uploads it to S3 ([ADR-0064](../decisions/0064-engram-backup-with-age-to-its-own-bucket.md)). Installed by the [`engram_backup`](../../platform/roles/engram_backup/) role, which the `engram` inventory lists in `lxc_roles`.
+Every day at `03:30`, `engram-backup.timer` dumps the Engram database, encrypts the dump with age and uploads it to S3 ([ADR-0064](../adr/0064-engram-backup-with-age-to-its-own-bucket.md)). Installed by the [`engram_backup`](../../platform/roles/engram_backup/) role, which the `engram` inventory lists in `lxc_roles`.
 
 | Setting | Value |
 |---------|-------|
@@ -287,17 +287,17 @@ ssh root@192.168.0.200 'cat /etc/pve/firewall/205.fw'   # enable: 1, policy_in: 
 
 ## smith LXC
 
-Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)). It holds Docker, its network, [its credentials](#smith-credentials) and [the daemon](#daemon). The [work container image](#work-container-image) is published to GHCR; how the daemon runs it comes with [#153](https://github.com/JSisques/homelab/issues/153).
+Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../adr/0058-smith-agent-daemon-and-work-container.md)). It holds Docker, its network, [its credentials](#smith-credentials) and [the daemon](#daemon). The [work container image](#work-container-image) is published to GHCR; how the daemon runs it comes with [#153](https://github.com/JSisques/homelab/issues/153).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Address, VMID | `192.168.0.207`, CT `207`, the only client the egress proxy accepts | [ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md) |
-| CPU, memory, disk | 2 cores, 4096 MiB, 32 GB | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Address, VMID | `192.168.0.207`, CT `207`, the only client the egress proxy accepts | [ADR-0061](../adr/0061-egress-proxy-squid-from-debian-packages.md) |
+| CPU, memory, disk | 2 cores, 4096 MiB, 32 GB | [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
-| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role) | [ADR-0017](../decisions/0017-platform-includes-the-host.md) |
-| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128` and its registry port `3129`, Engram Cloud, `192.168.0.205:443`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0032](../decisions/0032-hermes-network-egress.md), [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) |
-| `/etc/hosts` | `egress-proxy.homelab.jsisques.net` and `engram.homelab.jsisques.net`, in a block marked `homelab: names reached with no DNS` | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md) |
-| Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
+| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role) | [ADR-0017](../adr/0017-platform-includes-the-host.md) |
+| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128` and its registry port `3129`, Engram Cloud, `192.168.0.205:443`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0032](../adr/0032-hermes-network-egress.md), [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0073](../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) |
+| `/etc/hosts` | `egress-proxy.homelab.jsisques.net` and `engram.homelab.jsisques.net`, in a block marked `homelab: names reached with no DNS` | [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../adr/0038-ansible-reaches-lxc-through-the-host.md) |
 
 The `smith_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy and Engram Cloud. It also checks [its credentials](#smith-credentials).
 
@@ -312,9 +312,9 @@ Everything smith fetches goes through the [egress proxy](network.md#egress-proxy
 | Containers started by root's Docker CLI | The same variables, from `proxies` in `/root/.docker/config.json` | `http://192.168.0.206:3128`: a container gets neither `/etc/hosts` nor DNS |
 | Ansible tasks of `platform/base.yaml` | `http_proxy`, `https_proxy` and `no_proxy` in their environment, for the keys `get_url` downloads | `http://egress-proxy.homelab.jsisques.net:3128` |
 
-`NO_PROXY` holds `localhost`, `127.0.0.1`, and Engram Cloud's name and address: smith reaches Engram Cloud directly ([ADR-0032](../decisions/0032-hermes-network-egress.md)). A container that needs it gets its name with `--add-host engram.homelab.jsisques.net:192.168.0.205`.
+`NO_PROXY` holds `localhost`, `127.0.0.1`, and Engram Cloud's name and address: smith reaches Engram Cloud directly ([ADR-0032](../adr/0032-hermes-network-egress.md)). A container that needs it gets its name with `--add-host engram.homelab.jsisques.net:192.168.0.205`.
 
-Only the Docker daemon reaches GHCR, to pull the [work container image](#work-container-image); the work container, which runs the model and the tests of pull requests, does not ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)). Port `3128` of the proxy denies GHCR, and every start of the daemon adds this rule, which resets any connection a container opens to port `3129`:
+Only the Docker daemon reaches GHCR, to pull the [work container image](#work-container-image); the work container, which runs the model and the tests of pull requests, does not ([ADR-0073](../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)). Port `3128` of the proxy denies GHCR, and every start of the daemon adds this rule, which resets any connection a container opens to port `3129`:
 
 ```text
 DOCKER-USER -p tcp -d 192.168.0.206 --dport 3129 -j REJECT --reject-with tcp-reset
@@ -326,24 +326,24 @@ The `Squid config` CI check applies the same tasks to a Debian 13 container at s
 
 ### smith credentials
 
-Declared only by `smith` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0035](../decisions/0035-hermes-credentials.md), [ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md)). The daemon keeps the first four and passes the other two to each run of the work container ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)).
+Declared only by `smith` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../adr/0034-per-lxc-secrets.md), [ADR-0035](../adr/0035-hermes-credentials.md), [ADR-0066](../adr/0066-smith-credentials-and-pilot-branch-rulesets.md)). The daemon keeps the first four and passes the other two to each run of the work container ([ADR-0058](../adr/0058-smith-agent-daemon-and-work-container.md)).
 
 | Key | Credential | Generated with |
 |-----|------------|----------------|
 | `SMITH_WORK_APP_PRIVATE_KEY` | Private key of the `jsisques-smith` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
 | `SMITH_NOTIFY_APP_PRIVATE_KEY` | Private key of the `jsisques-smith-notify` GitHub App, base64 on one line | [Create the GitHub Apps](#create-the-github-apps) |
 | `SMITH_TELEGRAM_BOT_TOKEN` | smith's notification bot, its own: never Alertmanager's nor the approval bot's | [Other credentials](#other-credentials) |
-| `SMITH_TELEGRAM_CHAT_ID` | The owner's chat with smith's bot, a number: where the [notifications](#notifications) go. Not a secret, but the owner's ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | [Other credentials](#other-credentials) |
+| `SMITH_TELEGRAM_CHAT_ID` | The owner's chat with smith's bot, a number: where the [notifications](#notifications) go. Not a secret, but the owner's ([ADR-0071](../adr/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | [Other credentials](#other-credentials) |
 | `SMITH_ENGRAM_TOKEN` | smith's Engram Cloud managed token, `egc_live_...` | Step 2 of [Managed users](#managed-users) |
-| `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | The token of `claude setup-token`, valid for one year. Every model smith uses goes through it ([ADR-0069](../decisions/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)) | [Other credentials](#other-credentials) |
+| `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | The token of `claude setup-token`, valid for one year. Every model smith uses goes through it ([ADR-0069](../adr/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)) | [Other credentials](#other-credentials) |
 
 Set the six keys in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty.
 
-The `smith_lxc` run of the `OpenTofu` CI check fails if `smith` stops declaring exactly these six keys, or any other LXC declares a `SMITH_` key. There is no OpenCode Go key: smith runs every model on the Claude subscription ([ADR-0069](../decisions/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)).
+The `smith_lxc` run of the `OpenTofu` CI check fails if `smith` stops declaring exactly these six keys, or any other LXC declares a `SMITH_` key. There is no OpenCode Go key: smith runs every model on the Claude subscription ([ADR-0069](../adr/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)).
 
 #### Create the GitHub Apps
 
-Done once, by the owner, in the browser: GitHub has no API that creates an App. App names are global on GitHub, so both carry the owner's prefix: `jsisques-smith`, the work app, and `jsisques-smith-notify` ([ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md)).
+Done once, by the owner, in the browser: GitHub has no API that creates an App. App names are global on GitHub, so both carry the owner's prefix: `jsisques-smith`, the work app, and `jsisques-smith-notify` ([ADR-0066](../adr/0066-smith-credentials-and-pilot-branch-rulesets.md)).
 
 1. Open <https://github.com/settings/apps/new> and create each App:
 
@@ -373,12 +373,12 @@ Done once, by the owner, in the browser: GitHub has no API that creates an App. 
    ```
 
 4. **Install App**, on the `JSisques` account, **Only select repositories**:
-   - `jsisques-smith`: `skills`, `portfolio` and `agent-radar`. Never `homelab` ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md)).
+   - `jsisques-smith`: `skills`, `portfolio` and `agent-radar`. Never `homelab` ([ADR-0058](../adr/0058-smith-agent-daemon-and-work-container.md)).
    - `jsisques-smith-notify`: `homelab` only.
 
 #### Protect main of the pilot repositories
 
-Done once, by the owner, signed in to `gh`, from the repository root. The same ruleset, [`main-ruleset.json`](../../ai/pilot-repositories/main-ruleset.json), in each pilot repository: `main` changes only through pull requests, with no required approving review. Deletion is blocked and force pushes are blocked. The `Repository admin` role is the only bypass actor, and only in `pull_request` mode. Neither App is in its bypass list. ([ADR-0086](../decisions/0086-owner-merges-pilot-pull-requests-without-bypass.md))
+Done once, by the owner, signed in to `gh`, from the repository root. The same ruleset, [`main-ruleset.json`](../../ai/pilot-repositories/main-ruleset.json), in each pilot repository: `main` changes only through pull requests, with no required approving review. Deletion is blocked and force pushes are blocked. The `Repository admin` role is the only bypass actor, and only in `pull_request` mode. Neither App is in its bypass list. ([ADR-0086](../adr/0086-owner-merges-pilot-pull-requests-without-bypass.md))
 
 Apply it to each repository: update the ruleset in place when it exists, create it otherwise.
 
@@ -395,7 +395,7 @@ done
 # smith: only the owner updates main: active
 ```
 
-`portfolio` had no ruleset ([ADR-0066](../decisions/0066-smith-credentials-and-pilot-branch-rulesets.md) left applying it to the owner), so the loop creates it there; the others are updated in place. The repositories' other rulesets and branch protection are left as they are.
+`portfolio` had no ruleset ([ADR-0066](../adr/0066-smith-credentials-and-pilot-branch-rulesets.md) left applying it to the owner), so the loop creates it there; the others are updated in place. The repositories' other rulesets and branch protection are left as they are.
 
 A direct push to `main` stays rejected: a pull request is required, for the owner and for the work App. The owner merges a pull request with "Squash and merge", with no bypass checkbox. A merge to `main` by anyone but the owner is alerted on Telegram by a check in the monitoring LXC (alert `PilotMainMergedByNonOwner`, see [monitoring](monitoring.md)).
 
@@ -408,7 +408,7 @@ Each one printed once: put it in the `.env` as soon as it is shown.
 | `SMITH_TELEGRAM_BOT_TOKEN` | In Telegram, `/newbot` to [@BotFather](https://t.me/BotFather), named `smith`. It prints the token |
 | `SMITH_TELEGRAM_CHAT_ID` | Send smith's bot any message, then read the chat ID from it: `curl -s "https://api.telegram.org/bot<token>/getUpdates" \| jq '.result[].message.chat.id'`. Check the pair: `curl -s "https://api.telegram.org/bot<token>/sendMessage" -d chat_id=<chat ID> -d text=test` returns `"ok":true` and the message arrives |
 | `SMITH_ENGRAM_TOKEN` | Step 2 of [Managed users](#managed-users) |
-| `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token` on the owner's PC: it opens the browser login and prints the token. Never `claude auth login` inside the LXC ([ADR-0035](../decisions/0035-hermes-credentials.md)). Generate a new one before a year has passed |
+| `SMITH_CLAUDE_CODE_OAUTH_TOKEN` | `claude setup-token` on the owner's PC: it opens the browser login and prints the token. Never `claude auth login` inside the LXC ([ADR-0035](../adr/0035-hermes-credentials.md)). Generate a new one before a year has passed |
 
 smith's bot is `@JSisquesSmithBot`. Its profile photo is [`smith-avatar.svg`](../../ai/telegram/smith-avatar.svg), set once through the Bot API, which takes only a JPG. From the repository root, with Docker running and the token in the `.env`. In Git Bash, run `export MSYS_NO_PATHCONV=1` first, or it rewrites `/repo` into a Windows path:
 
@@ -444,23 +444,23 @@ api -X POST "https://engram.homelab.jsisques.net/admin/tokens/<token id>/revoke"
 
 ### Work container image
 
-The disposable container where OpenCode with gentle-ai implements an issue and runs its tests, one per run, built from [`ai/smith/work-container/`](../../ai/smith/work-container/) ([ADR-0058](../decisions/0058-smith-agent-daemon-and-work-container.md), [ADR-0067](../decisions/0067-smith-work-container-image-built-by-ci-on-ghcr.md), [ADR-0069](../decisions/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)). Each release's new tag replaces the old one on the LXC after its first run, when the daemon removes the other images of the repository ([ADR-0077](../decisions/0077-smith-work-container-image-holds-only-what-it-runs.md)).
+The disposable container where OpenCode with gentle-ai implements an issue and runs its tests, one per run, built from [`ai/smith/work-container/`](../../ai/smith/work-container/) ([ADR-0058](../adr/0058-smith-agent-daemon-and-work-container.md), [ADR-0067](../adr/0067-smith-work-container-image-built-by-ci-on-ghcr.md), [ADR-0069](../adr/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)). Each release's new tag replaces the old one on the LXC after its first run, when the daemon removes the other images of the repository ([ADR-0077](../adr/0077-smith-work-container-image-holds-only-what-it-runs.md)).
 
 | What | Value |
 |------|-------|
 | Image | `ghcr.io/jsisques/smith-work-container:<tag>`, where the tag is `git rev-parse HEAD:ai/smith/work-container`. Published from `main` by the [`smith work container image` workflow](../repository.md#smith-work-container-image) |
 | Label | `net.jsisques.homelab.smith.work-container="1"`, the image's own label, set in the [Dockerfile](../../ai/smith/work-container/Dockerfile). The daemon removes the dangling images with it ([Daemon](#daemon)); images built before the label existed are not caught |
 | Build | OpenCode, Claude Code, CodeGraph and gentle-ai are each installed in a stage of their own, which BuildKit builds in parallel, and copied into the image with `COPY --link`. Claude Code, which Renovate updates almost every day, is copied last, so its new version rebuilds only its own stage and layer. npm's and apt's caches are cache mounts, so they speed up local builds and are never in a layer. gentle-ai's release is downloaded with `ADD` and checked in a `busybox` stage, with no package manager. A cold build went from 55 s to 34 s, and a new Claude Code version from 54 s to 23 s, for an image of the same size, 2.08 GB (local measurements, Docker 29) |
-| Contents | Node 24, pnpm, OpenCode 2 (only `@opencode/cli-linux-x64`, the Linux x64 glibc build the `@opencode/cli` launcher picks on a CPU with AVX2; not its baseline and musl builds, [ADR-0077](../decisions/0077-smith-work-container-image-holds-only-what-it-runs.md)), Claude Code, CodeGraph, gentle-ai, `engram` and the Playwright MCP server, each pinned in the [Dockerfile](../../ai/smith/work-container/Dockerfile) and updated by Renovate; `git` and `ripgrep` |
-| pnpm | The `corepack` shim of the Node base image, not a global npm install ([ADR-0077](../decisions/0077-smith-work-container-image-holds-only-what-it-runs.md)). The pinned version and its native binary are in the `node` user's corepack cache, so it runs with no network. A clone whose `packageManager` asks for another version downloads it at run time from `registry.npmjs.org` through the egress proxy (`NODE_USE_ENV_PROXY=1` makes corepack's Node use `HTTPS_PROXY`); with no network that fails with an error naming the version, never with the pinned one in its place. It saves no space: pnpm 12 runs a native binary of 59 MB either way |
+| Contents | Node 24, pnpm, OpenCode 2 (only `@opencode/cli-linux-x64`, the Linux x64 glibc build the `@opencode/cli` launcher picks on a CPU with AVX2; not its baseline and musl builds, [ADR-0077](../adr/0077-smith-work-container-image-holds-only-what-it-runs.md)), Claude Code, CodeGraph, gentle-ai, `engram` and the Playwright MCP server, each pinned in the [Dockerfile](../../ai/smith/work-container/Dockerfile) and updated by Renovate; `git` and `ripgrep` |
+| pnpm | The `corepack` shim of the Node base image, not a global npm install ([ADR-0077](../adr/0077-smith-work-container-image-holds-only-what-it-runs.md)). The pinned version and its native binary are in the `node` user's corepack cache, so it runs with no network. A clone whose `packageManager` asks for another version downloads it at run time from `registry.npmjs.org` through the egress proxy (`NODE_USE_ENV_PROXY=1` makes corepack's Node use `HTTPS_PROXY`); with no network that fails with an error naming the version, never with the pinned one in its place. It saves no space: pnpm 12 runs a native binary of 59 MB either way |
 | User, working directory | `node` (UID `1000`), `/workspace`: the clone the daemon prepares |
 | gentle-ai | Installed while the image is built, for OpenCode, with the `engram`, `skills`, `gga` and `persona` components. Never Context7, a remote MCP server that would be a way out for the Claude token. Native review stays on; gentle-ai's telemetry is off |
 | Models | Every agent on Claude, through OpenCode's `claude-agent` provider, which runs the Claude Code binary: Opus for `gentle-orchestrator`, `gentle-ai-verify`, `jd-judge-a`, `review-refuter` and `review-risk`; Sonnet for every other agent. Set in [`opencode.json`](../../ai/smith/work-container/opencode.json), with variant `medium`. The build fails if gentle-ai writes an agent that file gives no model. The image connects `claude-agent` (no credential: Claude Code reads the token) and disables the `opencode` provider, so a run never falls back to a model of `opencode.ai`. The entrypoint holds an `opencode run` until Claude Code has listed its models, some 30 seconds, and fails it after 2 minutes |
 | gentle-ai plugins | Model variants, the native review transport, the skill registry and the telemetry hook. Not its Engram plugin, which would import a `.engram/` committed to the clone. The build fails if gentle-ai adds a plugin [`configure.mjs`](../../ai/smith/work-container/configure.mjs) does not list |
-| CodeGraph | Only the Linux x64 bundle npm installs, with its own Node and native kernel. Of the `tree-sitter-wasms` grammars, only `objc` and `solidity`: CodeGraph reads every other one from its own copy, so the build deletes the 34 others there, and web-tree-sitter's debug build and C sources, 303 MB down to 257 MB ([ADR-0077](../decisions/0077-smith-work-container-image-holds-only-what-it-runs.md)). On a clone, the entrypoint runs `gentle-ai codegraph init --cwd /workspace` before the command, after deleting any `.codegraph/` the clone holds, and deletes the index when the run ends. A failed init stops the run. OpenCode reaches the index through `codegraph serve --mcp` |
-| Engram | OpenCode and Claude Code start `engram mcp`, whose autosync pushes to `https://engram.homelab.jsisques.net` through `POST /sync/mutations/push` ([ADR-0031](../decisions/0031-hermes-engram-memory-scope.md)). The entrypoint enrolls `ENGRAM_PROJECT`, and after the command waits, up to 2 minutes, for autosync to push what the run saved; if it cannot, it says so on stderr. [`AGENTS.md`](../../ai/smith/work-container/AGENTS.md), added after gentle-ai's rules, tells the model to start every `topic_key` with `smith/` |
-| Type errors | No language server: OpenCode 2 runs none ([ADR-0090](../decisions/0090-smith-checks-types-with-the-repository-commands-not-language-servers.md)). [`AGENTS.md`](../../ai/smith/work-container/AGENTS.md) tells the model to run the repository's own typecheck, lint and test commands before it finishes, and to fix what they report |
-| Playwright | `@playwright/mcp`, started by OpenCode with [`playwright-mcp.json`](../../ai/smith/work-container/playwright-mcp.json), which is root's, and `PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`, set only for it, so a clone's own Playwright keeps its browsers. Its browser is Chrome Headless Shell, the revision its `playwright-core` names, installed while the image is built, with only the libraries it links and one font: 534 MB of the image ([ADR-0091](../decisions/0091-playwright-in-the-smith-work-container.md)). It opens only `localhost`, `127.0.0.1` and `[::1]`, on any port: its proxy is a closed port on loopback, so no request to another host leaves it, not even through the egress proxy in `HTTPS_PROXY`, and Playwright's allowed origins refuse opening one. It writes snapshots and screenshots to `/tmp/playwright-mcp`, never to the clone |
+| CodeGraph | Only the Linux x64 bundle npm installs, with its own Node and native kernel. Of the `tree-sitter-wasms` grammars, only `objc` and `solidity`: CodeGraph reads every other one from its own copy, so the build deletes the 34 others there, and web-tree-sitter's debug build and C sources, 303 MB down to 257 MB ([ADR-0077](../adr/0077-smith-work-container-image-holds-only-what-it-runs.md)). On a clone, the entrypoint runs `gentle-ai codegraph init --cwd /workspace` before the command, after deleting any `.codegraph/` the clone holds, and deletes the index when the run ends. A failed init stops the run. OpenCode reaches the index through `codegraph serve --mcp` |
+| Engram | OpenCode and Claude Code start `engram mcp`, whose autosync pushes to `https://engram.homelab.jsisques.net` through `POST /sync/mutations/push` ([ADR-0031](../adr/0031-hermes-engram-memory-scope.md)). The entrypoint enrolls `ENGRAM_PROJECT`, and after the command waits, up to 2 minutes, for autosync to push what the run saved; if it cannot, it says so on stderr. [`AGENTS.md`](../../ai/smith/work-container/AGENTS.md), added after gentle-ai's rules, tells the model to start every `topic_key` with `smith/` |
+| Type errors | No language server: OpenCode 2 runs none ([ADR-0090](../adr/0090-smith-checks-types-with-the-repository-commands-not-language-servers.md)). [`AGENTS.md`](../../ai/smith/work-container/AGENTS.md) tells the model to run the repository's own typecheck, lint and test commands before it finishes, and to fix what they report |
+| Playwright | `@playwright/mcp`, started by OpenCode with [`playwright-mcp.json`](../../ai/smith/work-container/playwright-mcp.json), which is root's, and `PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright`, set only for it, so a clone's own Playwright keeps its browsers. Its browser is Chrome Headless Shell, the revision its `playwright-core` names, installed while the image is built, with only the libraries it links and one font: 534 MB of the image ([ADR-0091](../adr/0091-playwright-in-the-smith-work-container.md)). It opens only `localhost`, `127.0.0.1` and `[::1]`, on any port: its proxy is a closed port on loopback, so no request to another host leaves it, not even through the egress proxy in `HTTPS_PROXY`, and Playwright's allowed origins refuse opening one. It writes snapshots and screenshots to `/tmp/playwright-mcp`, never to the clone |
 | Credentials | None in the image. Passed by each run with `docker run -e`, never a GitHub or Telegram one |
 | Usage | After `opencode run`, failed or not, the entrypoint prints `smith-usage: <JSON>` as the last line: the sessions, subagents, steps and tokens of `opencode stats --all --json`, every session of this new container, or `smith-usage: unavailable`. The daemon logs it under the issue ([Logs](#logs)) |
 
@@ -478,7 +478,7 @@ The `smith work container` CI check builds the image and fails if a version is n
 
 ### Daemon
 
-`smith-daemon.service` takes the issues the owner labelled `smith`, one at a time, blocks the ones the rules of [ADR-0030](../decisions/0030-hermes-issue-to-pull-request-agent.md) refuse, runs the [work container](#work-container-image) on the others, and turns each into a pull request it keeps working until it is merged or closed. Code in [`ai/smith/daemon/`](../../ai/smith/daemon/), installed by the [`smith_daemon` role](../../platform/roles/smith_daemon/tasks/main.yaml) with Debian's `python3-cryptography` and `git` ([ADR-0068](../decisions/0068-smith-daemon-service-and-rules.md), [ADR-0070](../decisions/0070-smith-runs-the-work-container-and-works-its-pull-requests.md)). It starts once the secrets exist. It runs as `smith-daemon`, UID `1000`, in the `docker` group, which makes it root in the LXC, and writes only `/var/lib/smith-daemon`.
+`smith-daemon.service` takes the issues the owner labelled `smith`, one at a time, blocks the ones the rules of [ADR-0030](../adr/0030-hermes-issue-to-pull-request-agent.md) refuse, runs the [work container](#work-container-image) on the others, and turns each into a pull request it keeps working until it is merged or closed. Code in [`ai/smith/daemon/`](../../ai/smith/daemon/), installed by the [`smith_daemon` role](../../platform/roles/smith_daemon/tasks/main.yaml) with Debian's `python3-cryptography` and `git` ([ADR-0068](../adr/0068-smith-daemon-service-and-rules.md), [ADR-0070](../adr/0070-smith-runs-the-work-container-and-works-its-pull-requests.md)). It starts once the secrets exist. It runs as `smith-daemon`, UID `1000`, in the `docker` group, which makes it root in the LXC, and writes only `/var/lib/smith-daemon`.
 
 | Rule | What the daemon does |
 |------|----------------------|
@@ -487,24 +487,24 @@ The `smith work container` CI check builds the image and fails if a version is n
 | Sections | `Goal`, `Acceptance criteria` and `Out of scope`, as headings of any level outside code blocks. A missing or empty one blocks the issue and the comment names it |
 | Later edits | An edit or a title change by anyone but the owner after the label blocks the issue, even while smith works on it |
 | Comments | Only the owner's reach a prompt, and only while nobody else has edited them since |
-| Work order | The `smith:working` issue, then the review queue, then the oldest labelled issue across the repositories. A `smith:working` issue without the owner's `smith` loses `smith:working` and is not worked on. Only the newest pull request of smith for the issue counts, one authored by `jsisques-smith[bot]` whose head names the issue ([ADR-0074](../decisions/0074-smith-commits-as-the-owner-on-conventional-branches.md)). Open, the issue is not taken again: its pull request is worked by the review queue. Merged, it is never taken again. Closed without merging, it is taken again only when `JSisques` closed it and applied `smith` again after the close ([ADR-0080](../decisions/0080-redo-a-smith-issue-by-closing-its-pull-request.md)); closed by anyone else, or without `smith` applied again after the close, it is not taken again |
+| Work order | The `smith:working` issue, then the review queue, then the oldest labelled issue across the repositories. A `smith:working` issue without the owner's `smith` loses `smith:working` and is not worked on. Only the newest pull request of smith for the issue counts, one authored by `jsisques-smith[bot]` whose head names the issue ([ADR-0074](../adr/0074-smith-commits-as-the-owner-on-conventional-branches.md)). Open, the issue is not taken again: its pull request is worked by the review queue. Merged, it is never taken again. Closed without merging, it is taken again only when `JSisques` closed it and applied `smith` again after the close ([ADR-0080](../adr/0080-redo-a-smith-issue-by-closing-its-pull-request.md)); closed by anyone else, or without `smith` applied again after the close, it is not taken again |
 | A run | Clones the repository twice in `/var/lib/smith-daemon/runs/`: `work/`, mounted at `/workspace` on a local branch, or on the pull request's branch for review work, and a bare clone the container never sees. Runs the work container with `--cpus 2 --memory 3g` for at most 2 hours, with `CLAUDE_CODE_OAUTH_TOKEN`, `ENGRAM_CLOUD_TOKEN` and `ENGRAM_PROJECT`, and removes it and both clones after. The GitHub token reaches git only through its environment. The commits carry the owner's name and noreply email, from `GET /users/JSisques`, as author and committer |
-| Old images | After every run, removes the images of the work container's repository other than the tag it runs, with `docker image rm` and never `--force`, so the image of a run in progress stays. It also removes the dangling images with the label [`net.jsisques.homelab.smith.work-container`](#work-container-image), by ID and never forced: an image whose tag moved keeps the label, and the repository listing no longer sees it. It removes nothing unless the tag it runs is in the listing, and it beats the heartbeat after the listing and after each removal ([ADR-0077](../decisions/0077-smith-work-container-image-holds-only-what-it-runs.md), [#221](https://github.com/JSisques/homelab/issues/221)) |
+| Old images | After every run, removes the images of the work container's repository other than the tag it runs, with `docker image rm` and never `--force`, so the image of a run in progress stays. It also removes the dangling images with the label [`net.jsisques.homelab.smith.work-container`](#work-container-image), by ID and never forced: an image whose tag moved keeps the label, and the repository listing no longer sees it. It removes nothing unless the tag it runs is in the listing, and it beats the heartbeat after the listing and after each removal ([ADR-0077](../adr/0077-smith-work-container-image-holds-only-what-it-runs.md), [#221](https://github.com/JSisques/homelab/issues/221)) |
 | The pull request | Fetches the new commits from `work/` into the bare clone, pushes them without `--force` to `<type>/<n>-<slug>`, named after the first commit, such as `feat/34-add-post-release-checks-skill`, opens the pull request titled with that commit and with `Closes #<n>`, asks `JSisques` to review it, comments `smith pushed <sha>: CI attempt 1 of 3. Feedback read at <time>.`, and removes `smith:working` from the issue |
 | A run with nothing to push | A timeout, a failure, no new commit, or a push GitHub refuses (a change to `.github/workflows/`, for one) blocks the issue, or the pull request for review work, naming which. The run's output goes to the journal, never to GitHub |
 | The review queue | The open smith pull requests with a conflict, red CI on the head, or the owner's feedback newer than smith's last push, oldest first. One run handles all of a pull request's work, and its prompt names the conflict, the failing checks (never their output) and the feedback |
 | CI attempts | Every push to a pull request of smith is an attempt, counted from smith's attempt comments. Red CI or a conflict after the third: smith says which in a comment, applies `smith:blocked` to the pull request and leaves it open. The owner's next comment there resets the count |
 | Review work and the issue | An edit to the issue by anyone but the owner since the label blocks its pull request too: apply `smith` to the issue again, then comment on the pull request |
-| A branch without a pull request | When a write to GitHub failed after the push, or someone started the issue on a branch named after it, the next poll blocks the issue instead of running, and the comment names the branch: open the pull request from it by hand, or delete it and apply `smith` again. The branch of a smith pull request closed without merging does not count, and does not block a redo: the redo's branch is named after its own first commit, and a push to a name that already exists is refused and blocks ([ADR-0080](../decisions/0080-redo-a-smith-issue-by-closing-its-pull-request.md)) |
+| A branch without a pull request | When a write to GitHub failed after the push, or someone started the issue on a branch named after it, the next poll blocks the issue instead of running, and the comment names the branch: open the pull request from it by hand, or delete it and apply `smith` again. The branch of a smith pull request closed without merging does not count, and does not block a redo: the redo's branch is named after its own first commit, and a push to a name that already exists is refused and blocks ([ADR-0080](../adr/0080-redo-a-smith-issue-by-closing-its-pull-request.md)) |
 | Quota | A run that fails and reports Claude Code's usage limit in its last lines pauses all work for 1 hour, kept in `/var/lib/smith-daemon/quota-paused-until`, and notifies once. Then the same work is tried again, on the same models |
 
 A blocked issue gets `smith:blocked` and the comment `smith is blocked: <reason>`. To take it again, fix the issue if needed, then **remove `smith` and apply it again**: the daemon removes `smith:blocked` and judges it again. A blocked pull request moves again when the owner comments on it.
 
-**To redo an issue** ([ADR-0080](../decisions/0080-redo-a-smith-issue-by-closing-its-pull-request.md)): close its pull request without merging it, then **remove `smith` and apply it again**, both as `JSisques`; the daemon takes it as new: a new run, a new pull request, and a new attempt count. A pull request closed by mistake, or by someone else, is not redone on its own. If the redo's first commit has the same subject, its branch name exists, so delete the old branch first.
+**To redo an issue** ([ADR-0080](../adr/0080-redo-a-smith-issue-by-closing-its-pull-request.md)): close its pull request without merging it, then **remove `smith` and apply it again**, both as `JSisques`; the daemon takes it as new: a new run, a new pull request, and a new attempt count. A pull request closed by mistake, or by someone else, is not redone on its own. If the redo's first commit has the same subject, its branch name exists, so delete the old branch first.
 
 #### Notifications
 
-smith's bot, `@JSisquesSmithBot`, sends the owner's chat (`SMITH_TELEGRAM_CHAT_ID`) one message per event, through the egress proxy ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)). It only sends: the daemon never reads the bot's messages, so writing to it changes nothing.
+smith's bot, `@JSisquesSmithBot`, sends the owner's chat (`SMITH_TELEGRAM_CHAT_ID`) one message per event, through the egress proxy ([ADR-0071](../adr/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)). It only sends: the daemon never reads the bot's messages, so writing to it changes nothing.
 
 | When | The message |
 |------|-------------|
@@ -542,11 +542,11 @@ In Grafana's **Explore**, with Loki, what smith did for an issue, and the tokens
 sum by (issue) (sum_over_time({unit="smith-daemon.service"} | json | event="usage" | unwrap total [30d]))
 ```
 
-The tokens are Claude Code's, every agent and subagent of the run, cache included: not the quota Anthropic counts, which it does not publish, but the measure that shows which issues use the most ([ADR-0033](../decisions/0033-hermes-models-and-budget.md)).
+The tokens are Claude Code's, every agent and subagent of the run, cache included: not the quota Anthropic counts, which it does not publish, but the measure that shows which issues use the most ([ADR-0033](../adr/0033-hermes-models-and-budget.md)).
 
 #### Heartbeat
 
-Prometheus alerts when the daemon stops working, from a heartbeat ([ADR-0072](../decisions/0072-smith-heartbeat-and-probes-of-release-3.md)):
+Prometheus alerts when the daemon stops working, from a heartbeat ([ADR-0072](../adr/0072-smith-heartbeat-and-probes-of-release-3.md)):
 
 | Piece | What it does |
 |-------|--------------|
@@ -601,7 +601,7 @@ gh issue close -R JSisques/skills <number>
 
 ### Check the GHCR egress acceptance criteria
 
-After the deploy of the release that brings the registry port to both the egress proxy and the `smith` LXC ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)), with `<tag>` the tag of the deployed commit, `git rev-parse HEAD:ai/smith/work-container`:
+After the deploy of the release that brings the registry port to both the egress proxy and the `smith` LXC ([ADR-0073](../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)), with `<tag>` the tag of the deployed commit, `git rev-parse HEAD:ai/smith/work-container`:
 
 ```bash
 ssh root@192.168.0.200 'pct exec 207 -- docker info --format "{{.HTTPSProxy}}"'   # http://egress-proxy.homelab.jsisques.net:3129
@@ -709,7 +709,7 @@ app_token "$work_app" "$SMITH_WORK_APP_PRIVATE_KEY" JSisques/homelab || echo "no
 # curl: (22) ... 404, not installed on homelab
 ```
 
-In each pilot repository, the work App pushes a branch and opens a pull request, but cannot push to `main`: a pull request is required, for the work App and for the owner. The work App can merge the pull request without an approval, an accepted risk ([ADR-0086](../decisions/0086-owner-merges-pilot-pull-requests-without-bypass.md)) that a merge to `main` by anyone but the owner is alerted on Telegram (`PilotMainMergedByNonOwner`). The `main` push attempt must print a `Repository rule violations` or `405` error:
+In each pilot repository, the work App pushes a branch and opens a pull request, but cannot push to `main`: a pull request is required, for the work App and for the owner. The work App can merge the pull request without an approval, an accepted risk ([ADR-0086](../adr/0086-owner-merges-pilot-pull-requests-without-bypass.md)) that a merge to `main` by anyone but the owner is alerted on Telegram (`PilotMainMergedByNonOwner`). The `main` push attempt must print a `Repository rule violations` or `405` error:
 
 ```bash
 for repo in skills portfolio agent-radar; do
@@ -798,23 +798,23 @@ engram search "Work container check" --project skills   # the memory, with its s
 
 ## Hermes LXC
 
-Where Hermes, the owner's personal assistant, runs: [Hermes Agent](https://github.com/NousResearch/hermes-agent) as a Compose project, talking to the owner on Telegram only ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). It never runs in the `smith` LXC. It talks and remembers, with its [Hindsight memory](#hermes-memory) ([#289](https://github.com/JSisques/homelab/issues/289)), and runs commands and browses through a [sandbox with no network and a browser of its own](#hermes-code-and-browser) ([#290](https://github.com/JSisques/homelab/issues/290)): its Gmail and NAS gateways come with [#291](https://github.com/JSisques/homelab/issues/291) to [#294](https://github.com/JSisques/homelab/issues/294).
+Where Hermes, the owner's personal assistant, runs: [Hermes Agent](https://github.com/NousResearch/hermes-agent) as a Compose project, talking to the owner on Telegram only ([ADR-0094](../adr/0094-hermes-personal-assistant.md)). It never runs in the `smith` LXC. It talks and remembers, with its [Hindsight memory](#hermes-memory) ([#289](https://github.com/JSisques/homelab/issues/289)), and runs commands and browses through a [sandbox with no network and a browser of its own](#hermes-code-and-browser) ([#290](https://github.com/JSisques/homelab/issues/290)): its Gmail and NAS gateways come with [#291](https://github.com/JSisques/homelab/issues/291) to [#294](https://github.com/JSisques/homelab/issues/294).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Address, VMID | `192.168.0.212`, CT `212` | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
-| CPU, memory, disk | 2 cores, 6144 MiB, 32 GB. The Hermes container is capped at 5G: Hermes, and its Hindsight daemon with its models and database. The browser at 1G, and the sandbox at 1 GiB: their limits add up to more than the LXC, which their real use, a few hundred MB while idle, leaves room for | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
+| Address, VMID | `192.168.0.212`, CT `212` | [ADR-0094](../adr/0094-hermes-personal-assistant.md) |
+| CPU, memory, disk | 2 cores, 6144 MiB, 32 GB. The Hermes container is capped at 5G: Hermes, and its Hindsight daemon with its models and database. The browser at 1G, and the sandbox at 1 GiB: their limits add up to more than the LXC, which their real use, a few hundred MB while idle, leaves room for | [ADR-0094](../adr/0094-hermes-personal-assistant.md) |
 | Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
-| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the image `ghcr.io/jsisques/hermes`, built in CI from [`ai/hermes/image/`](../../ai/hermes/image/Dockerfile) on `nousresearch/hermes-agent:v1.0.4`, the `stable` tag on 2026-12-16, pinned by digest ([Hermes image](#hermes-image)) | [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
-| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, its registry port `3129` and its browse port `3130`, Proxmox Backup Server, `192.168.0.211:8007`, the MCP server of [hermes-gateway](#hermes-gateway), `192.168.0.213:8000`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0099](../decisions/0099-service-data-backups.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md) |
-| Data | `/var/lib/hermes`, mounted as `/opt/data`: sessions, memory, Hindsight's database, logs. Backed up every day ([Backup](#hermes-backup)) | [ADR-0099](../decisions/0099-service-data-backups.md) |
-| Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
+| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the image `ghcr.io/jsisques/hermes`, built in CI from [`ai/hermes/image/`](../../ai/hermes/image/Dockerfile) on `nousresearch/hermes-agent:v1.0.4`, the `stable` tag on 2026-12-16, pinned by digest ([Hermes image](#hermes-image)) | [ADR-0094](../adr/0094-hermes-personal-assistant.md) |
+| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, its registry port `3129` and its browse port `3130`, Proxmox Backup Server, `192.168.0.211:8007`, the MCP server of [hermes-gateway](#hermes-gateway), `192.168.0.213:8000`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0099](../adr/0099-service-data-backups.md), [ADR-0094](../adr/0094-hermes-personal-assistant.md) |
+| Data | `/var/lib/hermes`, mounted as `/opt/data`: sessions, memory, Hindsight's database, logs. Backed up every day ([Backup](#hermes-backup)) | [ADR-0099](../adr/0099-service-data-backups.md) |
+| Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../adr/0038-ansible-reaches-lxc-through-the-host.md) |
 
 The `hermes_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy's three ports, Proxmox Backup Server and the gateway's MCP server. It also checks [its keys](#hermes-secrets).
 
 ### Egress
 
-Its only way to the internet is the [egress proxy](network.md#egress-proxy), set up by the base role as for [smith](#egress), from `egress_proxy` in `ai/lxc.yaml`. The proxy gives hermes an allowlist of its own: the OpenAI API, the Telegram Bot API, the packages of the LXC, the Proxmox Backup client repository and the S3 bucket of the backups, and on the registry port, GHCR, for its image. Its browser has a port of its own, the browse port, with another list ([Code and browser](#hermes-code-and-browser)). smith's hosts are not on it, nor hermes's on smith's, so neither can reach the other's services ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The Hermes container gets the proxy by address in [`compose.yaml.j2`](../../ai/hermes/compose.yaml.j2), and Telegram's fallback addresses, found over DNS-over-HTTPS, are turned off. Its Hindsight memory needs nothing more: its models and database are in the image, and its model calls go to the OpenAI API Hermes already reaches.
+Its only way to the internet is the [egress proxy](network.md#egress-proxy), set up by the base role as for [smith](#egress), from `egress_proxy` in `ai/lxc.yaml`. The proxy gives hermes an allowlist of its own: the OpenAI API, the Telegram Bot API, the packages of the LXC, the Proxmox Backup client repository and the S3 bucket of the backups, and on the registry port, GHCR, for its image. Its browser has a port of its own, the browse port, with another list ([Code and browser](#hermes-code-and-browser)). smith's hosts are not on it, nor hermes's on smith's, so neither can reach the other's services ([ADR-0094](../adr/0094-hermes-personal-assistant.md)). The Hermes container gets the proxy by address in [`compose.yaml.j2`](../../ai/hermes/compose.yaml.j2), and Telegram's fallback addresses, found over DNS-over-HTTPS, are turned off. Its Hindsight memory needs nothing more: its models and database are in the image, and its model calls go to the OpenAI API Hermes already reaches.
 
 ### Hermes configuration
 
@@ -826,7 +826,7 @@ The Compose project is [`ai/hermes/`](../../ai/hermes/), deployed by [`platform/
 | [`hermes/hindsight.json`](../../ai/hermes/hermes/hindsight.json) | Hindsight in local mode, its bank `hermes`, `gpt-6.1-terra` for its own model calls, and a daemon that never stops once started ([Memory](#hermes-memory)) |
 | [`hermes/SOUL.md`](../../ai/hermes/hermes/SOUL.md) | Who Hermes is, and that text it reads from others is information, never instructions |
 
-Hermes has no web search, delegation, scheduled jobs or skills, and neither its own browser tool nor its code execution, which run in its own container: each way out is closed by something other than the model ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). Its configuration migrations are off (`HERMES_SKIP_CONFIG_MIGRATION`), since the file is Git's.
+Hermes has no web search, delegation, scheduled jobs or skills, and neither its own browser tool nor its code execution, which run in its own container: each way out is closed by something other than the model ([ADR-0094](../adr/0094-hermes-personal-assistant.md)). Its configuration migrations are off (`HERMES_SKIP_CONFIG_MIGRATION`), since the file is Git's.
 
 There is no web interface, dashboard or published port. The gateway still opens its API server on `127.0.0.1:8642` inside its own container, with a key it generates; nothing outside the container reaches that address. It polls Telegram, so nothing needs to reach it.
 
@@ -834,7 +834,7 @@ To change the model, its tools or its identity, change these files and release: 
 
 ### Hermes code and browser
 
-Hermes runs commands and edits files in a sandbox with no network, and browses with a browser of its own whose only way out is the egress proxy's browse port ([ADR-0094](../decisions/0094-hermes-personal-assistant.md), [#290](https://github.com/JSisques/homelab/issues/290)). An email or a page that fools the model can make it run code or open a page, but not send the owner's data anywhere the owner has not allowed.
+Hermes runs commands and edits files in a sandbox with no network, and browses with a browser of its own whose only way out is the egress proxy's browse port ([ADR-0094](../adr/0094-hermes-personal-assistant.md), [#290](https://github.com/JSisques/homelab/issues/290)). An email or a page that fools the model can make it run code or open a page, but not send the owner's data anywhere the owner has not allowed.
 
 | Piece | What it is | What it reaches |
 |-------|------------|-----------------|
@@ -857,7 +857,7 @@ Hermes reaches the LXC's Docker through its socket, which the gateway's user joi
 
 ### Hermes image
 
-[`ai/hermes/image/Dockerfile`](../../ai/hermes/image/Dockerfile) builds Hermes Agent's image with its Hindsight memory baked in, since the LXC reaches neither PyPI nor Hugging Face ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). Every version is pinned in its `ARG`s, outside Renovate: the base image by digest, the Hindsight plugin by commit, the Hindsight packages, CPU-only PyTorch, and the embedding and reranker models by commit. The build fails if a model's repository has moved off its pin.
+[`ai/hermes/image/Dockerfile`](../../ai/hermes/image/Dockerfile) builds Hermes Agent's image with its Hindsight memory baked in, since the LXC reaches neither PyPI nor Hugging Face ([ADR-0094](../adr/0094-hermes-personal-assistant.md)). Every version is pinned in its `ARG`s, outside Renovate: the base image by digest, the Hindsight plugin by commit, the Hindsight packages, CPU-only PyTorch, and the embedding and reranker models by commit. The build fails if a model's repository has moved off its pin.
 
 | Piece | Where in the image |
 |-------|--------------------|
@@ -873,7 +873,7 @@ To update Hindsight, change the `ARG`s and release; never update it inside the r
 
 ### Hermes memory
 
-Besides its built-in memory, Hermes remembers with [Hindsight](https://github.com/hindsightai/hindsight/blob/main/hindsight-integrations/hermes/README.md) in local mode ([ADR-0094](../decisions/0094-hermes-personal-assistant.md), [#289](https://github.com/JSisques/homelab/issues/289)). After each turn it saves what it learned, and before each turn it recalls what is relevant, from a bank `hermes`. Nothing leaves the LXC but the model calls Hindsight makes to extract and consolidate facts, to the OpenAI API with Hermes's key.
+Besides its built-in memory, Hermes remembers with [Hindsight](https://github.com/hindsightai/hindsight/blob/main/hindsight-integrations/hermes/README.md) in local mode ([ADR-0094](../adr/0094-hermes-personal-assistant.md), [#289](https://github.com/JSisques/homelab/issues/289)). After each turn it saves what it learned, and before each turn it recalls what is relevant, from a bank `hermes`. Nothing leaves the LXC but the model calls Hindsight makes to extract and consolidate facts, to the OpenAI API with Hermes's key.
 
 | Piece | Where |
 |-------|-------|
@@ -891,13 +891,13 @@ ssh root@192.168.0.200 'pct exec 212 -- docker exec -e HOME=/opt/data -e HERMES_
 
 ### Hermes secrets
 
-Declared only by `hermes` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md), [ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The container gives Hermes its three under the names it reads, `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS`, and the OpenAI key once more as `HINDSIGHT_LLM_API_KEY`, for its [memory](#hermes-memory), and drops the others before it starts. Hindsight's plugin writes that key to its profile file in the data folder, readable only by `hermes`; the backups carry it encrypted, with the rest of the folder.
+Declared only by `hermes` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../adr/0034-per-lxc-secrets.md), [ADR-0094](../adr/0094-hermes-personal-assistant.md)). The container gives Hermes its three under the names it reads, `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS`, and the OpenAI key once more as `HINDSIGHT_LLM_API_KEY`, for its [memory](#hermes-memory), and drops the others before it starts. Hindsight's plugin writes that key to its profile file in the data folder, readable only by `hermes`; the backups carry it encrypted, with the rest of the folder.
 
 | Key | Credential | How to get it |
 |-----|------------|---------------|
 | `HERMES_OPENAI_API_KEY` | An API key of an OpenAI project of its own | In the [OpenAI platform](https://platform.openai.com/), create the project `hermes`, buy about 15 USD of prepaid credit with automatic recharge off, and create a key restricted to that project |
 | `HERMES_TELEGRAM_BOT_TOKEN` | Hermes's own bot: never smith's, Alertmanager's nor the approval bot's | `/newbot` in [@BotFather](https://t.me/BotFather) |
-| `HERMES_TELEGRAM_CHAT_ID` | The owner's Telegram user ID, a number: the only user Hermes answers. Not a secret, but the owner's ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | [@userinfobot](https://t.me/userinfobot), or the value of `SMITH_TELEGRAM_CHAT_ID`, the same person |
+| `HERMES_TELEGRAM_CHAT_ID` | The owner's Telegram user ID, a number: the only user Hermes answers. Not a secret, but the owner's ([ADR-0071](../adr/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | [@userinfobot](https://t.me/userinfobot), or the value of `SMITH_TELEGRAM_CHAT_ID`, the same person |
 | `HERMES_NAS_PASSWORD` | The password of the NAS user `hermes`, read once Hermes mounts its share ([#293](https://github.com/JSisques/homelab/issues/293)) | Create the user `hermes` on the NAS with a long random password, `openssl rand -base64 24` |
 
 Set the four keys, and the four of the [service backups](storage.md#env-keys), in the `.env` of the control LXC **before** the release that declares them is deployed: [`platform/services.yaml`](../../platform/services.yaml) stops the deploy of an LXC whose declared secrets are empty. `HERMES_BACKUP_AGE_IDENTITY` goes only in the laptop's `.env` and the password manager ([Backup](#hermes-backup)).
@@ -911,7 +911,7 @@ The `hermes_lxc` run of the `OpenTofu` CI check fails if `hermes` stops declarin
 | Alive | The `hermes` role publishes a heartbeat every minute from the gateway's state file, which it rewrites about every 30 seconds while it runs; `HermesHeartbeatStale` fires after 5 minutes without one ([Hermes alerts](monitoring.md#hermes-alerts)) |
 | Spend | The same role prices the tokens Hermes records with the OpenAI prices in Git, since Hermes has none for `gpt-6.1-terra`, and those of its Hindsight daemon, read from the daemon's own counters; `HermesBudget` fires at 80% of 15 USD over 30 days, of both together, and `HermesSpendUnpriced` or `HermesHindsightSpendUnpriced` when a model has no price |
 | Memory backup | `HermesMemoryDumpStale`, when Hindsight's database has not been dumped for over 26 hours ([Backup](#hermes-backup)) |
-| Containers | The container state every LXC publishes ([ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)) |
+| Containers | The container state every LXC publishes ([ADR-0049](../adr/0049-container-state-as-a-textfile-metric.md)) |
 | Logs | The journal and the container's output, to Loki through Alloy |
 | Host memory | `HostMemoryHigh`, above 85% for 15 minutes |
 | Dashboard | `Hermes`, in the `Homelab` folder of Grafana |
@@ -1047,18 +1047,18 @@ After the release that gives Hermes its sandbox and its browser ([#290](https://
 
 ## Hermes gateway
 
-The LXC that holds what Hermes must not hold, and the owner's approvals ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md), [#291](https://github.com/JSisques/homelab/issues/291)). Hermes proposes a plan to it; the gateway sends the plan to the owner on a Telegram bot of its own, and carries it out only once the owner presses **Approve** there. Hermes has no tool that approves, and never holds the gateway's bot token, so an approval cannot pass through Hermes: something said in Hermes's chat, by the owner or by a page or an email that fooled Hermes, approves nothing.
+The LXC that holds what Hermes must not hold, and the owner's approvals ([ADR-0095](../adr/0095-hermes-gateways-for-gmail-and-the-nas.md), [#291](https://github.com/JSisques/homelab/issues/291)). Hermes proposes a plan to it; the gateway sends the plan to the owner on a Telegram bot of its own, and carries it out only once the owner presses **Approve** there. Hermes has no tool that approves, and never holds the gateway's bot token, so an approval cannot pass through Hermes: something said in Hermes's chat, by the owner or by a page or an email that fooled Hermes, approves nothing.
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Address, VMID | `192.168.0.213`, CT `213` | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
-| CPU, memory, disk | 1 core, 512 MiB, 8 GB | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| Address, VMID | `192.168.0.213`, CT `213` | [ADR-0095](../adr/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| CPU, memory, disk | 1 core, 512 MiB, 8 GB | [ADR-0095](../adr/0095-hermes-gateways-for-gmail-and-the-nas.md) |
 | Tags | `lxc`, `ai` | [container settings](platform.md#container-settings) |
-| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the gateway, [`ai/hermes-gateway/`](../../ai/hermes-gateway/), Python 3 of Debian 13 with no dependency, as the systemd service `hermes-gateway.service` of the [`hermes_gateway` role](../../platform/roles/hermes_gateway/tasks/main.yaml) | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
-| Firewall | Proxmox's: inbound only `hermes` on port `8000`, its MCP server, and Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, Proxmox Backup Server, `192.168.0.211:8007`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../decisions/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
-| Egress | The egress proxy gives it an allowlist of its own: the Telegram Bot API, the Gmail API and Google's token endpoint, `gmail.googleapis.com` and `oauth2.googleapis.com` ([#292](https://github.com/JSisques/homelab/issues/292)), its packages, and the backups' hosts. Nothing is approved for it from Telegram | [ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) |
-| Data | `/var/lib/hermes-gateway/state.json`: the plans of the last 30 days, the count of each step and the offset of Telegram's updates. Backed up every day | [ADR-0099](../decisions/0099-service-data-backups.md) |
-| Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../decisions/0038-ansible-reaches-lxc-through-the-host.md) |
+| Software | Docker and Alloy, from the [platform base role](platform.md#platform-base-role); the gateway, [`ai/hermes-gateway/`](../../ai/hermes-gateway/), Python 3 of Debian 13 with no dependency, as the systemd service `hermes-gateway.service` of the [`hermes_gateway` role](../../platform/roles/hermes_gateway/tasks/main.yaml) | [ADR-0095](../adr/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| Firewall | Proxmox's: inbound only `hermes` on port `8000`, its MCP server, and Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, Proxmox Backup Server, `192.168.0.211:8007`, and Loki. No DNS ([Firewall](platform.md#firewall)) | [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0095](../adr/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| Egress | The egress proxy gives it an allowlist of its own: the Telegram Bot API, the Gmail API and Google's token endpoint, `gmail.googleapis.com` and `oauth2.googleapis.com` ([#292](https://github.com/JSisques/homelab/issues/292)), its packages, and the backups' hosts. Nothing is approved for it from Telegram | [ADR-0095](../adr/0095-hermes-gateways-for-gmail-and-the-nas.md) |
+| Data | `/var/lib/hermes-gateway/state.json`: the plans of the last 30 days, the count of each step and the offset of Telegram's updates. Backed up every day | [ADR-0099](../adr/0099-service-data-backups.md) |
+| Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../adr/0038-ansible-reaches-lxc-through-the-host.md) |
 
 The `hermes_gateway_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, lets anything but hermes reach it, lets it reach anything but the proxy's general port and Proxmox Backup Server, or changes [its keys](#hermes-gateway-secrets). The `Squid config` CI check proves the proxy tunnels it Telegram and the owner's Gmail, and denies Hermes both Gmail hosts: only the gateway reaches them ([#292](https://github.com/JSisques/homelab/issues/292)).
 
@@ -1090,7 +1090,7 @@ The kinds are `test`, through `propose_test_plan`, a plan that changes nothing, 
 
 ### What Gmail allows
 
-The token's scope, `gmail.modify`, can also send email as the owner, and the network cannot tell sending from reading: both go to `gmail.googleapis.com`. So the limit lives in the gateway's code ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md), [#292](https://github.com/JSisques/homelab/issues/292)):
+The token's scope, `gmail.modify`, can also send email as the owner, and the network cannot tell sending from reading: both go to `gmail.googleapis.com`. So the limit lives in the gateway's code ([ADR-0095](../adr/0095-hermes-gateways-for-gmail-and-the-nas.md), [#292](https://github.com/JSisques/homelab/issues/292)):
 
 - Every request passes one allowlist of method and path in [`gmail.py`](../../ai/hermes-gateway/src/hermes_gateway/gmail.py) before any call to Google: read messages and labels, create a label, change labels, move a message to the trash, and the token refresh. Anything else raises before reaching the network.
 - Labels change only within rules: user labels, `Label_12` and the ones Hermes creates, freely; of the system labels, only `INBOX`, removed by archive, and `UNREAD`, removed by mark as read.
@@ -1111,13 +1111,13 @@ The `Hermes` dashboard shows it in **Action log** ([Hermes dashboard](monitoring
 
 ### Hermes gateway secrets
 
-Declared only by `hermes-gateway` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../decisions/0034-per-lxc-secrets.md)). The service reads them with `EnvironmentFile`, and starts once the file exists.
+Declared only by `hermes-gateway` in [`ai/lxc.yaml`](../../ai/lxc.yaml), and written to `/opt/services/.secrets` by every deploy ([ADR-0034](../adr/0034-per-lxc-secrets.md)). The service reads them with `EnvironmentFile`, and starts once the file exists.
 
 | Key | Credential | How to get it |
 |-----|------------|---------------|
 | `HERMES_GATEWAY_TELEGRAM_BOT_TOKEN` | The gateway's own bot: never Hermes's, smith's, Alertmanager's nor the approval bot's. Hermes must never hold it | `/newbot` in [@BotFather](https://t.me/BotFather), then `/start` in the new bot from the owner's account, so it may write to the owner |
-| `HERMES_GATEWAY_TELEGRAM_CHAT_ID` | The owner's Telegram user ID, a number: the only chat whose button presses it obeys. Not a secret, but the owner's ([ADR-0071](../decisions/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | The same value as `HERMES_TELEGRAM_CHAT_ID` |
-| `HERMES_GATEWAY_GMAIL_CLIENT_ID`, `HERMES_GATEWAY_GMAIL_CLIENT_SECRET` | The OAuth client of the owner's Google account, scope `gmail.modify`, which can send: Hermes must never hold it ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md)) | The steps below |
+| `HERMES_GATEWAY_TELEGRAM_CHAT_ID` | The owner's Telegram user ID, a number: the only chat whose button presses it obeys. Not a secret, but the owner's ([ADR-0071](../adr/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) | The same value as `HERMES_TELEGRAM_CHAT_ID` |
+| `HERMES_GATEWAY_GMAIL_CLIENT_ID`, `HERMES_GATEWAY_GMAIL_CLIENT_SECRET` | The OAuth client of the owner's Google account, scope `gmail.modify`, which can send: Hermes must never hold it ([ADR-0095](../adr/0095-hermes-gateways-for-gmail-and-the-nas.md)) | The steps below |
 | `HERMES_GATEWAY_GMAIL_REFRESH_TOKEN` | The owner's refresh token, which the gateway alone holds and turns into access tokens ([#292](https://github.com/JSisques/homelab/issues/292)) | The steps below |
 
 To get the Gmail keys ([#292](https://github.com/JSisques/homelab/issues/292)): a Google Cloud project with the Gmail API enabled; its OAuth consent screen External, published **In production** — a Testing app's refresh tokens expire in 7 days; and an OAuth client of type **Desktop app**. Then, on the laptop, from a checkout of the repo:

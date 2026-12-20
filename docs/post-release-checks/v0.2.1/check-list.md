@@ -13,7 +13,7 @@ ssh root@192.168.0.200 'pct exec 201 -- cat /var/lib/deploy-agent/deployed-versi
 
 ## Deploy agent
 
-### Agent of the release ([ADR-0055](../../decisions/0055-agent-applies-a-release-with-its-own-code.md))
+### Agent of the release ([ADR-0055](../../adr/0055-agent-applies-a-release-with-its-own-code.md))
 
 The release that adds it is still applied by the agent before it, so check it on the deploy of the release after it.
 
@@ -30,7 +30,7 @@ Details: [domains/control.md](../../domains/control.md#release-apply).
 
 ### Monitoring LXC ([#83](https://github.com/JSisques/homelab/issues/83))
 
-- [x] CT `202` exists with the resources of [ADR-0047](../../decisions/0047-monitoring-stack.md):
+- [x] CT `202` exists with the resources of [ADR-0047](../../adr/0047-monitoring-stack.md):
 
   ```bash
   ssh root@192.168.0.200 'pct config 202' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'

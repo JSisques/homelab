@@ -33,7 +33,7 @@ Run every command from any machine on the LAN or the VPN.
 
 Details: [domains/platform.md](../../domains/platform.md).
 
-### Agent of the release ([ADR-0055](../../decisions/0055-agent-applies-a-release-with-its-own-code.md))
+### Agent of the release ([ADR-0055](../../adr/0055-agent-applies-a-release-with-its-own-code.md))
 
 Added in v0.2.1, and checkable only on the deploy of a later release. v0.3.2's was the first that finished.
 

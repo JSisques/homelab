@@ -13,7 +13,7 @@ Everything about this homelab is documented here. If it is not in `docs/`, it do
 | [open-questions.md](open-questions.md) | What is still undecided |
 | [post-release-checks.md](post-release-checks.md) | What to check on the server once a release is deployed |
 | [post-release-checks/](post-release-checks/) | The checks that passed on each deployed release, one `<version>/check-list.md` per release |
-| [decisions/](decisions/README.md) | Why each decision was made (Architecture Decision Records) |
+| [adr/](adr/README.md) | Why each decision was made (Architecture Decision Records) |
 
 ## Documentation policy
 
@@ -21,7 +21,7 @@ Everything about this homelab is documented here. If it is not in `docs/`, it do
 
 | When you... | Document it in |
 |-------------|----------------|
-| Make or change an architectural decision | A new ADR in [`decisions/`](decisions/README.md) |
+| Make or change an architectural decision | A new ADR in [`adr/`](adr/README.md) |
 | Add, change, or remove a domain or service | [`domains.md`](domains.md) and `docs/domains/<domain>.md` |
 | Change how deployment, releases, or recovery work | [`architecture.md`](architecture.md) |
 | Change GitHub settings, CI, or branch protection | [`repository.md`](repository.md) |
@@ -37,4 +37,4 @@ Everything about this homelab is documented here. If it is not in `docs/`, it do
 - **Recommendations are not decisions.** An ADR that was proposed but not explicitly confirmed stays `Proposed` until it is.
 - **Partly proposed ADRs.** When the proposed part is confirmed, only the status line changes. When it is rejected, a new ADR supersedes it.
 - **Documentation is in English.**
-- **Diagrams are Mermaid, inside the Markdown** ([ADR-0019](decisions/0019-diagrams-as-code-with-mermaid.md)). A change that alters what a diagram shows updates the diagram in the same pull request. Undecided parts are labelled `proposed` or `not decided`.
+- **Diagrams are Mermaid, inside the Markdown** ([ADR-0019](adr/0019-diagrams-as-code-with-mermaid.md)). A change that alters what a diagram shows updates the diagram in the same pull request. Undecided parts are labelled `proposed` or `not decided`.

@@ -33,18 +33,18 @@ flowchart LR
   pve -- "mounts" --> NAS
 ```
 
-Every arrow between the house and the internet starts inside the house. Nothing on the internet opens a connection to the homelab ([ADR-0004](decisions/0004-pull-based-deployment.md)).
+Every arrow between the house and the internet starts inside the house. Nothing on the internet opens a connection to the homelab ([ADR-0004](adr/0004-pull-based-deployment.md)).
 
 ## Layers
 
 | Layer | Tool | Responsibility |
 |-------|------|----------------|
-| Hypervisor | Proxmox | Runs the LXC containers and VMs, installed unattended ([ADR-0015](decisions/0015-automated-proxmox-host.md)) |
-| Provisioning | OpenTofu | Creates LXC containers and VMs ([ADR-0007](decisions/0007-encrypted-remote-state.md)) |
+| Hypervisor | Proxmox | Runs the LXC containers and VMs, installed unattended ([ADR-0015](adr/0015-automated-proxmox-host.md)) |
+| Provisioning | OpenTofu | Creates LXC containers and VMs ([ADR-0007](adr/0007-encrypted-remote-state.md)) |
 | Configuration | Ansible | Configures the host, installs the platform, and deploys each domain |
 | Runtime | Docker Compose | Runs the services, with CPU and memory limits per container |
 
-Kubernetes is intentionally absent ([ADR-0001](decisions/0001-single-deployment-path.md)).
+Kubernetes is intentionally absent ([ADR-0001](adr/0001-single-deployment-path.md)).
 
 ## Life of a change
 
@@ -69,15 +69,15 @@ flowchart TD
 
 | Step | Decision |
 |------|----------|
-| Deployment model | Pull ([ADR-0004](decisions/0004-pull-based-deployment.md)), by a Python agent on a systemd timer ([ADR-0020](decisions/0020-deploy-agent-in-python.md)) |
-| Versioning and the major gate | [ADR-0008](decisions/0008-release-versioning.md), [ADR-0013](decisions/0013-first-version-and-pre-1-0-behaviour.md) |
-| Applying a release | Plan guard ([ADR-0024](decisions/0024-plan-guard-before-apply.md)), deploy lock and steps ([ADR-0042](decisions/0042-deploy-lock-and-apply-steps.md)) |
-| Undoing a change | Roll forward ([ADR-0009](decisions/0009-roll-forward.md)) |
-| Proposing updates | Renovate ([ADR-0014](decisions/0014-dependency-updates-with-renovate.md)) |
+| Deployment model | Pull ([ADR-0004](adr/0004-pull-based-deployment.md)), by a Python agent on a systemd timer ([ADR-0020](adr/0020-deploy-agent-in-python.md)) |
+| Versioning and the major gate | [ADR-0008](adr/0008-release-versioning.md), [ADR-0013](adr/0013-first-version-and-pre-1-0-behaviour.md) |
+| Applying a release | Plan guard ([ADR-0024](adr/0024-plan-guard-before-apply.md)), deploy lock and steps ([ADR-0042](adr/0042-deploy-lock-and-apply-steps.md)) |
+| Undoing a change | Roll forward ([ADR-0009](adr/0009-roll-forward.md)) |
+| Proposing updates | Renovate ([ADR-0014](adr/0014-dependency-updates-with-renovate.md)) |
 
 ## Knowing that it works
 
-The agent cannot be its own watcher, and nothing inside the house can report a power cut ([ADR-0005](decisions/0005-deploy-observability.md)).
+The agent cannot be its own watcher, and nothing inside the house can report a power cut ([ADR-0005](adr/0005-deploy-observability.md)).
 
 ```mermaid
 flowchart LR
@@ -93,7 +93,7 @@ flowchart LR
 |---------|-------------|
 | A deploy fails | The agent's metrics, scraped by Prometheus |
 | The agent stops running | Prometheus: the agent's metric goes stale |
-| The deployed version differs from the latest release | Prometheus: drift alert, comparing the latest release and the deployed version the agent publishes ([ADR-0054](decisions/0054-agent-publishes-the-latest-release-for-the-drift-alert.md)) |
+| The deployed version differs from the latest release | Prometheus: drift alert, comparing the latest release and the deployed version the agent publishes ([ADR-0054](adr/0054-agent-publishes-the-latest-release-for-the-drift-alert.md)) |
 | The whole homelab is down (power, internet, Proxmox) | External dead man's switch: heartbeats stop arriving |
 
 ## Rebuilding from nothing
@@ -103,8 +103,8 @@ What describes the infrastructure never lives inside it.
 | Asset | Lives in | Recovery |
 |-------|----------|----------|
 | Code and configuration | GitHub | `git clone` |
-| Secrets (`.env`) | Control LXC, NAS copy, encrypted offsite copy. Each LXC receives only the keys it declares | [ADR-0006](decisions/0006-secrets-management.md), [ADR-0034](decisions/0034-per-lxc-secrets.md) |
-| OpenTofu state | AWS S3, versioned and encrypted client-side | [ADR-0007](decisions/0007-encrypted-remote-state.md), [ADR-0018](decisions/0018-state-bucket-on-aws-s3.md) |
+| Secrets (`.env`) | Control LXC, NAS copy, encrypted offsite copy. Each LXC receives only the keys it declares | [ADR-0006](adr/0006-secrets-management.md), [ADR-0034](adr/0034-per-lxc-secrets.md) |
+| OpenTofu state | AWS S3, versioned and encrypted client-side | [ADR-0007](adr/0007-encrypted-remote-state.md), [ADR-0018](adr/0018-state-bucket-on-aws-s3.md) |
 
 ```mermaid
 flowchart TD
@@ -122,11 +122,11 @@ flowchart TD
   STATE -.-> E
 ```
 
-Details: [ADR-0011](decisions/0011-greenfield-bootstrap.md), [ADR-0015](decisions/0015-automated-proxmox-host.md). The installation is done with the commands in [Install the host](domains/platform.md#install-the-host).
+Details: [ADR-0011](adr/0011-greenfield-bootstrap.md), [ADR-0015](adr/0015-automated-proxmox-host.md). The installation is done with the commands in [Install the host](domains/platform.md#install-the-host).
 
 ## Host maintenance
 
-Host updates reboot only in a fixed window, Saturday at 04:00, when needed and with no deploy running ([ADR-0016](decisions/0016-host-reboot-maintenance-window.md)). Host network changes are breaking changes and are applied by hand with console access.
+Host updates reboot only in a fixed window, Saturday at 04:00, when needed and with no deploy running ([ADR-0016](adr/0016-host-reboot-maintenance-window.md)). Host network changes are breaking changes and are applied by hand with console access.
 
 ## Addressing
 
@@ -136,11 +136,11 @@ Host updates reboot only in a fixed window, Saturday at 04:00, when needed and w
 | `.200` | Proxmox host |
 | `.201` – `.250` | LXC containers and VMs. `control` is `.201`. The Proxmox VMID equals the last octet |
 
-IP addresses belong to LXC containers, never to services: services are reached by name ([ADR-0022](decisions/0022-ip-addressing-plan.md)).
+IP addresses belong to LXC containers, never to services: services are reached by name ([ADR-0022](adr/0022-ip-addressing-plan.md)).
 
 ## Access
 
-Everything is reached through VPN. Nothing is published to the internet today ([ADR-0010](decisions/0010-vpn-only-access.md)). Tailscale is a second path that keeps the homelab reachable when WireGuard fails ([ADR-0037](decisions/0037-tailscale-second-access-path.md)).
+Everything is reached through VPN. Nothing is published to the internet today ([ADR-0010](adr/0010-vpn-only-access.md)). Tailscale is a second path that keeps the homelab reachable when WireGuard fails ([ADR-0037](adr/0037-tailscale-second-access-path.md)).
 
 ```mermaid
 flowchart LR

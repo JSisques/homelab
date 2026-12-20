@@ -1,19 +1,19 @@
 # Monitoring
 
-The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../decisions/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and its LXC overview, deploy agent, availability and hermes dashboards, the blackbox exporter, the deploy alerts, the disk alert, the hermes alerts, the host memory alert, the container alerts and the dead man's switch.
+The LXC where Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter run ([ADR-0047](../adr/0047-monitoring-stack.md)). Grafana Alloy, in every LXC and on the host, is the only collector ([Grafana Alloy](platform.md#grafana-alloy)). This document covers what is built so far: the LXC, Prometheus, Loki, Alertmanager, Grafana and its LXC overview, deploy agent, availability and hermes dashboards, the blackbox exporter, the deploy alerts, the disk alert, the hermes alerts, the host memory alert, the container alerts and the dead man's switch.
 
 ## Monitoring LXC
 
-Defined in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml) and created, like every LXC, by the [LXC base module](platform.md#lxc-base-module) ([ADR-0025](../decisions/0025-lxc-definitions-in-domain-inventories.md)). The deploy agent creates it with the first release that contains it, and configures it like every LXC: Docker, the `journald` log driver and Alloy ([Release apply](control.md#release-apply)).
+Defined in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml) and created, like every LXC, by the [LXC base module](platform.md#lxc-base-module) ([ADR-0025](../adr/0025-lxc-definitions-in-domain-inventories.md)). The deploy agent creates it with the first release that contains it, and configures it like every LXC: Docker, the `journald` log driver and Alloy ([Release apply](control.md#release-apply)).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
 | Name | `monitoring`, so its OpenTofu address is `module.lxc["monitoring"]` | |
-| Address, VMID | `192.168.0.202`, CT `202` | [ADR-0022](../decisions/0022-ip-addressing-plan.md) |
-| CPU, memory | 2 cores, 4096 MiB, shared by every service, each with its own limits in Docker Compose ([ADR-0002](../decisions/0002-lxc-grouping-rule.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Disk | 32 GB, for 30 days of metrics and logs. Raised in `monitoring/lxc.yaml` if it is not enough, which the [disk alert](#disk-alert) reports; it cannot shrink ([ADR-0051](../decisions/0051-plan-guard-refuses-a-disk-shrink.md)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| Address, VMID | `192.168.0.202`, CT `202` | [ADR-0022](../adr/0022-ip-addressing-plan.md) |
+| CPU, memory | 2 cores, 4096 MiB, shared by every service, each with its own limits in Docker Compose ([ADR-0002](../adr/0002-lxc-grouping-rule.md)) | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Disk | 32 GB, for 30 days of metrics and logs. Raised in `monitoring/lxc.yaml` if it is not enough, which the [disk alert](#disk-alert) reports; it cannot shrink ([ADR-0051](../adr/0051-plan-guard-refuses-a-disk-shrink.md)) | [ADR-0047](../adr/0047-monitoring-stack.md) |
 | Tags | `lxc`, `monitoring` ([container settings](platform.md#container-settings)) | |
-| Secrets | `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID`, read by [Alertmanager](#alertmanager), and `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`, read by [Grafana](#grafana), and `ALERTMANAGER_HEALTHCHECKS_PING_URL`, read by Alertmanager for the [dead man's switch](#dead-mans-switch) | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
+| Secrets | `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID`, read by [Alertmanager](#alertmanager), and `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD`, read by [Grafana](#grafana), and `ALERTMANAGER_HEALTHCHECKS_PING_URL`, read by Alertmanager for the [dead man's switch](#dead-mans-switch) | [ADR-0034](../adr/0034-per-lxc-secrets.md) |
 | Alloy endpoint | `http://192.168.0.202:12345/api/v0/component/prometheus.exporter.unix.system/metrics`: the system metrics of the LXC | [Grafana Alloy](platform.md#grafana-alloy) |
 
 The `monitoring_lxc` run of the `OpenTofu` CI check fails if `monitoring/lxc.yaml` stops defining `monitoring` at `192.168.0.202`, CT `202`, with 2 cores, 4096 MiB and 32 GB.
@@ -33,19 +33,19 @@ To create it by hand before a release, run [the LXC base module checks](platform
 
 ## Prometheus
 
-Collects the metrics of every LXC and of the Proxmox host by scraping their Grafana Alloy endpoint ([ADR-0047](../decisions/0047-monitoring-stack.md)). It runs in the Compose project of the `monitoring` LXC, [`monitoring/monitoring/compose.yaml`](../../monitoring/monitoring/compose.yaml), which the deploy agent deploys like every domain's services ([Domain services](platform.md#domain-services)).
+Collects the metrics of every LXC and of the Proxmox host by scraping their Grafana Alloy endpoint ([ADR-0047](../adr/0047-monitoring-stack.md)). It runs in the Compose project of the `monitoring` LXC, [`monitoring/monitoring/compose.yaml`](../../monitoring/monitoring/compose.yaml), which the deploy agent deploys like every domain's services ([Domain services](platform.md#domain-services)).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `prom/prometheus`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
-| CPU, memory | 1 core and 1024 MiB, out of the 2 cores and 4096 MiB of the LXC. The rest is left for Alertmanager, Grafana, Loki and the blackbox exporter | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
-| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
-| Retention | 30 days (`--storage.tsdb.retention.time=30d`), in the named volume `services_prometheus-data` on the disk of the LXC. No backup | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Web interface and API | `http://192.168.0.202:9090`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
+| Image | `prom/prometheus`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md) |
+| CPU, memory | 1 core and 1024 MiB, out of the 2 cores and 4096 MiB of the LXC. The rest is left for Alertmanager, Grafana, Loki and the blackbox exporter | [ADR-0002](../adr/0002-lxc-grouping-rule.md) |
+| Restart | `unless-stopped` | [ADR-0052](../adr/0052-every-compose-service-restarts-unless-stopped.md) |
+| Retention | 30 days (`--storage.tsdb.retention.time=30d`), in the named volume `services_prometheus-data` on the disk of the LXC. No backup | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Web interface and API | `http://192.168.0.202:9090`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../adr/0010-vpn-only-access.md) |
 | Scrape interval | 15 seconds | |
-| Alerts | Sent to [Alertmanager](#alertmanager), at `alertmanager:9093`, its service name in the same Compose project | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Alert rules | Every file in [`monitoring/monitoring/prometheus/rules/`](../../monitoring/monitoring/prometheus/rules/), such as [`availability.yaml`](#availability-alert), [`deploy.yaml`](#deploy-alerts), [`disk.yaml`](#disk-alert) and [`containers.yaml`](#container-alerts). Their `promtool` unit tests are in [`monitoring/tests/`](../../monitoring/tests/), which is not deployed | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Configuration | [`monitoring/monitoring/prometheus/prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), rendered with every `<domain>/lxc.yaml` at each deploy. The whole folder is mounted at `/etc/prometheus`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
+| Alerts | Sent to [Alertmanager](#alertmanager), at `alertmanager:9093`, its service name in the same Compose project | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Alert rules | Every file in [`monitoring/monitoring/prometheus/rules/`](../../monitoring/monitoring/prometheus/rules/), such as [`availability.yaml`](#availability-alert), [`deploy.yaml`](#deploy-alerts), [`disk.yaml`](#disk-alert) and [`containers.yaml`](#container-alerts). Their `promtool` unit tests are in [`monitoring/tests/`](../../monitoring/tests/), which is not deployed | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Configuration | [`monitoring/monitoring/prometheus/prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), rendered with every `<domain>/lxc.yaml` at each deploy. The whole folder is mounted at `/etc/prometheus`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Scrape targets
 
@@ -89,19 +89,19 @@ ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-prometheus-1 --f
 
 ## Loki
 
-Stores the logs of every LXC and of the Proxmox host, which Grafana Alloy reads from the journal and pushes to it ([ADR-0047](../decisions/0047-monitoring-stack.md)). It runs in the Compose project of the `monitoring` LXC, [`monitoring/monitoring/compose.yaml`](../../monitoring/monitoring/compose.yaml), which the deploy agent deploys like every domain's services ([Domain services](platform.md#domain-services)).
+Stores the logs of every LXC and of the Proxmox host, which Grafana Alloy reads from the journal and pushes to it ([ADR-0047](../adr/0047-monitoring-stack.md)). It runs in the Compose project of the `monitoring` LXC, [`monitoring/monitoring/compose.yaml`](../../monitoring/monitoring/compose.yaml), which the deploy agent deploys like every domain's services ([Domain services](platform.md#domain-services)).
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `grafana/loki`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
-| CPU, memory | 0.5 cores and 1024 MiB, out of the 2 cores and 4096 MiB of the LXC. The rest is left for Prometheus, Alertmanager, Grafana and the blackbox exporter | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
-| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
+| Image | `grafana/loki`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md) |
+| CPU, memory | 0.5 cores and 1024 MiB, out of the 2 cores and 4096 MiB of the LXC. The rest is left for Prometheus, Alertmanager, Grafana and the blackbox exporter | [ADR-0002](../adr/0002-lxc-grouping-rule.md) |
+| Restart | `unless-stopped` | [ADR-0052](../adr/0052-every-compose-service-restarts-unless-stopped.md) |
 | Mode | One process with every component, and one tenant: `auth_enabled: false`, so a push or a query needs no `X-Scope-OrgID` header | |
-| Storage | Chunks and a TSDB index on the filesystem, in the named volume `services_loki-data` on the disk of the LXC. No backup | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Retention | 30 days (`limits_config.retention_period: 30d`). The compactor deletes older logs, and only because `compactor.retention_enabled` is `true`: without it, `retention_period` deletes nothing | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Push and query API | `http://192.168.0.202:3100`, with no authentication. Reachable only from the LAN and the VPN. Pushes go to `/loki/api/v1/push` | [ADR-0010](../decisions/0010-vpn-only-access.md) |
-| Sources | The systemd journal of every LXC and of the host, container logs included, pushed by their Alloy. Each stream has `instance`, the LXC's name or `host`, `unit`, the systemd unit, and, on container logs, `container` ([Grafana Alloy](platform.md#grafana-alloy)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Configuration | [`monitoring/monitoring/loki/loki.yaml`](../../monitoring/monitoring/loki/loki.yaml). The whole folder is mounted at `/etc/loki`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
+| Storage | Chunks and a TSDB index on the filesystem, in the named volume `services_loki-data` on the disk of the LXC. No backup | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Retention | 30 days (`limits_config.retention_period: 30d`). The compactor deletes older logs, and only because `compactor.retention_enabled` is `true`: without it, `retention_period` deletes nothing | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Push and query API | `http://192.168.0.202:3100`, with no authentication. Reachable only from the LAN and the VPN. Pushes go to `/loki/api/v1/push` | [ADR-0010](../adr/0010-vpn-only-access.md) |
+| Sources | The systemd journal of every LXC and of the host, container logs included, pushed by their Alloy. Each stream has `instance`, the LXC's name or `host`, `unit`, the systemd unit, and, on container logs, `container` ([Grafana Alloy](platform.md#grafana-alloy)) | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Configuration | [`monitoring/monitoring/loki/loki.yaml`](../../monitoring/monitoring/loki/loki.yaml). The whole folder is mounted at `/etc/loki`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md) |
 
 The `Loki config` CI check fails the pull request if `loki -verify-config`, from the pinned image, rejects the configuration ([CI checks](../repository.md#ci-checks)).
 
@@ -146,17 +146,17 @@ ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-loki-1 --format 
 
 ## Alertmanager
 
-Receives the alerts of Prometheus and sends every one to the owner on Telegram, and its resolution too ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0047](../decisions/0047-monitoring-stack.md)). It runs in the same Compose project as Prometheus.
+Receives the alerts of Prometheus and sends every one to the owner on Telegram, and its resolution too ([ADR-0005](../adr/0005-deploy-observability.md), [ADR-0047](../adr/0047-monitoring-stack.md)). It runs in the same Compose project as Prometheus.
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `prom/alertmanager`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
-| CPU, memory | 0.25 cores and 128 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
-| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
-| Web interface and API | `http://192.168.0.202:9093`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
-| Cluster | None: a single Alertmanager, started with `--cluster.listen-address=` | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| State | Silences and the notification log, in the named volume `services_alertmanager-data`. No backup | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Configuration | [`monitoring/monitoring/alertmanager/alertmanager.yaml`](../../monitoring/monitoring/alertmanager/alertmanager.yaml). The whole folder is mounted at `/etc/alertmanager`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Alertmanager config` CI check fails the pull request if `amtool check-config` rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
+| Image | `prom/alertmanager`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md) |
+| CPU, memory | 0.25 cores and 128 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../adr/0002-lxc-grouping-rule.md) |
+| Restart | `unless-stopped` | [ADR-0052](../adr/0052-every-compose-service-restarts-unless-stopped.md) |
+| Web interface and API | `http://192.168.0.202:9093`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../adr/0010-vpn-only-access.md) |
+| Cluster | None: a single Alertmanager, started with `--cluster.listen-address=` | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| State | Silences and the notification log, in the named volume `services_alertmanager-data`. No backup | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Configuration | [`monitoring/monitoring/alertmanager/alertmanager.yaml`](../../monitoring/monitoring/alertmanager/alertmanager.yaml). The whole folder is mounted at `/etc/alertmanager`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Alertmanager config` CI check fails the pull request if `amtool check-config` rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Routing
 
@@ -172,7 +172,7 @@ Two receivers: `healthchecks`, only for `Watchdog`, the heartbeat of the [dead m
 
 ### Telegram
 
-`send_resolved` is on, so a resolved alert sends a second message. The bot token and the chat ID are secrets of the `monitoring` LXC ([ADR-0034](../decisions/0034-per-lxc-secrets.md)), declared in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml):
+`send_resolved` is on, so a resolved alert sends a second message. The bot token and the chat ID are secrets of the `monitoring` LXC ([ADR-0034](../adr/0034-per-lxc-secrets.md)), declared in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml):
 
 | `.env` key | Value |
 |------------|-------|
@@ -181,7 +181,7 @@ Two receivers: `healthchecks`, only for `Watchdog`, the heartbeat of the [dead m
 
 The deploy writes both to `/opt/services/.secrets`, and Compose passes them to the container as environment variables. Alertmanager reads a token and a chat ID only from its configuration or from files, so the entrypoint in `compose.yaml` writes them to `/run/telegram/`, a `tmpfs` owned by the `nobody` user Alertmanager runs as, with mode `0600`, removes them from its environment, and starts Alertmanager. Only those files are on a `tmpfs`: the values are also in `/opt/services/.secrets` (`0600`, `root`) and in the container's configuration (`docker inspect`), both readable only by `root` in the LXC, as for every secret of an LXC.
 
-Both keys must be in the `.env` of the control LXC, `/etc/deploy-agent/.env`, before the deploy of the release that adds Alertmanager: a missing one fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)). Add them to your `.env` and to its backup ([ADR-0006](../decisions/0006-secrets-management.md)), then to the copy in the LXC, by editing it or by running the agent playbook again ([Install the agent](control.md#install-the-agent)). Check the pair first: `curl -s "https://api.telegram.org/bot<token>/sendMessage" -d chat_id=<chat ID> -d text=test` returns `"ok":true` and the message arrives.
+Both keys must be in the `.env` of the control LXC, `/etc/deploy-agent/.env`, before the deploy of the release that adds Alertmanager: a missing one fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)). Add them to your `.env` and to its backup ([ADR-0006](../adr/0006-secrets-management.md)), then to the copy in the LXC, by editing it or by running the agent playbook again ([Install the agent](control.md#install-the-agent)). Check the pair first: `curl -s "https://api.telegram.org/bot<token>/sendMessage" -d chat_id=<chat ID> -d text=test` returns `"ok":true` and the message arrives.
 
 ### Check the Alertmanager acceptance criteria
 
@@ -212,18 +212,18 @@ ssh root@192.168.0.200 "pct exec 202 -- docker inspect services-alertmanager-1 -
 
 ## Grafana
 
-Shows the metrics of Prometheus and the logs of Loki ([ADR-0047](../decisions/0047-monitoring-stack.md)). Its data sources and its dashboard folder come from files in Git, so a fresh deploy needs no clicks. It runs in the same Compose project as Prometheus.
+Shows the metrics of Prometheus and the logs of Loki ([ADR-0047](../adr/0047-monitoring-stack.md)). Its data sources and its dashboard folder come from files in Git, so a fresh deploy needs no clicks. It runs in the same Compose project as Prometheus.
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `grafana/grafana`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
-| CPU, memory | 0.25 cores and 512 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
-| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
-| Web interface | `http://192.168.0.202:3000`, until the `network` domain adds Traefik. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
+| Image | `grafana/grafana`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md) |
+| CPU, memory | 0.25 cores and 512 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../adr/0002-lxc-grouping-rule.md) |
+| Restart | `unless-stopped` | [ADR-0052](../adr/0052-every-compose-service-restarts-unless-stopped.md) |
+| Web interface | `http://192.168.0.202:3000`, until the `network` domain adds Traefik. Reachable only from the LAN and the VPN | [ADR-0010](../adr/0010-vpn-only-access.md) |
 | Users | One, named `GRAFANA_ADMIN_USER` (the owner's, `jsisques`), the Grafana server admin and an Admin of the main organization, with the password `GRAFANA_ADMIN_PASSWORD`. There is no `admin` user. Sign-up is off, the Grafana default | |
-| State | Users, preferences and the Grafana database, in the named volume `services_grafana-data`. No backup: everything else is in Git | [ADR-0047](../decisions/0047-monitoring-stack.md) |
+| State | Users, preferences and the Grafana database, in the named volume `services_grafana-data`. No backup: everything else is in Git | [ADR-0047](../adr/0047-monitoring-stack.md) |
 | Usage reporting, update checks | Off | |
-| Provisioning | [`monitoring/monitoring/grafana/provisioning/`](../../monitoring/monitoring/grafana/provisioning/), mounted at `/etc/grafana/provisioning`. A change to the folder recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
+| Provisioning | [`monitoring/monitoring/grafana/provisioning/`](../../monitoring/monitoring/grafana/provisioning/), mounted at `/etc/grafana/provisioning`. A change to the folder recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Data sources
 
@@ -288,9 +288,9 @@ Then open `http://192.168.0.202:3000/d/lxc-overview`, pick `monitoring` in `LXC`
 
 ### Deploy agent dashboard
 
-The deploy in progress, which the deploy agent publishes at every step ([Deploy progress](control.md#deploy-progress), [ADR-0087](../decisions/0087-deploy-progress-textfile.md)), and the state it publishes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../decisions/0044-deploy-metrics-file.md)), at `http://192.168.0.202:3000/d/deploy-agent`. It reads the `deploy_*` metrics of the `control` instance of the `alloy` job of [Prometheus](#scrape-targets), the same ones the [deploy alerts](#deploy-alerts) use, and colours each panel as its alert fires.
+The deploy in progress, which the deploy agent publishes at every step ([Deploy progress](control.md#deploy-progress), [ADR-0087](../adr/0087-deploy-progress-textfile.md)), and the state it publishes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../adr/0044-deploy-metrics-file.md)), at `http://192.168.0.202:3000/d/deploy-agent`. It reads the `deploy_*` metrics of the `control` instance of the `alloy` job of [Prometheus](#scrape-targets), the same ones the [deploy alerts](#deploy-alerts) use, and colours each panel as its alert fires.
 
-The `Deploy in progress` row comes first ([ADR-0079](../decisions/0079-deploy-progress-while-a-release-is-applied.md)). Its estimates use the last deploy that succeeded: a release that changes more LXC than that one takes longer.
+The `Deploy in progress` row comes first ([ADR-0079](../adr/0079-deploy-progress-while-a-release-is-applied.md)). Its estimates use the last deploy that succeeded: a release that changes more LXC than that one takes longer.
 
 | Panel | What it shows |
 |-------|---------------|
@@ -301,19 +301,19 @@ The `Deploy in progress` row comes first ([ADR-0079](../decisions/0079-deploy-pr
 | This step last time | How long the current step took in the last successful deploy. `Unknown` before one |
 | Last deploy took | How long the last successful deploy took, shown also when no deploy runs. `Unknown` before one |
 | Steps | One line per step, in the order they run, with a band while it ran, for every deploy in the time range. A step shorter than the 15-second scrape interval, such as `agent` or `plan guard`, may not show |
-| LXC | During the check and the real run of `host.yaml`, `base.yaml` and `services.yaml`, how many LXC of the playbook are done, in green, running, in blue, still pending, and failed, in red when there is one, and their total ([ADR-0088](../decisions/0088-deploy-progress-per-lxc.md)). A dash during the other steps and when no deploy runs |
+| LXC | During the check and the real run of `host.yaml`, `base.yaml` and `services.yaml`, how many LXC of the playbook are done, in green, running, in blue, still pending, and failed, in red when there is one, and their total ([ADR-0088](../adr/0088-deploy-progress-per-lxc.md)). A dash during the other steps and when no deploy runs |
 | LXC of the playbook | One line per LXC, by name, with its state during each playbook of the deploys in the time range: `Pending` in grey, `Running` in blue, `Done` in green, `Failed` in red. Each LXC finishes on its own, so their bands end at different times. `host.yaml` has one host, the Proxmox host `pve` |
 | Deploy log | The agent's journal from [Loki](#loki), `{instance="control", unit="deploy-agent.service"}`, newest first: its own `deploy-agent: ...` lines, Ansible's `PLAY`, `TASK` and `PLAY RECAP` lines, and every `fatal: ` line, without the trailing `*****` Ansible pads its headers with. The module-invocation lines (`Invoked with ...`) are left out. A line reaches it within a minute, the dashboard's refresh |
 | Deploy errors | The same journal, only Ansible's `fatal: `, `FAILED!`, `[ERROR]` and `ERROR!` lines and the agent's `deploy-agent: ... not deployed` lines, newest first. The patterns are anchored to the forms Ansible prints, so a `--diff` line that only contains `ERROR`, such as `NOERROR`, is left out |
 
-The log panels need no change to the agent: Alloy already ships its journal to Loki ([Grafana Alloy](platform.md#grafana-alloy)). Each playbook runs first with `--check --diff`, which only informs ([ADR-0024](../decisions/0024-plan-guard-before-apply.md)): a task that needs the result of an earlier one fails in check mode, so its `fatal` lines show in both panels but do not block the deploy. The agent then logs `ansible-playbook --check --diff ... exited with status N; it does not block, running it for real`. A failed deploy is a `fatal` line of the real run, during a step without `check` in `Steps`, followed by a `deploy-agent: release ... is not deployed` line.
+The log panels need no change to the agent: Alloy already ships its journal to Loki ([Grafana Alloy](platform.md#grafana-alloy)). Each playbook runs first with `--check --diff`, which only informs ([ADR-0024](../adr/0024-plan-guard-before-apply.md)): a task that needs the result of an earlier one fails in check mode, so its `fatal` lines show in both panels but do not block the deploy. The agent then logs `ansible-playbook --check --diff ... exited with status N; it does not block, running it for real`. A failed deploy is a `fatal` line of the real run, during a step without `check` in `Steps`, followed by a `deploy-agent: release ... is not deployed` line.
 
 The `Last run` row below it:
 
 | Panel | What it shows |
 |-------|---------------|
 | Deployed version | The tag in `deployed-version`. `None` until the first deploy, or while the file cannot be read |
-| Pending version | The tag in `pending-version`, in orange: a release held above `DEPLOY_MAX_MAJOR` ([ADR-0040](../decisions/0040-held-release-record.md)). `None` when no release is held |
+| Pending version | The tag in `pending-version`, in orange: a release held above `DEPLOY_MAX_MAJOR` ([ADR-0040](../adr/0040-held-release-record.md)). `None` when no release is held |
 | Last exit code | The exit status of the last run: `0 (success)` in green, `1` in red, as `DeployFailed` fires |
 | Last success | The time since the last run that exited `0`: green, orange past 15 minutes, three missed runs, and red past the 70 minutes of `DeployAgentStale`. `No data` until the first run that exits `0` |
 | Exit code history | The exit code of the last run over the time range, green for `0` and red for `1` |
@@ -340,7 +340,7 @@ Then open `http://192.168.0.202:3000/d/deploy-agent` and check that it shows tha
 
 ### Availability dashboard
 
-The state and history of every [availability check](#checks), at `http://192.168.0.202:3000/d/availability`. It replaces a status page ([ADR-0047](../decisions/0047-monitoring-stack.md)). It reads the `blackbox` job of [Prometheus](#scrape-targets), the same series as the [availability alert](#availability-alert), one box or row per check, named by its `service` label ([Checks](#checks)). The name comes from the scrape configuration, not from the dashboard, so a new check appears in it after the deploy that adds it, with no change to the dashboard. Every panel lists the checks in the order of their names, `AdGuard primary` first and `Proxmox via Traefik` last, with a `Join by field` and an `Organize fields by name` transformation sorting by the `service` label, or, in the Availability table, a `Merge` and a `Sort by` transformation.
+The state and history of every [availability check](#checks), at `http://192.168.0.202:3000/d/availability`. It replaces a status page ([ADR-0047](../adr/0047-monitoring-stack.md)). It reads the `blackbox` job of [Prometheus](#scrape-targets), the same series as the [availability alert](#availability-alert), one box or row per check, named by its `service` label ([Checks](#checks)). The name comes from the scrape configuration, not from the dashboard, so a new check appears in it after the deploy that adds it, with no change to the dashboard. Every panel lists the checks in the order of their names, `AdGuard primary` first and `Proxmox via Traefik` last, with a `Join by field` and an `Organize fields by name` transformation sorting by the `service` label, or, in the Availability table, a `Merge` and a `Sort by` transformation.
 
 | Panel | What it shows |
 |-------|---------------|
@@ -396,7 +396,7 @@ curl -fsS -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: app
 
 ### Hermes dashboard
 
-The Hermes Agent of the [hermes LXC](ai.md#hermes-lxc) ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)), at `http://192.168.0.202:3000/d/hermes`. Its default time range is 30 days, the month the [Hermes alerts](#hermes-alerts) read. It reads the metrics the hermes role publishes, the container state of the LXC ([Container state](platform.md#container-state), [ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)), the system metrics of the LXC and of the host, and the gateway's logs from [Loki](#loki). Below Hermes's own panels, the row `hermes-gateway` shows the [gateway of ADR-0095](ai.md#hermes-gateway) ([#291](https://github.com/JSisques/homelab/issues/291)): its heartbeat, its plans and its action log.
+The Hermes Agent of the [hermes LXC](ai.md#hermes-lxc) ([ADR-0094](../adr/0094-hermes-personal-assistant.md)), at `http://192.168.0.202:3000/d/hermes`. Its default time range is 30 days, the month the [Hermes alerts](#hermes-alerts) read. It reads the metrics the hermes role publishes, the container state of the LXC ([Container state](platform.md#container-state), [ADR-0049](../adr/0049-container-state-as-a-textfile-metric.md)), the system metrics of the LXC and of the host, and the gateway's logs from [Loki](#loki). Below Hermes's own panels, the row `hermes-gateway` shows the [gateway of ADR-0095](ai.md#hermes-gateway) ([#291](https://github.com/JSisques/homelab/issues/291)): its heartbeat, its plans and its action log.
 
 | Panel | What it shows |
 |-------|---------------|
@@ -420,9 +420,9 @@ The Hermes Agent of the [hermes LXC](ai.md#hermes-lxc) ([ADR-0094](../decisions/
 
 ### Admin user
 
-`GRAFANA_ADMIN_USER`, the name of the admin user (the owner's, `jsisques`), and `GRAFANA_ADMIN_PASSWORD`, its password, are secrets of the `monitoring` LXC ([ADR-0034](../decisions/0034-per-lxc-secrets.md)), declared in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml). Compose passes them to the container with `env_file`, and `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD` read them with `$__env{GRAFANA_ADMIN_USER}` and `$__env{GRAFANA_ADMIN_PASSWORD}`, so each value is used as it is, `$`, `#` and quotes included. Like every service that reads `/opt/services/.secrets`, the container also receives the other secrets of the LXC.
+`GRAFANA_ADMIN_USER`, the name of the admin user (the owner's, `jsisques`), and `GRAFANA_ADMIN_PASSWORD`, its password, are secrets of the `monitoring` LXC ([ADR-0034](../adr/0034-per-lxc-secrets.md)), declared in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml). Compose passes them to the container with `env_file`, and `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD` read them with `$__env{GRAFANA_ADMIN_USER}` and `$__env{GRAFANA_ADMIN_PASSWORD}`, so each value is used as it is, `$`, `#` and quotes included. Like every service that reads `/opt/services/.secrets`, the container also receives the other secrets of the LXC.
 
-Both must be in the `.env` of the control LXC, `/etc/deploy-agent/.env`, before the deploy of the release that adds Grafana: a missing one fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)). Add them to your `.env`, to its backup ([ADR-0006](../decisions/0006-secrets-management.md)) and to the copy in the LXC, as for the [Telegram keys](#telegram).
+Both must be in the `.env` of the control LXC, `/etc/deploy-agent/.env`, before the deploy of the release that adds Grafana: a missing one fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)). Add them to your `.env`, to its backup ([ADR-0006](../adr/0006-secrets-management.md)) and to the copy in the LXC, as for the [Telegram keys](#telegram).
 
 `GF_SECURITY_ADMIN_USER` renames the admin user Grafana creates on its first start, with an empty `services_grafana-data`, from `admin` to `GRAFANA_ADMIN_USER`: `admin` never exists, so there is no default user to disable. Grafana reads both keys only then: changing `GRAFANA_ADMIN_PASSWORD` later does not change the password, and changing `GRAFANA_ADMIN_USER` later neither renames the user nor creates one. Rename it in the web interface (Administration, Users) and set the new name in the `.env`. To change the password, set the new value in the `.env`, then:
 
@@ -473,16 +473,16 @@ Then open `http://192.168.0.202:3000/explore`, sign in as `GRAFANA_ADMIN_USER`, 
 
 ## Blackbox exporter
 
-Checks that services answer, from the outside, as a user reaches them ([ADR-0047](../decisions/0047-monitoring-stack.md)). Prometheus asks it to probe each URL every 15 seconds, and alerts through [Alertmanager](#alertmanager) when a check keeps failing. It runs in the same Compose project as Prometheus.
+Checks that services answer, from the outside, as a user reaches them ([ADR-0047](../adr/0047-monitoring-stack.md)). Prometheus asks it to probe each URL every 15 seconds, and alerts through [Alertmanager](#alertmanager) when a check keeps failing. It runs in the same Compose project as Prometheus.
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `prom/blackbox-exporter`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
-| CPU, memory | 0.1 cores and 64 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
-| Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
+| Image | `prom/blackbox-exporter`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md) |
+| CPU, memory | 0.1 cores and 64 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../adr/0002-lxc-grouping-rule.md) |
+| Restart | `unless-stopped` | [ADR-0052](../adr/0052-every-compose-service-restarts-unless-stopped.md) |
 | Port | None published. Prometheus reaches it at `blackbox:9115`, its service name, so nobody else on the LAN can make it send requests | |
-| DNS | The two AdGuard Home replicas, `192.168.0.203` and `192.168.0.204` (`dns:` in `compose.yaml`), so a name under `homelab.jsisques.net` resolves as it does for the LAN's clients. The LXC itself keeps the router, which does not resolve them | [ADR-0072](../decisions/0072-smith-heartbeat-and-probes-of-release-3.md) |
-| Modules | [`monitoring/monitoring/blackbox/blackbox.yaml`](../../monitoring/monitoring/blackbox/blackbox.yaml): `http_2xx`, a request that must answer with a 2xx status within 5 seconds, with its certificate verified; `http_2xx_self_signed`, the same without verifying the certificate; `dns_engram`, a UDP query for the `A` record of `engram.homelab.jsisques.net` that must answer `NOERROR` with `192.168.0.205`; and `tcp_connect`, a TCP connection that must open within 5 seconds. The whole folder is mounted at `/etc/blackbox`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Blackbox config` CI check fails the pull request if the exporter rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
+| DNS | The two AdGuard Home replicas, `192.168.0.203` and `192.168.0.204` (`dns:` in `compose.yaml`), so a name under `homelab.jsisques.net` resolves as it does for the LAN's clients. The LXC itself keeps the router, which does not resolve them | [ADR-0072](../adr/0072-smith-heartbeat-and-probes-of-release-3.md) |
+| Modules | [`monitoring/monitoring/blackbox/blackbox.yaml`](../../monitoring/monitoring/blackbox/blackbox.yaml): `http_2xx`, a request that must answer with a 2xx status within 5 seconds, with its certificate verified; `http_2xx_self_signed`, the same without verifying the certificate; `dns_engram`, a UDP query for the `A` record of `engram.homelab.jsisques.net` that must answer `NOERROR` with `192.168.0.205`; and `tcp_connect`, a TCP connection that must open within 5 seconds. The whole folder is mounted at `/etc/blackbox`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Blackbox config` CI check fails the pull request if the exporter rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0097](../adr/0097-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Checks
 
@@ -492,15 +492,15 @@ The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../..
 |-----------|--------|--------|
 | `Grafana` | `http://192.168.0.202:3000/api/health` | `http_2xx` |
 | `Prometheus` | `http://192.168.0.202:9090/-/healthy` | `http_2xx` |
-| `Engram Cloud` | `https://engram.homelab.jsisques.net/health` | `http_2xx`: through Traefik, by the name AdGuard Home resolves, with its Let's Encrypt certificate verified ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)). Its certificate is watched by the [certificate alert](#certificate-alert) |
-| the `title` of every route of [network/lxc.yaml](../../network/lxc.yaml) but those with their own Traefik | `https://<name>/`, e.g. `https://grafana.homelab.jsisques.net/` | `http_2xx`: through the shared Traefik, with the wildcard certificate verified, so the [certificate alert](#certificate-alert) watches it too ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)) |
+| `Engram Cloud` | `https://engram.homelab.jsisques.net/health` | `http_2xx`: through Traefik, by the name AdGuard Home resolves, with its Let's Encrypt certificate verified ([ADR-0057](../adr/0057-engram-cloud-lxc-tls-and-backup.md)). Its certificate is watched by the [certificate alert](#certificate-alert) |
+| the `title` of every route of [network/lxc.yaml](../../network/lxc.yaml) but those with their own Traefik | `https://<name>/`, e.g. `https://grafana.homelab.jsisques.net/` | `http_2xx`: through the shared Traefik, with the wildcard certificate verified, so the [certificate alert](#certificate-alert) watches it too ([ADR-0084](../adr/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)) |
 | `Homepage` | `https://homelab.jsisques.net/`, the homepage | `http_2xx`: through the shared Traefik, with the wildcard certificate verified. Not a route of the list, but the [homepage](network.md#homepage) |
-| `Proxmox` | `https://192.168.0.200:8006/`, the web interface | `http_2xx_self_signed`: the host serves a self-signed certificate. Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
-| `Proxmox Backup Server` | `https://192.168.0.211:8007/`, its web interface | `http_2xx_self_signed`, as the host. A failure is the alert "Proxmox Backup Server down" of [ADR-0099](../decisions/0099-service-data-backups.md) ([storage](storage.md)) |
-| `AdGuard primary` | `192.168.0.203:53` | `dns_engram`: each replica is its own check, so one that stops answering, or lost the `engram` record, is named ([ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md)) |
+| `Proxmox` | `https://192.168.0.200:8006/`, the web interface | `http_2xx_self_signed`: the host serves a self-signed certificate. Certificates for service names come with the `network` domain ([ADR-0056](../adr/0056-internal-domain-and-tls.md)) |
+| `Proxmox Backup Server` | `https://192.168.0.211:8007/`, its web interface | `http_2xx_self_signed`, as the host. A failure is the alert "Proxmox Backup Server down" of [ADR-0099](../adr/0099-service-data-backups.md) ([storage](storage.md)) |
+| `AdGuard primary` | `192.168.0.203:53` | `dns_engram`: each replica is its own check, so one that stops answering, or lost the `engram` record, is named ([ADR-0060](../adr/0060-adguard-home-replicas-configured-from-git.md)) |
 | `AdGuard replica` | `192.168.0.204:53` | `dns_engram` |
-| `Egress proxy` | `192.168.0.206:3128` | `tcp_connect`: Squid refuses every client but smith after the connection, so the check only knows its port is open ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
-| `Egress proxy registry` | `192.168.0.206:3129` | `tcp_connect`: the port smith's Docker daemon pulls images through ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)) |
+| `Egress proxy` | `192.168.0.206:3128` | `tcp_connect`: Squid refuses every client but smith after the connection, so the check only knows its port is open ([ADR-0061](../adr/0061-egress-proxy-squid-from-debian-packages.md)) |
+| `Egress proxy registry` | `192.168.0.206:3129` | `tcp_connect`: the port smith's Docker daemon pulls images through ([ADR-0073](../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)) |
 
 The targets are the addresses a user reaches, so a check also fails when the published port does. The addresses of AdGuard Home and the egress proxy come from their inventories. The route checks are generated from the [routes list](network.md#routes), one per route of `network/lxc.yaml` but those with their own Traefik, named after its `title`, plus the homepage, named `Homepage`: a new route gets its probe with no other change, after one deploy. With both AdGuard Home replicas down, the Engram check fails too, as it does for the LAN's clients. To add a check, add an entry with its target, its `module` and its `service`, with a new module in `blackbox.yaml` if none fits. The [availability dashboard](#availability-dashboard) shows it after the deploy, with no change to the dashboard. A check with no `service` label is named after its target, by a relabel rule of the job, so it still has its own row.
 
@@ -590,15 +590,15 @@ Then open `http://192.168.0.202:3000/d/availability`: Checks, Check history, Ava
 
 ## Deploy alerts
 
-Prometheus, not the agent, alerts on a failed deploy, a stale agent, a deploy that runs too long, a held release and drift between the deployed version and the latest release ([ADR-0005](../decisions/0005-deploy-observability.md)), from the metrics the deploy agent writes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../decisions/0044-deploy-metrics-file.md)) and, for `DeployTakingTooLong`, the progress it publishes while it applies a release ([Deploy progress](control.md#deploy-progress), [ADR-0079](../decisions/0079-deploy-progress-while-a-release-is-applied.md)). The rules are in [`rules/deploy.yaml`](../../monitoring/monitoring/prometheus/rules/deploy.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `control`, plus `version` for `DeployTakingTooLong`, `DeployVersionHeld` and `DeployDrift`.
+Prometheus, not the agent, alerts on a failed deploy, a stale agent, a deploy that runs too long, a held release and drift between the deployed version and the latest release ([ADR-0005](../adr/0005-deploy-observability.md)), from the metrics the deploy agent writes at the end of every run ([Metrics](control.md#metrics), [ADR-0044](../adr/0044-deploy-metrics-file.md)) and, for `DeployTakingTooLong`, the progress it publishes while it applies a release ([Deploy progress](control.md#deploy-progress), [ADR-0079](../adr/0079-deploy-progress-while-a-release-is-applied.md)). The rules are in [`rules/deploy.yaml`](../../monitoring/monitoring/prometheus/rules/deploy.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `control`, plus `version` for `DeployTakingTooLong`, `DeployVersionHeld` and `DeployDrift`.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
-| `DeployFailed` | `deploy_last_exit_code{job="alloy"} != 0` | None | The last run exited `1`: a deploy that failed, or a run that could not finish, such as GitHub unreachable. The next run that exits `0` resolves it, including one that skips the failed version ([ADR-0041](../decisions/0041-failed-versions-record.md)) |
+| `DeployFailed` | `deploy_last_exit_code{job="alloy"} != 0` | None | The last run exited `1`: a deploy that failed, or a run that could not finish, such as GitHub unreachable. The next run that exits `0` resolves it, including one that skips the failed version ([ADR-0041](../adr/0041-failed-versions-record.md)) |
 | `DeployAgentStale` | `time() - deploy_last_success_timestamp_seconds{job="alloy", instance="control"} > 70 * 60`, or `absent()` of the same series | 5 minutes | No run has exited `0` for over 70 minutes: the agent stopped running, or keeps failing. Also when the metric is missing, before the first success or while the control LXC is not scraped |
 | `DeployTakingTooLong` | `(time() - deploy_in_progress_start_timestamp_seconds{job="alloy"} > 50 * 60) * on(job, instance) group_left(version) deploy_in_progress_version_info{job="alloy"}` | None | A deploy has been in progress for over 50 minutes, before systemd stops it at 1 hour (`TimeoutStartSec=1h`); the 0.3 releases took about 38. Its `version` is the release being applied. Not while no deploy runs: the agent publishes the start only during a deploy. The end of the run, or systemd stopping it, resolves it |
-| `DeployVersionHeld` | `max_over_time(deploy_pending_version_info{job="alloy"}[5m]) == 1` | 70 minutes | A release is held above `DEPLOY_MAX_MAJOR` ([ADR-0040](../decisions/0040-held-release-record.md)). Raising `DEPLOY_MAX_MAJOR` resolves it once the run that deploys it ends |
-| `DeployDrift` | `max_over_time(deploy_latest_version_info{job="alloy"}[5m]) unless on(instance, version) max_over_time(deploy_deployed_version_info{job="alloy"}[5m])` | 70 minutes | The latest release the agent read is not the deployed version ([ADR-0054](../decisions/0054-agent-publishes-the-latest-release-for-the-drift-alert.md)): a latest release that failed its deploy and is skipped by every later run ([ADR-0041](../decisions/0041-failed-versions-record.md)), a held release, a latest release older than the deployed one ([ADR-0039](../decisions/0039-deployed-version-record.md)), or a first deploy that never happens. Not while no release is published. The run that deploys the latest release resolves it |
+| `DeployVersionHeld` | `max_over_time(deploy_pending_version_info{job="alloy"}[5m]) == 1` | 70 minutes | A release is held above `DEPLOY_MAX_MAJOR` ([ADR-0040](../adr/0040-held-release-record.md)). Raising `DEPLOY_MAX_MAJOR` resolves it once the run that deploys it ends |
+| `DeployDrift` | `max_over_time(deploy_latest_version_info{job="alloy"}[5m]) unless on(instance, version) max_over_time(deploy_deployed_version_info{job="alloy"}[5m])` | 70 minutes | The latest release the agent read is not the deployed version ([ADR-0054](../adr/0054-agent-publishes-the-latest-release-for-the-drift-alert.md)): a latest release that failed its deploy and is skipped by every later run ([ADR-0041](../adr/0041-failed-versions-record.md)), a held release, a latest release older than the deployed one ([ADR-0039](../adr/0039-deployed-version-record.md)), or a first deploy that never happens. Not while no release is published. The run that deploys the latest release resolves it |
 
 70 minutes is longer than a deploy takes. A run starts at most 5 minutes after the previous one ends ([`deploy-agent.timer`](control.md#install-the-agent)), and systemd stops a run that lasts an hour (`TimeoutStartSec=1h`). The metrics change only when a run ends, so a long but healthy deploy keeps the previous values for that long, and must not fire `DeployAgentStale`. For the same reason, `DeployVersionHeld` and `DeployDrift` wait until the run that deploys the release could have ended. Their `max_over_time` keeps one missed scrape from restarting the 70 minutes.
 
@@ -638,7 +638,7 @@ curl -fs 'http://192.168.0.202:9090/api/v1/rules?type=alert' | jq -r '.data.grou
 
 ## Backup alert
 
-Prometheus alerts when the Engram database has not been backed up for over a day ([ADR-0064](../decisions/0064-engram-backup-with-age-to-its-own-bucket.md)), from the metric `engram-backup` writes in the `engram` LXC once a dump is uploaded ([Backup](ai.md#backup)). The rule is in [`rules/backup.yaml`](../../monitoring/monitoring/prometheus/rules/backup.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `engram`.
+Prometheus alerts when the Engram database has not been backed up for over a day ([ADR-0064](../adr/0064-engram-backup-with-age-to-its-own-bucket.md)), from the metric `engram-backup` writes in the `engram` LXC once a dump is uploaded ([Backup](ai.md#backup)). The rule is in [`rules/backup.yaml`](../../monitoring/monitoring/prometheus/rules/backup.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `engram`.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
@@ -650,7 +650,7 @@ Its unit tests, [`monitoring/tests/backup.yaml`](../../monitoring/tests/backup.y
 
 ## Service backup alert
 
-Prometheus alerts when a copy of the data of a service has not succeeded for over a day ([ADR-0099](../decisions/0099-service-data-backups.md)), from the metric `service-backup` writes in each LXC that backs up its data, one series per copy, once that copy succeeds ([Service backups](storage.md#service-backups)). The rule is in [`rules/service-backup.yaml`](../../monitoring/monitoring/prometheus/rules/service-backup.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC, and `copy`, `pbs` or `s3`.
+Prometheus alerts when a copy of the data of a service has not succeeded for over a day ([ADR-0099](../adr/0099-service-data-backups.md)), from the metric `service-backup` writes in each LXC that backs up its data, one series per copy, once that copy succeeds ([Service backups](storage.md#service-backups)). The rule is in [`rules/service-backup.yaml`](../../monitoring/monitoring/prometheus/rules/service-backup.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC, and `copy`, `pbs` or `s3`.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
@@ -662,7 +662,7 @@ Its unit tests, [`monitoring/tests/service-backup.yaml`](../../monitoring/tests/
 
 ## Certificate alert
 
-Prometheus alerts when a certificate the [blackbox exporter](#checks) verifies is about to expire, such as Engram's ([ADR-0057](../decisions/0057-engram-cloud-lxc-tls-and-backup.md)), from the expiry each `http_2xx` check reads. It also covers the wildcard the [shared Traefik](network.md#traefik) serves: the probes of its routes and of the homepage ([#215](https://github.com/JSisques/homelab/issues/215)) verify that certificate. The rule is in [`rules/certificates.yaml`](../../monitoring/monitoring/prometheus/rules/certificates.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the URL, `module`, and `service`, the probed host.
+Prometheus alerts when a certificate the [blackbox exporter](#checks) verifies is about to expire, such as Engram's ([ADR-0057](../adr/0057-engram-cloud-lxc-tls-and-backup.md)), from the expiry each `http_2xx` check reads. It also covers the wildcard the [shared Traefik](network.md#traefik) serves: the probes of its routes and of the homepage ([#215](https://github.com/JSisques/homelab/issues/215)) verify that certificate. The rule is in [`rules/certificates.yaml`](../../monitoring/monitoring/prometheus/rules/certificates.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the URL, `module`, and `service`, the probed host.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
@@ -674,7 +674,7 @@ Its unit tests, [`monitoring/tests/certificates.yaml`](../../monitoring/tests/ce
 
 ## smith alert
 
-Prometheus alerts when smith's daemon stops working, from the heartbeat the `smith` LXC publishes ([Heartbeat](ai.md#heartbeat), [ADR-0072](../decisions/0072-smith-heartbeat-and-probes-of-release-3.md)). The rule is in [`rules/smith.yaml`](../../monitoring/monitoring/prometheus/rules/smith.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `smith`.
+Prometheus alerts when smith's daemon stops working, from the heartbeat the `smith` LXC publishes ([Heartbeat](ai.md#heartbeat), [ADR-0072](../adr/0072-smith-heartbeat-and-probes-of-release-3.md)). The rule is in [`rules/smith.yaml`](../../monitoring/monitoring/prometheus/rules/smith.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `smith`.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
@@ -686,7 +686,7 @@ Its unit tests, [`monitoring/tests/smith.yaml`](../../monitoring/tests/smith.yam
 
 ## Hermes alerts
 
-Prometheus alerts on the Hermes Agent of the [hermes LXC](ai.md#hermes-lxc): its heartbeat, its spend against its budget, and the tokens of a model it cannot price ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)). The metrics come from the collector the [hermes role](../../platform/roles/hermes/tasks/main.yaml) installs in the LXC, [`ai/hermes-metrics/hermes-metrics.py`](../../ai/hermes-metrics/hermes-metrics.py): it runs every minute, reads the gateway state file and the database of Hermes, both without writing to them, and writes `hermes.prom` to the textfile directory, so Alloy publishes the metrics like the rest of the LXC's ([Scrape targets](#scrape-targets)). The rules are in [`rules/hermes.yaml`](../../monitoring/monitoring/prometheus/rules/hermes.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `hermes`.
+Prometheus alerts on the Hermes Agent of the [hermes LXC](ai.md#hermes-lxc): its heartbeat, its spend against its budget, and the tokens of a model it cannot price ([ADR-0094](../adr/0094-hermes-personal-assistant.md)). The metrics come from the collector the [hermes role](../../platform/roles/hermes/tasks/main.yaml) installs in the LXC, [`ai/hermes-metrics/hermes-metrics.py`](../../ai/hermes-metrics/hermes-metrics.py): it runs every minute, reads the gateway state file and the database of Hermes, both without writing to them, and writes `hermes.prom` to the textfile directory, so Alloy publishes the metrics like the rest of the LXC's ([Scrape targets](#scrape-targets)). The rules are in [`rules/hermes.yaml`](../../monitoring/monitoring/prometheus/rules/hermes.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `hermes`.
 
 | Metric | What it is |
 |--------|------------|
@@ -703,7 +703,7 @@ Prometheus alerts on the Hermes Agent of the [hermes LXC](ai.md#hermes-lxc): its
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
 | `HermesHeartbeatStale` | `time() - hermes_heartbeat_timestamp_seconds{job="alloy", instance="hermes"} > 5 * 60`, or `absent()` of the same series | None | The gateway has not rewritten its state file for over 5 minutes: it is stopped, hangs, or the file does not parse. Also when the metric is missing, before the first start or while the `hermes` LXC is not scraped. The next beat resolves it |
-| `HermesBudget` | The sum of `increase(hermes_spend_usd_total{job="alloy", instance="hermes"}[30d])` and of the same over `hermes_hindsight_spend_usd_total`, each given a `source` label first, `> 0.8 * hermes_budget_usd{job="alloy", instance="hermes"}` | None | Hermes and its Hindsight memory have spent over 80% of the 15 USD budget in the last 30 days. The credit does not recharge automatically, and Prometheus keeps 30 days ([ADR-0047](../decisions/0047-monitoring-stack.md)), so the rolling 30 days stands for the month. The spend only grows with use, so it needs no `for`. Without the `source` label the two increases would share a label set, which `or` collapses to one; a missing Hindsight series leaves Hermes's spend alone |
+| `HermesBudget` | The sum of `increase(hermes_spend_usd_total{job="alloy", instance="hermes"}[30d])` and of the same over `hermes_hindsight_spend_usd_total`, each given a `source` label first, `> 0.8 * hermes_budget_usd{job="alloy", instance="hermes"}` | None | Hermes and its Hindsight memory have spent over 80% of the 15 USD budget in the last 30 days. The credit does not recharge automatically, and Prometheus keeps 30 days ([ADR-0047](../adr/0047-monitoring-stack.md)), so the rolling 30 days stands for the month. The spend only grows with use, so it needs no `for`. Without the `source` label the two increases would share a label set, which `or` collapses to one; a missing Hindsight series leaves Hermes's spend alone |
 | `HermesSpendUnpriced` | `increase(hermes_unpriced_tokens_total{job="alloy", instance="hermes"}[1h]) > 0`, or the counter above 0 with no sample an hour earlier, as when it first appears already above 0 | None | Hermes has used tokens of a model with no price in Git, which the budget alert cannot count, so any use of one alerts |
 | `HermesHindsightSpendUnpriced` | The same over `hermes_hindsight_unpriced_tokens_total` | None | Hermes's Hindsight memory has used tokens of a model with no price in Git. A restart of its daemon brings the counter back from zero, and the second line fires as on a first appearance |
 | `HermesMemoryDumpStale` | `time() - hermes_hindsight_dump_last_success_timestamp_seconds{job="alloy", instance="hermes"} > 26 * 3600`, or `absent()` of the same series | None | Hindsight's database has not been dumped for the backups for over 26 hours, one late run allowed, so the backups may carry an old or torn copy of it. The deploy runs the dump once, so a missing metric means it never succeeded, or the LXC is not scraped |
@@ -733,7 +733,7 @@ curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=hermes_
 
 ## Hermes gateway alerts
 
-Prometheus alerts on [hermes-gateway](ai.md#hermes-gateway), the gateway that carries out the plans Hermes proposes once the owner approves them ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md), [#291](https://github.com/JSisques/homelab/issues/291)). The gateway writes its own metrics to `hermes-gateway.prom` in the textfile directory, so Alloy publishes them like the rest of the LXC's ([Scrape targets](#scrape-targets)). The rules are the group `hermes-gateway` of [`rules/hermes.yaml`](../../monitoring/monitoring/prometheus/rules/hermes.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `hermes-gateway`.
+Prometheus alerts on [hermes-gateway](ai.md#hermes-gateway), the gateway that carries out the plans Hermes proposes once the owner approves them ([ADR-0095](../adr/0095-hermes-gateways-for-gmail-and-the-nas.md), [#291](https://github.com/JSisques/homelab/issues/291)). The gateway writes its own metrics to `hermes-gateway.prom` in the textfile directory, so Alloy publishes them like the rest of the LXC's ([Scrape targets](#scrape-targets)). The rules are the group `hermes-gateway` of [`rules/hermes.yaml`](../../monitoring/monitoring/prometheus/rules/hermes.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `hermes-gateway`.
 
 | Metric | What it is |
 |--------|------------|
@@ -777,7 +777,7 @@ Its unit tests, [`monitoring/tests/wireguard.yaml`](../../monitoring/tests/wireg
 
 ## Disk alert
 
-Prometheus alerts when a filesystem of the host or of any LXC is almost full, such as the 32 GB of the [monitoring LXC](#monitoring-lxc) ([ADR-0047](../decisions/0047-monitoring-stack.md)), from the filesystem metrics Grafana Alloy collects ([Grafana Alloy](platform.md#grafana-alloy)). The rule is in [`rules/disk.yaml`](../../monitoring/monitoring/prometheus/rules/disk.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC's name or `host`, `mountpoint`, `device` and `fstype`, so each filesystem is its own message, and the message names the LXC and the mount point.
+Prometheus alerts when a filesystem of the host or of any LXC is almost full, such as the 32 GB of the [monitoring LXC](#monitoring-lxc) ([ADR-0047](../adr/0047-monitoring-stack.md)), from the filesystem metrics Grafana Alloy collects ([Grafana Alloy](platform.md#grafana-alloy)). The rule is in [`rules/disk.yaml`](../../monitoring/monitoring/prometheus/rules/disk.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC's name or `host`, `mountpoint`, `device` and `fstype`, so each filesystem is its own message, and the message names the LXC and the mount point.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
@@ -803,7 +803,7 @@ curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=node_fi
 
 ## Host memory alert
 
-Prometheus alerts when the Proxmox host uses more than 85% of its memory ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)), from the memory metrics Grafana Alloy collects ([Grafana Alloy](platform.md#grafana-alloy)). No host memory alert existed before. The rule is in [`rules/memory.yaml`](../../monitoring/monitoring/prometheus/rules/memory.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `host`.
+Prometheus alerts when the Proxmox host uses more than 85% of its memory ([ADR-0094](../adr/0094-hermes-personal-assistant.md)), from the memory metrics Grafana Alloy collects ([Grafana Alloy](platform.md#grafana-alloy)). No host memory alert existed before. The rule is in [`rules/memory.yaml`](../../monitoring/monitoring/prometheus/rules/memory.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job` and `instance`, `host`.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
@@ -827,12 +827,12 @@ curl -fsG http://192.168.0.202:9090/api/v1/query --data-urlencode 'query=1 - nod
 
 ## Container alerts
 
-Prometheus alerts when a Docker container of any LXC stops or keeps restarting, the failures after a deploy that the deploy agent leaves to monitoring ([ADR-0021](../decisions/0021-agent-polling-and-health-check.md), [ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). They come from the container state every LXC publishes in `containers.prom` ([Container state](platform.md#container-state), [ADR-0049](../decisions/0049-container-state-as-a-textfile-metric.md)), rewritten every minute. The rules are in [`rules/containers.yaml`](../../monitoring/monitoring/prometheus/rules/containers.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job`, `instance`, the LXC's name, and `name`, the container's, so each container is its own alert, and the message names the LXC and the container: `services-loki-1 on monitoring is down`.
+Prometheus alerts when a Docker container of any LXC stops or keeps restarting, the failures after a deploy that the deploy agent leaves to monitoring ([ADR-0021](../adr/0021-agent-polling-and-health-check.md), [ADR-0043](../adr/0043-health-check-of-changed-containers.md)). They come from the container state every LXC publishes in `containers.prom` ([Container state](platform.md#container-state), [ADR-0049](../adr/0049-container-state-as-a-textfile-metric.md)), rewritten every minute. The rules are in [`rules/containers.yaml`](../../monitoring/monitoring/prometheus/rules/containers.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job`, `instance`, the LXC's name, and `name`, the container's, so each container is its own alert, and the message names the LXC and the container: `services-loki-1 on monitoring is down`.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
 | `ContainerDown` | `container_running{job="alloy"} == 0` | 5 minutes | A container has not been running for 5 minutes: stopped, paused, or created and never started. Starting it resolves it |
-| `ContainerRestarting` | `increase(container_restart_count{job="alloy"}[15m]) >= 3` | None | Docker restarted a container 3 or more times in 15 minutes, the restart loop of the deploy health check ([ADR-0043](../decisions/0043-health-check-of-changed-containers.md)). It resolves after 15 minutes without a restart |
+| `ContainerRestarting` | `increase(container_restart_count{job="alloy"}[15m]) >= 3` | None | Docker restarted a container 3 or more times in 15 minutes, the restart loop of the deploy health check ([ADR-0043](../adr/0043-health-check-of-changed-containers.md)). It resolves after 15 minutes without a restart |
 
 Between restarts a container in a loop is running, so `ContainerDown` alone would miss it. The 5 minutes keep a container that a deploy or a reboot replaces from firing `ContainerDown`. A container recreated by a deploy starts its restart count again at `0`, which is not a restart. A container that was removed, such as by `docker compose down`, leaves `containers.prom` and fires neither.
 
@@ -858,7 +858,7 @@ ssh root@192.168.0.200 'pct exec 202 -- docker start services-loki-1'
 
 ## Pilot repositories alerts
 
-Prometheus alerts when someone other than the owner pushes to `main` of one of the [pilot repositories](ai.md#protect-main-of-the-pilot-repositories), and when the check that reads them stops ([ADR-0086](../decisions/0086-owner-merges-pilot-pull-requests-without-bypass.md), [#235](https://github.com/JSisques/homelab/issues/235)). The check is a systemd timer of the monitoring LXC that reads the public GitHub Events API of the three repositories, without a token, every 5 minutes: it runs neither in the smith LXC nor with smith's credentials. The rules are in [`rules/pilot-merges.yaml`](../../monitoring/monitoring/prometheus/rules/pilot-merges.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `monitoring`, plus `repository` and `actor` for `PilotMainMergedByNonOwner`, one alert per repository and actor; `PilotMergeCheckStale` is a single alert.
+Prometheus alerts when someone other than the owner pushes to `main` of one of the [pilot repositories](ai.md#protect-main-of-the-pilot-repositories), and when the check that reads them stops ([ADR-0086](../adr/0086-owner-merges-pilot-pull-requests-without-bypass.md), [#235](https://github.com/JSisques/homelab/issues/235)). The check is a systemd timer of the monitoring LXC that reads the public GitHub Events API of the three repositories, without a token, every 5 minutes: it runs neither in the smith LXC nor with smith's credentials. The rules are in [`rules/pilot-merges.yaml`](../../monitoring/monitoring/prometheus/rules/pilot-merges.yaml) and reach the owner on Telegram through [Alertmanager](#alertmanager). Their labels are `job` and `instance`, `monitoring`, plus `repository` and `actor` for `PilotMainMergedByNonOwner`, one alert per repository and actor; `PilotMergeCheckStale` is a single alert.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|
@@ -871,14 +871,14 @@ Its unit tests, [`monitoring/tests/pilot-merges.yaml`](../../monitoring/tests/pi
 
 ## Dead man's switch
 
-Alerts when the homelab cannot alert: the monitoring LXC, Prometheus, Alertmanager, the host, the power or the internet connection is down ([ADR-0005](../decisions/0005-deploy-observability.md), [ADR-0047](../decisions/0047-monitoring-stack.md)). Prometheus has an alert that always fires, `Watchdog`, and Alertmanager sends it to the ping URL of a [Healthchecks.io](https://healthchecks.io) check at a fixed interval. When the pings stop, Healthchecks.io alerts the owner on Telegram, without going through the homelab.
+Alerts when the homelab cannot alert: the monitoring LXC, Prometheus, Alertmanager, the host, the power or the internet connection is down ([ADR-0005](../adr/0005-deploy-observability.md), [ADR-0047](../adr/0047-monitoring-stack.md)). Prometheus has an alert that always fires, `Watchdog`, and Alertmanager sends it to the ping URL of a [Healthchecks.io](https://healthchecks.io) check at a fixed interval. When the pings stop, Healthchecks.io alerts the owner on Telegram, without going through the homelab.
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Provider | Healthchecks.io, free plan. Telegram is its only channel on that plan | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Rule | `Watchdog`, `expr: vector(1)`, in [`rules/watchdog.yaml`](../../monitoring/monitoring/prometheus/rules/watchdog.yaml). Its unit test, [`monitoring/tests/watchdog.yaml`](../../monitoring/tests/watchdog.yaml), checks that it fires from the first evaluation with no metric at all | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Receiver | `healthchecks`, a webhook to the ping URL, which Healthchecks.io accepts as a `POST`. `send_resolved` is off: when Prometheus stops, `Watchdog` resolves, and that notification would be one more successful ping | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Ping URL | `ALERTMANAGER_HEALTHCHECKS_PING_URL`, a secret of the `monitoring` LXC, declared in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml). The entrypoint in `compose.yaml` writes it to `/run/healthchecks/ping-url`, on a `tmpfs`, as for the [Telegram keys](#telegram), and Alertmanager reads it with `url_file` | [ADR-0034](../decisions/0034-per-lxc-secrets.md) |
+| Provider | Healthchecks.io, free plan. Telegram is its only channel on that plan | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Rule | `Watchdog`, `expr: vector(1)`, in [`rules/watchdog.yaml`](../../monitoring/monitoring/prometheus/rules/watchdog.yaml). Its unit test, [`monitoring/tests/watchdog.yaml`](../../monitoring/tests/watchdog.yaml), checks that it fires from the first evaluation with no metric at all | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Receiver | `healthchecks`, a webhook to the ping URL, which Healthchecks.io accepts as a `POST`. `send_resolved` is off: when Prometheus stops, `Watchdog` resolves, and that notification would be one more successful ping | [ADR-0047](../adr/0047-monitoring-stack.md) |
+| Ping URL | `ALERTMANAGER_HEALTHCHECKS_PING_URL`, a secret of the `monitoring` LXC, declared in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml). The entrypoint in `compose.yaml` writes it to `/run/healthchecks/ping-url`, on a `tmpfs`, as for the [Telegram keys](#telegram), and Alertmanager reads it with `url_file` | [ADR-0034](../adr/0034-per-lxc-secrets.md) |
 
 ### Heartbeat
 
@@ -901,7 +901,7 @@ Done once, by hand: Healthchecks.io is outside the homelab and has no configurat
 1. Sign up at [healthchecks.io](https://healthchecks.io) with the owner's account, on the free plan.
 2. In **Integrations**, add **Telegram** and follow its steps to connect the owner's chat.
 3. Add a check named `homelab watchdog`. In **Schedule**, choose **Simple**, with a **Period** of 5 minutes and a **Grace Time** of 5 minutes ([Heartbeat](#heartbeat)). In its **Notification Methods**, turn on the Telegram integration.
-4. Copy its ping URL, `https://hc-ping.com/<uuid>`, to `ALERTMANAGER_HEALTHCHECKS_PING_URL` in your `.env`, its backup ([ADR-0006](../decisions/0006-secrets-management.md)) and the `.env` of the control LXC, `/etc/deploy-agent/.env`, as for the [Telegram keys](#telegram). It must be there before the deploy of the release that adds the dead man's switch: a missing key fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)).
+4. Copy its ping URL, `https://hc-ping.com/<uuid>`, to `ALERTMANAGER_HEALTHCHECKS_PING_URL` in your `.env`, its backup ([ADR-0006](../adr/0006-secrets-management.md)) and the `.env` of the control LXC, `/etc/deploy-agent/.env`, as for the [Telegram keys](#telegram). It must be there before the deploy of the release that adds the dead man's switch: a missing key fails the deploy ([Secrets of an LXC](platform.md#secrets-of-an-lxc)).
 
 Check the URL first: `curl -fsS -m 10 <ping URL>` prints `OK`, and the check shows its first ping. The check stays **new** until then, and does not alert.
 
