@@ -6,7 +6,7 @@ from conftest import gmail_message, press, text_message
 from test_mcp import _call, _rpc
 
 from hermes_gateway import gmail_tools, mcp
-from hermes_gateway.gmail import MAX_MESSAGES
+from hermes_gateway.gmail import MAX_MESSAGES, GmailError
 from hermes_gateway.plans import MAX_PER_DAY, MAX_WAITING, TEST, PlanError
 
 DIRECT = [
@@ -329,3 +329,74 @@ def test_a_header_with_a_lone_surrogate_is_still_proposed(make_gateway, gmail, g
 
     assert gateway.status("1")["status"] == "waiting"
     assert len(telegram.sent) == 1
+
+
+class _UncheckedGmail:
+    """A Gmail that checks nothing, so each tool must check its own arguments (#327)."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, name):
+        def record(*args):
+            self.calls.append((name, args))
+            return [] if name in ("search", "labels") else {}
+
+        return record
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("gmail_search", {"query": None}),
+        ("gmail_search", {"query": "x", "max_results": "20"}),
+        ("gmail_search", {"query": "x", "max_results": True}),
+        ("gmail_search", {"query": "x", "max_results": MAX_MESSAGES + 1}),
+        ("gmail_read", {"message": None}),
+        ("gmail_read", {"message": "../send"}),
+        ("gmail_create_label", {"name": 3}),
+        ("gmail_label", {"messages": None, "add": ["Label_1"]}),
+        ("gmail_label", {"messages": 5, "add": ["Label_1"]}),
+        ("gmail_label", {"messages": ["a1"], "add": "Label_1"}),
+        ("gmail_label", {"messages": ["a1"], "add": [], "remove": [3]}),
+        ("gmail_archive", {"messages": None}),
+        ("gmail_archive", {"messages": 5}),
+        ("gmail_archive", {"messages": []}),
+        ("gmail_archive", {"messages": ["a1", None]}),
+        ("gmail_mark_read", {"messages": None}),
+        ("gmail_mark_read", {"messages": "a1"}),
+        ("gmail_mark_read", {"messages": ["a"] * (MAX_MESSAGES + 1)}),
+    ],
+)
+def test_each_tool_refuses_a_bad_argument_before_calling_gmail(name, arguments):
+    gmail = _UncheckedGmail()
+    tool = next(t for t in gmail_tools.tools(gmail) if t.name == name)
+
+    with pytest.raises(GmailError):
+        tool.call(arguments)
+    assert gmail.calls == []
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "answer", "call"),
+    [
+        ("gmail_search", {"query": "x"}, {"messages": []}, ("search", ("x", 20))),
+        ("gmail_read", {"message": "a1"}, {}, ("read", ("a1",))),
+        ("gmail_labels", {}, {"labels": []}, ("labels", ())),
+        ("gmail_create_label", {"name": "Trips"}, {}, ("create_label", ("Trips",))),
+        (
+            "gmail_label",
+            {"messages": ["a1", "b2"], "add": ["Label_1"]},
+            {"changed": 2},
+            ("label", (["a1", "b2"], ["Label_1"], [])),
+        ),
+        ("gmail_archive", {"messages": ["a1"]}, {"archived": 1}, ("archive", (["a1"],))),
+        ("gmail_mark_read", {"messages": ["a1"]}, {"marked_read": 1}, ("mark_read", (["a1"],))),
+    ],
+)
+def test_each_tool_passes_valid_arguments_to_gmail_unchanged(name, arguments, answer, call):
+    gmail = _UncheckedGmail()
+    tool = next(t for t in gmail_tools.tools(gmail) if t.name == name)
+
+    assert tool.call(arguments) == answer
+    assert gmail.calls == [call]
