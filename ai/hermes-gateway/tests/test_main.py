@@ -1,7 +1,9 @@
 import pytest
-from conftest import text_message
+from conftest import gmail_message, text_message
 
-from hermes_gateway.__main__ import CHAT_ID, GMAIL, TOKEN, _parse_args, main, serve
+from hermes_gateway.__main__ import CHAT_ID, GMAIL, TOKEN, _parse_args, kinds, main, serve
+from hermes_gateway.gmail import MAX_MESSAGES
+from hermes_gateway.plans import MAX_DESCRIPTION, MAX_TEXT, SUMMARY_BUDGET, utf16_length
 from hermes_gateway.telegram import TelegramError
 
 
@@ -91,3 +93,40 @@ def test_it_will_not_start_without_the_gmail_client_and_refresh_token(monkeypatc
     monkeypatch.setenv(missing, "")
 
     assert main(["--listen", "127.0.0.1:1"]) == 1
+
+
+def _longest_test(google):
+    # Emoji count two UTF-16 units each: the longest description Telegram can see.
+    return {"description": "🎉" * MAX_DESCRIPTION}
+
+
+def _longest_gmail_trash(google):
+    ids = [f"18c2f0a1b2c3{i:04d}" for i in range(MAX_MESSAGES)]
+    for i, id_ in enumerate(ids):
+        sender = f"{'📣' * 200} {i}"
+        google.answer("GET", f"messages/{id_}", body=gmail_message(id_, "🎉" * 500, sender))
+    return {"messages": ids}
+
+
+# The longest input of each kind. A new kind fails the test below until it has one here.
+LONGEST = {"test": _longest_test, "gmail_trash": _longest_gmail_trash}
+
+
+def test_every_registered_kind_has_a_longest_input(gmail):
+    assert sorted(kind.name for kind in kinds(gmail)) == sorted(LONGEST)
+
+
+# Every kind the gateway registers, at its longest input, sends a plan the owner
+# reads whole, with its approval line, never cut to fit Telegram.
+@pytest.mark.parametrize("name", sorted(LONGEST))
+def test_every_kind_at_its_longest_input_is_sent_whole(make_gateway, gmail, google, telegram, name):
+    gateway = make_gateway(kinds=kinds(gmail))
+
+    gateway.propose(name, LONGEST[name](google))
+
+    text = telegram.sent[0][1]
+    summary = text.split("\n\n", 1)[1].rsplit("\n\n", 1)[0]
+    assert utf16_length(summary) <= SUMMARY_BUDGET
+    assert utf16_length(text) <= MAX_TEXT
+    assert text.endswith("It is carried out only if you approve it here.")
+    assert "[cut]" not in text

@@ -5,7 +5,7 @@ sources:
   - ai/hermes-gateway/src/hermes_gateway/plans.py
   - ai/hermes-gateway/src/hermes_gateway/gmail.py
   - platform/roles/hermes_gateway/templates/hermes-gateway.service.j2
-verified: 4fbc7a3
+verified: b6a77a3
 status: current
 ---
 
@@ -66,7 +66,7 @@ erDiagram
 
 Telegram message text is cut to 4096 UTF-16 units with a `\n[cut]` marker before
 sending or editing (`plans.py:_fit`, `MAX_TEXT`), so an edit is never refused for
-its length, which would leave a finished plan's buttons in the chat.
+its length, which would leave a finished plan's buttons in the chat. A summary must stay within `SUMMARY_BUDGET`, 3500 UTF-16 units (`plans.py`): `Gateway.propose` refuses a longer one, so the rest of `MAX_TEXT` always holds the gateway's own lines and the approval line and a plan the owner reads is never cut (#328).
 
 ## Money rules
 

@@ -5,7 +5,7 @@ sources:
   - ai/hermes-gateway/**
   - platform/roles/hermes_gateway/**
   - ai/lxc.yaml
-verified: 4fbc7a3
+verified: b6a77a3
 status: current
 ---
 
@@ -51,7 +51,7 @@ Only a button pressed in the owner's own chat, by the owner, on that plan's own 
 
 A fooled Hermes may propose in a loop, so the gateway refuses, with a reason Hermes reads: an argument its kind does not declare; an 11th plan while 10 wait for the owner; and a 51st plan in 24 hours. The owner is never flooded, and the 512 MiB LXC never fills. A plan the gateway cannot save, as on a full disk, is never sent to the owner, and Hermes gets an internal error.
 
-The kinds are `test`, through `propose_test_plan`, a plan that changes nothing, so the owner can check the approvals, the log and the alerts, and `gmail_trash` ([#292](https://github.com/JSisques/homelab/issues/292)): a list of 1 to 100 distinct message IDs. Before the owner answers, the gateway's bot shows the sender and subject of the first 20 of them and the rest counted by sender; pressing **Approve** there moves exactly those messages to the trash, where Gmail keeps them 30 days. A plan that only partly succeeds fails, naming the IDs it could not move. The NAS plans come with [#293](https://github.com/JSisques/homelab/issues/293). Each kind of plan is a `Kind` in [`plans.py`](../../../ai/hermes-gateway/src/hermes_gateway/plans.py), which checks its arguments, writes what the owner reads, and carries it out.
+The kinds are `test`, through `propose_test_plan`, a plan that changes nothing, so the owner can check the approvals, the log and the alerts, and `gmail_trash` ([#292](https://github.com/JSisques/homelab/issues/292)): a list of 1 to 100 distinct message IDs. Before the owner answers, the gateway's bot shows the sender and subject of the first 20 of them and the rest counted by sender; pressing **Approve** there moves exactly those messages to the trash, where Gmail keeps them 30 days. A plan that only partly succeeds fails, naming the IDs it could not move. The NAS plans come with [#293](https://github.com/JSisques/homelab/issues/293). Each kind of plan is a `Kind` in [`plans.py`](../../../ai/hermes-gateway/src/hermes_gateway/plans.py), which checks its arguments, writes what the owner reads, and carries it out. What the owner reads must stay within 3500 UTF-16 units, as Telegram counts them, so the message always fits whole with its approval line; the gateway refuses a longer one when it is proposed ([#328](https://github.com/JSisques/homelab/issues/328)), and every kind registered in [`__main__.py`](../../../ai/hermes-gateway/src/hermes_gateway/__main__.py) is tested at its longest input.
 
 ## What Gmail allows
 

@@ -4,7 +4,7 @@ owner: TBD
 sources:
   - ai/hermes-gateway/**
   - platform/roles/hermes_gateway/**
-verified: 4fbc7a3
+verified: b6a77a3
 status: current
 ---
 
@@ -34,7 +34,7 @@ Use cases:
 
 NAS plans (QNAP MCP server) are decided in [ADR-0095](../../adr/0095-hermes-gateways-for-gmail-and-the-nas.md)
 but not yet in the code: the kinds registered at start are `test` and `gmail_trash` only
-(`ai/hermes-gateway/src/hermes_gateway/__main__.py:main`).
+(`ai/hermes-gateway/src/hermes_gateway/__main__.py:kinds`).
 
 ## Components (C4 level 3)
 

@@ -3,7 +3,7 @@ title: Hermes gateway — states
 owner: TBD
 sources:
   - ai/hermes-gateway/src/hermes_gateway/plans.py
-verified: 4fbc7a3
+verified: b6a77a3
 status: current
 ---
 
@@ -42,7 +42,7 @@ an old message's button never approves a new plan. Anything else gets
 
 | From | To | Trigger | Guard | Code |
 |---|---|---|---|---|
-| — | waiting | Hermes calls `propose_<kind>_plan` | kind exists; arguments all declared; caps: < 10 waiting, < 50 in 24 h (`_check_caps`); summary computed; plan saved before it is sent | `Gateway.propose` |
+| — | waiting | Hermes calls `propose_<kind>_plan` | kind exists; arguments all declared; caps: < 10 waiting, < 50 in 24 h (`_check_caps`); summary computed and within `SUMMARY_BUDGET` (3500 UTF-16 units, else `PlanError` "propose a smaller plan"); plan saved before it is sent | `Gateway.propose` |
 | waiting | approved | Owner presses **Approve** | guards above | `Gateway._answer` (sets `APPROVED`, saves before carrying out) |
 | waiting | rejected | Owner presses **Reject** | guards above | `Gateway._answer`, then `_finish` |
 | waiting | expired | 24 h since `proposed` without an answer (`WAIT_SECONDS`) | — | `Gateway.tick`, then `_finish`; the message is edited to say it expired |

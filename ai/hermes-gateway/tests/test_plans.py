@@ -13,6 +13,7 @@ from hermes_gateway.plans import (
     MAX_PER_DAY,
     MAX_WAITING,
     STEPS,
+    SUMMARY_BUDGET,
     WAIT_SECONDS,
     Kind,
     PlanError,
@@ -454,3 +455,41 @@ def test_a_proposal_that_cannot_be_saved_is_sent_nowhere(make_gateway, telegram,
     with pytest.raises(PlanError, match="no plan"):
         gateway.status("1")
     assert gateway.propose("test", {"description": "x"})["plan"] == "1"
+
+
+APPROVAL_LINE = "It is carried out only if you approve it here."
+
+
+# A summary at the budget reaches the owner whole, with the approval line.
+def test_a_summary_at_the_budget_is_sent_whole(make_gateway, telegram):
+    gateway = make_gateway(kinds=(_spy_kind(),))
+
+    gateway.propose("spy", {"what": "x" * (SUMMARY_BUDGET - len("Spy "))})
+
+    text = telegram.sent[0][1]
+    assert text.endswith(APPROVAL_LINE)
+    assert "[cut]" not in text
+
+
+# A summary past the budget, counted in UTF-16 units as Telegram counts them,
+# is refused: nothing is sent or recorded, and its place is given back.
+@pytest.mark.parametrize(
+    "what",
+    ["x" * (SUMMARY_BUDGET - len("Spy ") + 1), "🎉" * ((SUMMARY_BUDGET - len("Spy ")) // 2 + 1)],
+)
+def test_a_summary_past_the_budget_is_refused_and_never_sent(
+    make_gateway, telegram, tmp_path, what
+):
+    gateway = make_gateway(kinds=(_spy_kind(),))
+
+    with pytest.raises(PlanError, match=f"longer than {SUMMARY_BUDGET} UTF-16 units"):
+        gateway.propose("spy", {"what": what})
+
+    assert telegram.sent == []
+    assert not (tmp_path / "state.json").exists()
+    gateway.tick()
+    metrics = (tmp_path / "hermes-gateway.prom").read_text()
+    assert 'hermes_gateway_plan_steps_total{step="proposed"} 0' in metrics
+    for _ in range(MAX_WAITING):
+        gateway.propose("spy", {"what": "ok"})
+    assert gateway.status("1")["plan"] == "1"
