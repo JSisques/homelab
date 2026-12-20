@@ -7,7 +7,7 @@ from test_mcp import _call, _rpc
 
 from hermes_gateway import gmail_tools, mcp
 from hermes_gateway.gmail import MAX_MESSAGES
-from hermes_gateway.plans import TEST, PlanError
+from hermes_gateway.plans import MAX_PER_DAY, MAX_WAITING, TEST, PlanError
 
 DIRECT = [
     "gmail_search",
@@ -192,6 +192,33 @@ def test_a_trash_plan_needs_1_to_100_distinct_message_ids(gateway, google, teleg
 
     assert telegram.sent == []
     assert google.api_calls() == []
+
+
+def test_a_trash_plan_refused_by_the_waiting_cap_reads_nothing_from_gmail(
+    gateway, google, telegram
+):
+    ids = _messages(google, 3)
+    for _ in range(MAX_WAITING):
+        gateway.propose("test", {"description": "x"})
+
+    with pytest.raises(PlanError, match="waiting"):
+        gateway.propose("gmail_trash", {"messages": ids})
+
+    assert google.api_calls() == []
+    assert len(telegram.sent) == MAX_WAITING
+
+
+def test_a_trash_plan_refused_by_the_daily_cap_reads_nothing_from_gmail(gateway, google, telegram):
+    ids = _messages(google, 3)
+    for n in range(1, MAX_PER_DAY + 1):
+        gateway.propose("test", {"description": "x"})
+        gateway.on_update(press(n, f"reject:{n}"))
+
+    with pytest.raises(PlanError, match="a day"):
+        gateway.propose("gmail_trash", {"messages": ids})
+
+    assert google.api_calls() == []
+    assert len(telegram.sent) == MAX_PER_DAY
 
 
 def test_a_trash_plan_of_a_message_gmail_cannot_find_is_refused(gateway, google, telegram):

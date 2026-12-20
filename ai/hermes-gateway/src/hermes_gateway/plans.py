@@ -162,6 +162,9 @@ class Gateway:
         self._kinds = {kind.name: kind for kind in kinds}
         self._clock = clock
         self._lock = threading.RLock()
+        # Proposals between their check of the caps and their record: each
+        # holds a place, so concurrent proposals cannot all take the last one.
+        self._proposing = 0
         try:
             state = json.loads(state_path.read_text())
         except FileNotFoundError:
@@ -216,17 +219,23 @@ class Gateway:
         unknown = sorted(set(arguments) - set(kind.input_schema.get("properties", {})))
         if unknown:
             raise PlanError(f"unknown argument {', '.join(unknown)}")
-        # Outside the lock: a summary may read Gmail, and the bot must not wait for it.
-        summary = kind.summarize(arguments)
+        # The caps come before the summary, which may read Gmail: a plan they
+        # refuse must cost nothing, however often a fooled Hermes proposes it.
         with self._lock:
-            now = self._clock()
-            plans = self._plans.values()
-            if sum(plan["status"] == WAITING for plan in plans) >= MAX_WAITING:
-                raise PlanError(
-                    f"{MAX_WAITING} plans are already waiting for the owner: wait for answers"
-                )
-            if sum(plan["proposed"] + DAY_SECONDS > now for plan in plans) >= MAX_PER_DAY:
-                raise PlanError(f"at most {MAX_PER_DAY} plans a day: try again later")
+            self._check_caps()
+            self._proposing += 1
+        try:
+            # Outside the lock: a summary may read Gmail, and the bot must not wait for it.
+            summary = kind.summarize(arguments)
+        except BaseException:
+            with self._lock:
+                self._proposing -= 1
+            raise
+        with self._lock:
+            # The place is given back and the caps checked again in the block that
+            # records the plan, so no other proposal can take it in between.
+            self._proposing -= 1
+            now = self._check_caps()
             plan_id = str(self._next_id)
             plan = {
                 "kind": kind.name,
@@ -251,6 +260,21 @@ class Gateway:
             self._ask(plan_id, plan)
             self._save()
             return self._view(plan_id, plan)
+
+    def _check_caps(self) -> float:
+        """Raises PlanError when no more plans may be proposed now, counting the
+        proposals still being summarized. Returns the time it checked at."""
+        now = self._clock()
+        plans = self._plans.values()
+        waiting = sum(plan["status"] == WAITING for plan in plans) + self._proposing
+        if waiting >= MAX_WAITING:
+            raise PlanError(
+                f"{MAX_WAITING} plans are already waiting for the owner: wait for answers"
+            )
+        today = sum(plan["proposed"] + DAY_SECONDS > now for plan in plans) + self._proposing
+        if today >= MAX_PER_DAY:
+            raise PlanError(f"at most {MAX_PER_DAY} plans a day: try again later")
+        return now
 
     def _ask(self, plan_id: str, plan: dict) -> None:
         """Sends the plan to the owner's chat; on failure the next tick tries again."""

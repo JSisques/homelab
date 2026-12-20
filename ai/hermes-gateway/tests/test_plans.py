@@ -1,5 +1,7 @@
 import json
 import logging
+import threading
+import time
 
 import pytest
 from conftest import OWNER, press, text_message
@@ -370,6 +372,48 @@ def test_at_most_50_plans_a_day(make_gateway, clock):
         gateway.propose("test", {"description": "x"})
     clock.now += DAY_SECONDS
     gateway.propose("test", {"description": "x"})
+
+
+def test_two_concurrent_proposals_cannot_both_take_the_last_place(make_gateway, telegram):
+    summarized, release = [], threading.Event()
+
+    def summarize(arguments):
+        summarized.append(arguments["what"])
+        assert release.wait(5)
+        return f"Slow {arguments['what']}"
+
+    slow = Kind("slow", "A slow summary", {"properties": {"what": {}}}, summarize, str)
+    gateway = make_gateway(kinds=[plans.TEST, slow])
+    for _ in range(MAX_WAITING - 1):
+        gateway.propose("test", {"description": "x"})
+    first = threading.Thread(target=gateway.propose, args=("slow", {"what": "first"}), daemon=True)
+    first.start()
+    deadline = time.monotonic() + 5
+    while not summarized:
+        assert time.monotonic() < deadline, "the first proposal never reached its summary"
+        time.sleep(0.01)
+
+    try:
+        with pytest.raises(PlanError, match="waiting"):
+            gateway.propose("slow", {"what": "second"})
+    finally:
+        release.set()
+        first.join(5)
+
+    assert summarized == ["first"]
+    assert len(telegram.sent) == MAX_WAITING
+
+
+def test_a_refused_summary_frees_its_place(make_gateway, telegram):
+    gateway = make_gateway()
+    for _ in range(MAX_WAITING - 1):
+        gateway.propose("test", {"description": "x"})
+
+    with pytest.raises(PlanError):
+        gateway.propose("test", {"description": ""})
+    gateway.propose("test", {"description": "x"})
+
+    assert len(telegram.sent) == MAX_WAITING
 
 
 # R3: a state that cannot be written never carries a plan out twice.
