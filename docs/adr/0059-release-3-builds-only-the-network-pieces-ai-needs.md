@@ -3,7 +3,7 @@ title: "ADR-0059: Release 3 ships `ai` with only the pieces of `network` it need
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0059: Release 3 ships `ai` with only the pieces of `network` it needs

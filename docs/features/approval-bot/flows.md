@@ -6,7 +6,7 @@ sources:
   - network/approval-bot/src/approval_bot/bot.py
   - network/approval-bot/src/approval_bot/access_log.py
   - network/approval-bot/src/approval_bot/telegram.py
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 

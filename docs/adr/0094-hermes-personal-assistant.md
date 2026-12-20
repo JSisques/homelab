@@ -3,7 +3,7 @@ title: "ADR-0094: Hermes runs Hermes Agent in its own LXC, talks over Telegram, 
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0094: Hermes runs Hermes Agent in its own LXC, talks over Telegram, and cannot send anything out on its own

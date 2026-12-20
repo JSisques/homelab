@@ -7,7 +7,7 @@ sources:
   - ai/hermes-metrics/**
   - ai/hermes-browser-relay/**
   - ai/lxc.yaml
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 

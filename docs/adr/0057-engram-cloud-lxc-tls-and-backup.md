@@ -3,7 +3,7 @@ title: "ADR-0057: Engram Cloud runs alone in its LXC behind a Traefik of its own
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0057: Engram Cloud runs alone in its LXC behind a Traefik of its own, and its database is dumped daily to S3

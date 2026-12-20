@@ -3,7 +3,7 @@ title: "ADR-0043: The agent finds the changed containers by comparing snapshots 
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0043: The agent finds the changed containers by comparing snapshots read through the host

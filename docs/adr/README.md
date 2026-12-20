@@ -3,7 +3,7 @@ title: "Architecture Decision Records"
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # Architecture Decision Records

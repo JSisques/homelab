@@ -3,7 +3,7 @@ title: "ADR-0027: release-please uses a fine-grained token, and only `main` can 
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0027: release-please uses a fine-grained token, and only `main` can be deployed

@@ -6,7 +6,7 @@ sources:
   - control/agent.yaml
   - control/files/**
   - control/lxc.yaml
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 

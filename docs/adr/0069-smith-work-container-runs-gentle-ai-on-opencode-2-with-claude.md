@@ -3,7 +3,7 @@ title: "ADR-0069: The smith work container runs gentle-ai on OpenCode 2, with ev
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0069: The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude

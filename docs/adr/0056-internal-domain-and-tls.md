@@ -3,7 +3,7 @@ title: "ADR-0056: Services are named under `homelab.jsisques.net`, resolved only
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0056: Services are named under `homelab.jsisques.net`, resolved only by AdGuard, with Let's Encrypt certificates from the DNS-01 challenge

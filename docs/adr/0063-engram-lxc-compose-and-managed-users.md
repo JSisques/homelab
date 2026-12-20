@@ -3,7 +3,7 @@ title: "ADR-0063: The engram LXC runs Engram Cloud, Postgres and Traefik in one 
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0063: The engram LXC runs Engram Cloud, Postgres and Traefik in one Compose project, and its managed users are created once by hand

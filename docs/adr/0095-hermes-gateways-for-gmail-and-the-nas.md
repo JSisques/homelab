@@ -3,7 +3,7 @@ title: "ADR-0095: Hermes acts on Gmail and the NAS only through gateways in an L
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0095: Hermes acts on Gmail and the NAS only through gateways in an LXC of their own, with plans the owner approves on the gateways' bot

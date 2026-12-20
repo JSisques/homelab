@@ -5,7 +5,7 @@ sources:
   - storage/**
   - platform/roles/service_backup/**
   - platform/roles/backup_test/**
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 

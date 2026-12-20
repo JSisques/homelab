@@ -3,7 +3,7 @@ title: "ADR-0096: The owner's Engram token reaches every project, and the PC cho
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0096: The owner's Engram token reaches every project, and the PC chooses which ones it syncs

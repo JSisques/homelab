@@ -3,7 +3,7 @@ title: "ADR-0083: The admin WireGuard VPN runs in the kernel, in its own LXC, wi
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0083: The admin WireGuard VPN runs in the kernel, in its own LXC, with its peers and rules in Git

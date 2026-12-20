@@ -3,7 +3,7 @@ title: "ADR-0078: A tool joins the smith work container only if it runs inside i
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0078: A tool joins the smith work container only if it runs inside it and sends nothing out; language servers and a local Playwright are the first

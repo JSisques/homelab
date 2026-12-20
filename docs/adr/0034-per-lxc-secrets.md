@@ -3,7 +3,7 @@ title: "ADR-0034: Each LXC receives only the secrets it declares"
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0034: Each LXC receives only the secrets it declares

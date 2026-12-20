@@ -3,7 +3,7 @@ title: "ADR-0030: Hermes turns labelled issues into pull requests, and only the 
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0030: Hermes turns labelled issues into pull requests, and only the owner merges

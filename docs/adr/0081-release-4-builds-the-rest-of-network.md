@@ -3,7 +3,7 @@ title: "ADR-0081: Release 4 builds the rest of `network`, starting with Tailscal
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0081: Release 4 builds the rest of `network`, starting with Tailscale

@@ -3,7 +3,7 @@ title: "ADR-0013: First version and pre-1.0 behaviour"
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0013: First version and pre-1.0 behaviour

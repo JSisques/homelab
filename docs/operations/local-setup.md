@@ -5,7 +5,7 @@ sources:
   - control/**
   - platform/host/**
   - scripts/**
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 

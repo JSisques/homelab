@@ -3,7 +3,7 @@ title: "ADR-0011: Greenfield start and bootstrap"
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0011: Greenfield start and bootstrap

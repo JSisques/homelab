@@ -3,7 +3,7 @@ title: "ADR-0023: CI checks"
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0023: CI checks

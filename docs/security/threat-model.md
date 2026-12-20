@@ -8,7 +8,7 @@ sources:
   - platform/lxc/**
   - network/lxc.yaml
   - ai/lxc.yaml
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 

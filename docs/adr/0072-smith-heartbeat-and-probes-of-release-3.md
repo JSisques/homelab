@@ -3,7 +3,7 @@ title: "ADR-0072: smith's heartbeat is a file its daemon beats and a root timer 
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0072: smith's heartbeat is a file its daemon beats and a root timer publishes, and the blackbox exporter resolves names with AdGuard Home

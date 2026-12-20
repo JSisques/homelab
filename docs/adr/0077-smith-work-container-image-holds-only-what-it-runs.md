@@ -3,7 +3,7 @@ title: "ADR-0077: The smith work container image holds only what it runs, below 
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0077: The smith work container image holds only what it runs, below a size CI enforces

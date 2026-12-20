@@ -3,7 +3,7 @@ title: "ADR-0075: The DNS-01 challenge waits for Cloudflare instead of checking 
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0075: The DNS-01 challenge waits for Cloudflare instead of checking the TXT record from the LAN

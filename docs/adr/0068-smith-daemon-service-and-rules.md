@@ -3,7 +3,7 @@ title: "ADR-0068: smith's daemon is a systemd service with Debian's python3-cryp
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0068: smith's daemon is a systemd service with Debian's python3-cryptography, and reads who changed an issue from its timeline and its edit history

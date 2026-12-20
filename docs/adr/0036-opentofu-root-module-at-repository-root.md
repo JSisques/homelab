@@ -3,7 +3,7 @@ title: "ADR-0036: The OpenTofu root module lives at the repository root"
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0036: The OpenTofu root module lives at the repository root

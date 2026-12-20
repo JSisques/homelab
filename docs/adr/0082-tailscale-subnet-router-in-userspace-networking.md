@@ -3,7 +3,7 @@ title: "ADR-0082: Tailscale is a subnet router in its own LXC, in userspace netw
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0082: Tailscale is a subnet router in its own LXC, in userspace networking, with its policy managed by OpenTofu

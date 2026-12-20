@@ -4,7 +4,7 @@ owner: TBD
 sources:
   - */lxc.yaml
   - platform/**
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 

@@ -3,7 +3,7 @@ title: "ADR-0055: The agent applies a release with the code of that release"
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0055: The agent applies a release with the code of that release

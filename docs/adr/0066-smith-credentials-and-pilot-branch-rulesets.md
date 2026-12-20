@@ -3,7 +3,7 @@ title: "ADR-0066: smith's credentials are SMITH_ keys, and only the owner update
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0066: smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories

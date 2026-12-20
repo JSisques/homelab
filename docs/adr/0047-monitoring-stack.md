@@ -3,7 +3,7 @@ title: "ADR-0047: The monitoring stack runs in one LXC, with Grafana Alloy as th
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0047: The monitoring stack runs in one LXC, with Grafana Alloy as the only collector

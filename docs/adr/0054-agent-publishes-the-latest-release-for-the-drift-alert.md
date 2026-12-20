@@ -3,7 +3,7 @@ title: "ADR-0054: The agent publishes the latest release it read, and Prometheus
 owner: TBD
 sources:
   - TBD
-verified: dba8480
+verified: 4fbc7a3
 status: current
 ---
 # ADR-0054: The agent publishes the latest release it read, and Prometheus compares it with the deployed version
