@@ -18,14 +18,13 @@ from hermes_gateway.gmail import (
     check_message_id,
     check_message_ids,
 )
-from hermes_gateway.plans import Kind, PlanError, utf16_length
+from hermes_gateway.plans import SUMMARY_BUDGET, Kind, PlanError, utf16_length
 
 # The messages of a trash plan the owner reads one by one; the rest are counted by sender.
-# A summary stays within SUMMARY_BUDGET UTF-16 units, as Telegram counts them,
-# leaving room for the gateway's own lines in a message of 4096: when long
-# headers would pass it, fewer messages are listed and more are counted.
+# A summary stays within the gateway's SUMMARY_BUDGET UTF-16 units, as Telegram
+# counts them: when long headers would pass it, fewer messages are listed and
+# more are counted.
 LISTED = 20
-SUMMARY_BUDGET = 3500
 _LINE = 150
 _SENDER = 60
 _SENDERS = 5

@@ -18,7 +18,7 @@ from pathlib import Path
 from hermes_gateway import gmail_tools, mcp
 from hermes_gateway.gmail import API_URL as GMAIL_API_URL
 from hermes_gateway.gmail import TOKEN_URL, Gmail
-from hermes_gateway.plans import TEST, Gateway, log
+from hermes_gateway.plans import TEST, Gateway, Kind, log
 from hermes_gateway.telegram import API_URL, Telegram, TelegramError
 
 TOKEN = "HERMES_GATEWAY_TELEGRAM_BOT_TOKEN"
@@ -28,6 +28,12 @@ GMAIL = (
     "HERMES_GATEWAY_GMAIL_CLIENT_SECRET",
     "HERMES_GATEWAY_GMAIL_REFRESH_TOKEN",
 )
+
+
+def kinds(gmail: Gmail) -> tuple[Kind, ...]:
+    """Every kind of plan the gateway carries out. The tests run each one at its
+    longest input, so a new kind must be added here to be registered."""
+    return (TEST, gmail_tools.trash_kind(gmail))
 
 
 def _address(value: str) -> tuple[str, int]:
@@ -76,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
         owner_chat_id=int(chat_id),
         state_path=args.state,
         metrics_path=args.metrics,
-        kinds=(TEST, gmail_tools.trash_kind(gmail)),
+        kinds=kinds(gmail),
     )
     httpd = mcp.server(gateway, *args.listen, tools=gmail_tools.tools(gmail))
     serving = threading.Thread(target=httpd.serve_forever, name="mcp", daemon=True)

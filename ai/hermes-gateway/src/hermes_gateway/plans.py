@@ -39,6 +39,11 @@ STEPS = ("proposed", "approved", "rejected", "expired", "done", "failed")
 WAITING, APPROVED = "waiting", "approved"
 # Telegram refuses a message longer than this, counted in UTF-16 units.
 MAX_TEXT = 4096
+# Every kind's summary must stay within this many UTF-16 units: the rest of
+# MAX_TEXT holds the gateway's own lines, the plan number and the approval
+# line, so a plan the owner reads is never cut by _fit. A longer summary is
+# refused when proposed; a kind that may pass it shortens its own summary.
+SUMMARY_BUDGET = 3500
 _CUT = "\n[cut]"
 CLOSED = "This plan is no longer open"
 
@@ -227,6 +232,11 @@ class Gateway:
         try:
             # Outside the lock: a summary may read Gmail, and the bot must not wait for it.
             summary = kind.summarize(arguments)
+            if utf16_length(summary) > SUMMARY_BUDGET:
+                raise PlanError(
+                    f"the summary of this plan is longer than {SUMMARY_BUDGET} UTF-16 units: "
+                    "propose a smaller plan"
+                )
         except BaseException:
             with self._lock:
                 self._proposing -= 1
