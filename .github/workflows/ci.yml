@@ -1790,7 +1790,7 @@ jobs:
           cmp -s "$backup/before.json" "$backup/after.json" ||
             fail docs/domains/ai.md "smith pulls other chunks, authors or content from the restored database"
 
-  # The service backups of ADR-0091: the role's script against a real Proxmox
+  # The service backups of ADR-0099: the role's script against a real Proxmox
   # Backup Server and a local S3, and what the deploy needs to alert on them.
   service-backup:
     name: Service backup

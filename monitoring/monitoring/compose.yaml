@@ -1,5 +1,5 @@
 # The services of the monitoring LXC (ADR-0047), deployed to /opt/services/
-# by platform/services.yaml (ADR-0048). Each service has its own CPU and
+# by platform/services.yaml (ADR-0097). Each service has its own CPU and
 # memory limits inside the 2 cores and 4096 MiB of the LXC (ADR-0002), and
 # restarts unless stopped (ADR-0052). See docs/domains/monitoring.md.
 services:

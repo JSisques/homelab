@@ -1,6 +1,6 @@
 # ADR-0012: Rollout order: one domain per release
 
-- **Status:** Accepted. Amended by [ADR-0059](0059-release-3-builds-only-the-network-pieces-ai-needs.md): release 3 ships `ai` with only the pieces of `network` it needs. Amended by [ADR-0081](0081-release-4-builds-the-rest-of-network.md): release 4 builds the rest of `network`. Amended by [ADR-0090](0090-release-5-builds-backups-and-hermes.md): release 5 builds the backups of service data and of the NAS, then Hermes
+- **Status:** Accepted. Amended by [ADR-0059](0059-release-3-builds-only-the-network-pieces-ai-needs.md): release 3 ships `ai` with only the pieces of `network` it needs. Amended by [ADR-0081](0081-release-4-builds-the-rest-of-network.md): release 4 builds the rest of `network`. Amended by [ADR-0098](0098-release-5-builds-backups-and-hermes.md): release 5 builds the backups of service data and of the NAS, then Hermes
 - **Date:** 2026-11-27
 
 ## Decision

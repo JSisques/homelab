@@ -37,7 +37,7 @@ Collects the metrics of every LXC and of the Proxmox host by scraping their Graf
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `prom/prometheus`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Image | `prom/prometheus`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 | CPU, memory | 1 core and 1024 MiB, out of the 2 cores and 4096 MiB of the LXC. The rest is left for Alertmanager, Grafana, Loki and the blackbox exporter | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
 | Retention | 30 days (`--storage.tsdb.retention.time=30d`), in the named volume `services_prometheus-data` on the disk of the LXC. No backup | [ADR-0047](../decisions/0047-monitoring-stack.md) |
@@ -45,7 +45,7 @@ Collects the metrics of every LXC and of the Proxmox host by scraping their Graf
 | Scrape interval | 15 seconds | |
 | Alerts | Sent to [Alertmanager](#alertmanager), at `alertmanager:9093`, its service name in the same Compose project | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Alert rules | Every file in [`monitoring/monitoring/prometheus/rules/`](../../monitoring/monitoring/prometheus/rules/), such as [`availability.yaml`](#availability-alert), [`deploy.yaml`](#deploy-alerts), [`disk.yaml`](#disk-alert) and [`containers.yaml`](#container-alerts). Their `promtool` unit tests are in [`monitoring/tests/`](../../monitoring/tests/), which is not deployed | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Configuration | [`monitoring/monitoring/prometheus/prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), rendered with every `<domain>/lxc.yaml` at each deploy. The whole folder is mounted at `/etc/prometheus`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Configuration | [`monitoring/monitoring/prometheus/prometheus.yaml.j2`](../../monitoring/monitoring/prometheus/prometheus.yaml.j2), rendered with every `<domain>/lxc.yaml` at each deploy. The whole folder is mounted at `/etc/prometheus`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Scrape targets
 
@@ -93,7 +93,7 @@ Stores the logs of every LXC and of the Proxmox host, which Grafana Alloy reads 
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `grafana/loki`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Image | `grafana/loki`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 | CPU, memory | 0.5 cores and 1024 MiB, out of the 2 cores and 4096 MiB of the LXC. The rest is left for Prometheus, Alertmanager, Grafana and the blackbox exporter | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
 | Mode | One process with every component, and one tenant: `auth_enabled: false`, so a push or a query needs no `X-Scope-OrgID` header | |
@@ -101,7 +101,7 @@ Stores the logs of every LXC and of the Proxmox host, which Grafana Alloy reads 
 | Retention | 30 days (`limits_config.retention_period: 30d`). The compactor deletes older logs, and only because `compactor.retention_enabled` is `true`: without it, `retention_period` deletes nothing | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Push and query API | `http://192.168.0.202:3100`, with no authentication. Reachable only from the LAN and the VPN. Pushes go to `/loki/api/v1/push` | [ADR-0010](../decisions/0010-vpn-only-access.md) |
 | Sources | The systemd journal of every LXC and of the host, container logs included, pushed by their Alloy. Each stream has `instance`, the LXC's name or `host`, `unit`, the systemd unit, and, on container logs, `container` ([Grafana Alloy](platform.md#grafana-alloy)) | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Configuration | [`monitoring/monitoring/loki/loki.yaml`](../../monitoring/monitoring/loki/loki.yaml). The whole folder is mounted at `/etc/loki`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Configuration | [`monitoring/monitoring/loki/loki.yaml`](../../monitoring/monitoring/loki/loki.yaml). The whole folder is mounted at `/etc/loki`, so a change to it recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 
 The `Loki config` CI check fails the pull request if `loki -verify-config`, from the pinned image, rejects the configuration ([CI checks](../repository.md#ci-checks)).
 
@@ -150,13 +150,13 @@ Receives the alerts of Prometheus and sends every one to the owner on Telegram, 
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `prom/alertmanager`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Image | `prom/alertmanager`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 | CPU, memory | 0.25 cores and 128 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
 | Web interface and API | `http://192.168.0.202:9093`, with no authentication. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
 | Cluster | None: a single Alertmanager, started with `--cluster.listen-address=` | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | State | Silences and the notification log, in the named volume `services_alertmanager-data`. No backup | [ADR-0047](../decisions/0047-monitoring-stack.md) |
-| Configuration | [`monitoring/monitoring/alertmanager/alertmanager.yaml`](../../monitoring/monitoring/alertmanager/alertmanager.yaml). The whole folder is mounted at `/etc/alertmanager`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Alertmanager config` CI check fails the pull request if `amtool check-config` rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Configuration | [`monitoring/monitoring/alertmanager/alertmanager.yaml`](../../monitoring/monitoring/alertmanager/alertmanager.yaml). The whole folder is mounted at `/etc/alertmanager`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Alertmanager config` CI check fails the pull request if `amtool check-config` rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Routing
 
@@ -216,14 +216,14 @@ Shows the metrics of Prometheus and the logs of Loki ([ADR-0047](../decisions/00
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `grafana/grafana`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Image | `grafana/grafana`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 | CPU, memory | 0.25 cores and 512 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
 | Web interface | `http://192.168.0.202:3000`, until the `network` domain adds Traefik. Reachable only from the LAN and the VPN | [ADR-0010](../decisions/0010-vpn-only-access.md) |
 | Users | One, named `GRAFANA_ADMIN_USER` (the owner's, `jsisques`), the Grafana server admin and an Admin of the main organization, with the password `GRAFANA_ADMIN_PASSWORD`. There is no `admin` user. Sign-up is off, the Grafana default | |
 | State | Users, preferences and the Grafana database, in the named volume `services_grafana-data`. No backup: everything else is in Git | [ADR-0047](../decisions/0047-monitoring-stack.md) |
 | Usage reporting, update checks | Off | |
-| Provisioning | [`monitoring/monitoring/grafana/provisioning/`](../../monitoring/monitoring/grafana/provisioning/), mounted at `/etc/grafana/provisioning`. A change to the folder recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Provisioning | [`monitoring/monitoring/grafana/provisioning/`](../../monitoring/monitoring/grafana/provisioning/), mounted at `/etc/grafana/provisioning`. A change to the folder recreates the container ([Domain services](platform.md#domain-services)) | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Data sources
 
@@ -477,12 +477,12 @@ Checks that services answer, from the outside, as a user reaches them ([ADR-0047
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `prom/blackbox-exporter`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Image | `prom/blackbox-exporter`, pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 | CPU, memory | 0.1 cores and 64 MiB, out of the 2 cores and 4096 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
 | Port | None published. Prometheus reaches it at `blackbox:9115`, its service name, so nobody else on the LAN can make it send requests | |
 | DNS | The two AdGuard Home replicas, `192.168.0.203` and `192.168.0.204` (`dns:` in `compose.yaml`), so a name under `homelab.jsisques.net` resolves as it does for the LAN's clients. The LXC itself keeps the router, which does not resolve them | [ADR-0072](../decisions/0072-smith-heartbeat-and-probes-of-release-3.md) |
-| Modules | [`monitoring/monitoring/blackbox/blackbox.yaml`](../../monitoring/monitoring/blackbox/blackbox.yaml): `http_2xx`, a request that must answer with a 2xx status within 5 seconds, with its certificate verified; `http_2xx_self_signed`, the same without verifying the certificate; `dns_engram`, a UDP query for the `A` record of `engram.homelab.jsisques.net` that must answer `NOERROR` with `192.168.0.205`; and `tcp_connect`, a TCP connection that must open within 5 seconds. The whole folder is mounted at `/etc/blackbox`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Blackbox config` CI check fails the pull request if the exporter rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Modules | [`monitoring/monitoring/blackbox/blackbox.yaml`](../../monitoring/monitoring/blackbox/blackbox.yaml): `http_2xx`, a request that must answer with a 2xx status within 5 seconds, with its certificate verified; `http_2xx_self_signed`, the same without verifying the certificate; `dns_engram`, a UDP query for the `A` record of `engram.homelab.jsisques.net` that must answer `NOERROR` with `192.168.0.205`; and `tcp_connect`, a TCP connection that must open within 5 seconds. The whole folder is mounted at `/etc/blackbox`, so a change to it recreates the container ([Domain services](platform.md#domain-services)). The `Blackbox config` CI check fails the pull request if the exporter rejects it ([CI checks](../repository.md#ci-checks)) | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 
 ### Checks
 
@@ -496,7 +496,7 @@ The checks are the targets of the `blackbox` job of [`prometheus.yaml.j2`](../..
 | the `title` of every route of [network/lxc.yaml](../../network/lxc.yaml) but those with their own Traefik | `https://<name>/`, e.g. `https://grafana.homelab.jsisques.net/` | `http_2xx`: through the shared Traefik, with the wildcard certificate verified, so the [certificate alert](#certificate-alert) watches it too ([ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md)) |
 | `Homepage` | `https://homelab.jsisques.net/`, the homepage | `http_2xx`: through the shared Traefik, with the wildcard certificate verified. Not a route of the list, but the [homepage](network.md#homepage) |
 | `Proxmox` | `https://192.168.0.200:8006/`, the web interface | `http_2xx_self_signed`: the host serves a self-signed certificate. Certificates for service names come with the `network` domain ([ADR-0056](../decisions/0056-internal-domain-and-tls.md)) |
-| `Proxmox Backup Server` | `https://192.168.0.211:8007/`, its web interface | `http_2xx_self_signed`, as the host. A failure is the alert "Proxmox Backup Server down" of [ADR-0091](../decisions/0091-service-data-backups.md) ([storage](storage.md)) |
+| `Proxmox Backup Server` | `https://192.168.0.211:8007/`, its web interface | `http_2xx_self_signed`, as the host. A failure is the alert "Proxmox Backup Server down" of [ADR-0099](../decisions/0099-service-data-backups.md) ([storage](storage.md)) |
 | `AdGuard primary` | `192.168.0.203:53` | `dns_engram`: each replica is its own check, so one that stops answering, or lost the `engram` record, is named ([ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md)) |
 | `AdGuard replica` | `192.168.0.204:53` | `dns_engram` |
 | `Egress proxy` | `192.168.0.206:3128` | `tcp_connect`: Squid refuses every client but smith after the connection, so the check only knows its port is open ([ADR-0061](../decisions/0061-egress-proxy-squid-from-debian-packages.md)) |
@@ -650,7 +650,7 @@ Its unit tests, [`monitoring/tests/backup.yaml`](../../monitoring/tests/backup.y
 
 ## Service backup alert
 
-Prometheus alerts when a copy of the data of a service has not succeeded for over a day ([ADR-0091](../decisions/0091-service-data-backups.md)), from the metric `service-backup` writes in each LXC that backs up its data, one series per copy, once that copy succeeds ([Service backups](storage.md#service-backups)). The rule is in [`rules/service-backup.yaml`](../../monitoring/monitoring/prometheus/rules/service-backup.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC, and `copy`, `pbs` or `s3`.
+Prometheus alerts when a copy of the data of a service has not succeeded for over a day ([ADR-0099](../decisions/0099-service-data-backups.md)), from the metric `service-backup` writes in each LXC that backs up its data, one series per copy, once that copy succeeds ([Service backups](storage.md#service-backups)). The rule is in [`rules/service-backup.yaml`](../../monitoring/monitoring/prometheus/rules/service-backup.yaml) and reaches the owner on Telegram through [Alertmanager](#alertmanager). Its labels are `job`, `instance`, the LXC, and `copy`, `pbs` or `s3`.
 
 | Alert | Expression | `for` | Fires when |
 |-------|------------|-------|------------|

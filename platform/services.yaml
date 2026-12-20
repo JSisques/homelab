@@ -1,4 +1,4 @@
-# The Compose project of every LXC that has one (ADR-0048, ADR-0050). Run it
+# The Compose project of every LXC that has one (ADR-0097, ADR-0050). Run it
 # with every <domain>/lxc.yaml as inventory, after platform/base.yaml; see
 # docs/domains/platform.md.
 #

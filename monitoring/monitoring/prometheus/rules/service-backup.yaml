@@ -1,4 +1,4 @@
-# Service backup alerts (ADR-0091), from the metric the service-backup script
+# Service backup alerts (ADR-0099), from the metric the service-backup script
 # writes in each LXC that backs up its data, one series per copy, once that
 # copy succeeds. Tested by monitoring/tests/service-backup.yaml. See
 # docs/domains/monitoring.md.

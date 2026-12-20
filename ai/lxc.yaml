@@ -117,14 +117,14 @@ all:
         - HERMES_TELEGRAM_CHAT_ID
         - HERMES_NAS_PASSWORD
         # The keys of the backup, written by the service_backup role
-        # (ADR-0091). Never HERMES_BACKUP_AGE_IDENTITY, which decrypts the S3
+        # (ADR-0099). Never HERMES_BACKUP_AGE_IDENTITY, which decrypts the S3
         # copy: OpenTofu refuses an LXC that declares an age identity.
         - PBS_SERVICE_BACKUP_PASSWORD
         - PBS_ENCRYPTION_KEY
         - SERVICE_BACKUP_AWS_ACCESS_KEY_ID
         - SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY
       # hermes publishes the heartbeat and spend of Hermes Agent (ADR-0094);
-      # service_backup backs up its data every day (ADR-0091).
+      # service_backup backs up its data every day (ADR-0099).
       lxc_roles:
         - hermes
         - service_backup
@@ -156,7 +156,7 @@ all:
             comment: The egress proxy's browse port, for Hermes's browser only (#290)
           - dest: 192.168.0.211
             port: 8007
-            comment: Proxmox Backup Server, for the service backups (ADR-0091)
+            comment: Proxmox Backup Server, for the service backups (ADR-0099)
           - dest: 192.168.0.213
             port: 8000
             comment: The MCP server of hermes-gateway, where Hermes proposes its plans (ADR-0095)
@@ -194,13 +194,13 @@ all:
         - HERMES_GATEWAY_GMAIL_CLIENT_SECRET
         - HERMES_GATEWAY_GMAIL_REFRESH_TOKEN
         # The keys of the backup, written by the service_backup role
-        # (ADR-0091). Never an age identity: OpenTofu refuses it.
+        # (ADR-0099). Never an age identity: OpenTofu refuses it.
         - PBS_SERVICE_BACKUP_PASSWORD
         - PBS_ENCRYPTION_KEY
         - SERVICE_BACKUP_AWS_ACCESS_KEY_ID
         - SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY
       # hermes_gateway runs the gateway (ai/hermes-gateway/); service_backup
-      # backs up its plans every day (ADR-0091).
+      # backs up its plans every day (ADR-0099).
       lxc_roles:
         - hermes_gateway
         - service_backup
@@ -226,7 +226,7 @@ all:
             comment: The egress proxy, the gateway's only way to the internet (ADR-0095)
           - dest: 192.168.0.211
             port: 8007
-            comment: Proxmox Backup Server, for the service backups (ADR-0091)
+            comment: Proxmox Backup Server, for the service backups (ADR-0099)
       # With no DNS, the base role writes the proxy's name to /etc/hosts, and
       # sends apt and Docker through the proxy (ADR-0065). The registry port
       # is set because the base role configures Docker with it, but the

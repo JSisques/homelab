@@ -1,5 +1,5 @@
 # The data of the backup-test LXC, the test service of the service backups
-# (ADR-0091, docs/domains/storage.md#the-test-service): one file with known
+# (ADR-0099, docs/domains/storage.md#the-test-service): one file with known
 # content, which a restore must give back. Applied before the service_backup
 # role, which backs up /var/lib/backup-test. Idempotent: a second run reports
 # no changes.

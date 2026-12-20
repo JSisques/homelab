@@ -1,7 +1,8 @@
-# ADR-0048: One shared playbook deploys the Compose project of every LXC
+# ADR-0097: One shared playbook deploys the Compose project of every LXC
 
 - **Status:** Accepted (**In the LXC** decision superseded by [ADR-0050](0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md))
 - **Date:** 2026-11-30
+- **Renumbered:** from ADR-0048, which another ADR also used.
 - **Extends:** [ADR-0042](0042-deploy-lock-and-apply-steps.md), whose fixed list of playbooks gains one, and [ADR-0003](0003-repository-layout-by-domain.md), which puts each domain's Compose files in its folder without saying where
 
 ## Decision

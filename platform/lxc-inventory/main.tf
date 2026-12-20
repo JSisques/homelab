@@ -104,7 +104,7 @@ locals {
 
   # An age identity decrypts the backups of a service. It stays in the .env
   # and the owner's password manager, and no LXC receives it, so a taken LXC
-  # cannot read its own backups (ADR-0064, ADR-0091).
+  # cannot read its own backups (ADR-0064, ADR-0099).
   age_identity_secrets = flatten([
     for lxc in local.secrets : [
       for key in coalesce(lxc.keys, []) : "${lxc.label}: ${key}" if endswith(key, "_AGE_IDENTITY")
@@ -286,6 +286,6 @@ output "hosts" {
 
   precondition {
     condition     = length(local.age_identity_secrets) == 0
-    error_message = "No LXC may receive an age identity, which decrypts backups (ADR-0064, ADR-0091): ${join("; ", local.age_identity_secrets)}."
+    error_message = "No LXC may receive an age identity, which decrypts backups (ADR-0064, ADR-0099): ${join("; ", local.age_identity_secrets)}."
   }
 }

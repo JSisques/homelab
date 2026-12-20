@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Service backup CI check (ADR-0091), also run by hand from the repository
+# The Service backup CI check (ADR-0099), also run by hand from the repository
 # root, with Docker. It starts, on a network of its own:
 #
 #   - pbs: a Proxmox Backup Server in a Debian 13 container, configured by

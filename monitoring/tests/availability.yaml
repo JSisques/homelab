@@ -34,7 +34,7 @@ tests:
             exp_annotations:
               summary: Grafana has failed its availability check for 3 minutes
 
-  # Proxmox Backup Server down is its failing probe (ADR-0091).
+  # Proxmox Backup Server down is its failing probe (ADR-0099).
   - interval: 1m
     input_series:
       - series: 'probe_success{job="blackbox", instance="https://192.168.0.211:8007/", module="http_2xx_self_signed", service="Proxmox Backup Server"}'

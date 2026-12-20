@@ -1,7 +1,8 @@
-# ADR-0090: Release 5 builds the backups of service data and of the NAS, then Hermes
+# ADR-0098: Release 5 builds the backups of service data and of the NAS, then Hermes
 
 - **Status:** Accepted. Amends [ADR-0012](0012-rollout-order.md)
 - **Date:** 2026-12-13
+- **Renumbered:** from ADR-0090, which another ADR also used.
 
 ## Decision
 
@@ -9,7 +10,7 @@ Release 5 builds Hermes, the personal assistant that [ADR-0058](0058-smith-agent
 
 | Order | Piece | Decided by | Issues |
 |-------|-------|------------|--------|
-| 1 | The backup policy for service data | [ADR-0091](0091-service-data-backups.md) | [#286](https://github.com/JSisques/homelab/issues/286), [#294](https://github.com/JSisques/homelab/issues/294) |
+| 1 | The backup policy for service data | [ADR-0099](0099-service-data-backups.md) | [#286](https://github.com/JSisques/homelab/issues/286), [#294](https://github.com/JSisques/homelab/issues/294) |
 | 2 | The NAS backup | [ADR-0093](0093-nas-backup-with-snapshots-and-a-usb-copy.md) | [#287](https://github.com/JSisques/homelab/issues/287) |
 | 3 | Proxmox Backup Server, and the copy of service data in S3 | [ADR-0092](0092-proxmox-backup-server-vm.md) | [#284](https://github.com/JSisques/homelab/issues/284), [#285](https://github.com/JSisques/homelab/issues/285) |
 | 4 | Hermes | [ADR-0094](0094-hermes-personal-assistant.md) | [#288](https://github.com/JSisques/homelab/issues/288) to [#290](https://github.com/JSisques/homelab/issues/290) |

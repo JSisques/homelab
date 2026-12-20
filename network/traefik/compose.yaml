@@ -1,7 +1,7 @@
 # The services of the traefik LXC: the shared Traefik of the network domain
 # (ADR-0084), and homepage (#214), which Traefik serves at
 # homelab.jsisques.net. Deployed to /opt/services/ by platform/services.yaml
-# (ADR-0048). Traefik publishes 80, which redirects to HTTPS, 443, and 8080,
+# (ADR-0097). Traefik publishes 80, which redirects to HTTPS, 443, and 8080,
 # which serves only its metrics; homepage publishes none, and Traefik reaches
 # it as http://homepage:3000 on the project network. Their configuration comes
 # from Git, Traefik through the file provider and homepage from a read-only

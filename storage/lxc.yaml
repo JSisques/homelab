@@ -3,7 +3,7 @@
 all:
   hosts:
     # A service whose only data is a file the deploy writes, so the service
-    # backups (ADR-0091) are proven on every deploy, from the LXC to both
+    # backups (ADR-0099) are proven on every deploy, from the LXC to both
     # copies, before a real service such as hermes depends on them
     # (docs/domains/storage.md#the-test-service).
     backup-test:
@@ -13,7 +13,7 @@ all:
       memory: 256
       disk: 8
       # The keys of the backup, written by the service_backup role (ADR-0034,
-      # ADR-0091). Never BACKUP_TEST_BACKUP_AGE_IDENTITY, which decrypts the S3
+      # ADR-0099). Never BACKUP_TEST_BACKUP_AGE_IDENTITY, which decrypts the S3
       # copy: OpenTofu refuses an LXC that declares an age identity.
       secrets:
         - PBS_SERVICE_BACKUP_PASSWORD

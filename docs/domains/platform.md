@@ -777,7 +777,7 @@ pct exec 2NN -- docker rm state-check
 
 ## Domain services
 
-Every domain deploys its Docker Compose services the same way, with one playbook, [`platform/services.yaml`](../../platform/services.yaml) ([ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md), [ADR-0050](../decisions/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). The deploy agent runs it after `platform/base.yaml`, with every `<domain>/lxc.yaml` as inventory ([release apply](control.md#release-apply)). It reaches each LXC as the base role does, through the host with `pct exec`, and, as `platform/base.yaml`, runs each LXC at its own pace and ends with the task that tells the deploy agent it is done ([Deploy progress](control.md#deploy-progress)). Adding a service is adding files; no Ansible is written.
+Every domain deploys its Docker Compose services the same way, with one playbook, [`platform/services.yaml`](../../platform/services.yaml) ([ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md), [ADR-0050](../decisions/0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md)). The deploy agent runs it after `platform/base.yaml`, with every `<domain>/lxc.yaml` as inventory ([release apply](control.md#release-apply)). It reaches each LXC as the base role does, through the host with `pct exec`, and, as `platform/base.yaml`, runs each LXC at its own pace and ends with the task that tells the deploy agent it is done ([Deploy progress](control.md#deploy-progress)). Adding a service is adding files; no Ansible is written.
 
 ```text
 monitoring/

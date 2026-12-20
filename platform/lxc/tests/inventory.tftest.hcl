@@ -455,11 +455,11 @@ run "hermes_lxc" {
       length(output.hosts["hermes"].firewall.inbound) == 0 &&
       [for rule in output.hosts["hermes"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.206:3129", "192.168.0.206:3130", "192.168.0.211:8007", "192.168.0.213:8000"]
     )
-    error_message = "The hermes LXC must accept nothing inbound and reach only the egress proxy, on its general, registry and browse ports, Proxmox Backup Server and the MCP server of hermes-gateway (ADR-0091, ADR-0094, ADR-0095, #290)."
+    error_message = "The hermes LXC must accept nothing inbound and reach only the egress proxy, on its general, registry and browse ports, Proxmox Backup Server and the MCP server of hermes-gateway (ADR-0099, ADR-0094, ADR-0095, #290)."
   }
 
   # Hermes's own keys and the backup's, and only its LXC receives them
-  # (ADR-0034, ADR-0091, ADR-0094).
+  # (ADR-0034, ADR-0099, ADR-0094).
   assert {
     condition = output.secrets["hermes"] == [
       "HERMES_OPENAI_API_KEY",
@@ -471,7 +471,7 @@ run "hermes_lxc" {
       "SERVICE_BACKUP_AWS_ACCESS_KEY_ID",
       "SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY",
     ]
-    error_message = "The hermes LXC must declare exactly its OpenAI key, its bot token, the owner's chat, the password of the NAS user hermes, and the four keys of the service backups (ADR-0034, ADR-0091, ADR-0094)."
+    error_message = "The hermes LXC must declare exactly its OpenAI key, its bot token, the owner's chat, the password of the NAS user hermes, and the four keys of the service backups (ADR-0034, ADR-0099, ADR-0094)."
   }
 
   # The gateway's keys are hermes-gateway's alone: Hermes never holds the
@@ -518,7 +518,7 @@ run "hermes_gateway_lxc" {
       [for rule in output.hosts["hermes-gateway"].firewall.inbound : "${rule.source}:${rule.port}"] == ["192.168.0.212:8000"] &&
       [for rule in output.hosts["hermes-gateway"].firewall.outbound : "${rule.dest}:${rule.port}"] == ["192.168.0.206:3128", "192.168.0.211:8007"]
     )
-    error_message = "The hermes-gateway LXC must accept only hermes on its MCP port, and reach only the egress proxy's general port and Proxmox Backup Server (ADR-0091, ADR-0095)."
+    error_message = "The hermes-gateway LXC must accept only hermes on its MCP port, and reach only the egress proxy's general port and Proxmox Backup Server (ADR-0099, ADR-0095)."
   }
 
   assert {
@@ -533,7 +533,7 @@ run "hermes_gateway_lxc" {
       "SERVICE_BACKUP_AWS_ACCESS_KEY_ID",
       "SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY",
     ]
-    error_message = "The hermes-gateway LXC must declare exactly its bot token, the owner's chat, the Gmail OAuth client and refresh token, and the four keys of the service backups (ADR-0034, ADR-0091, ADR-0095)."
+    error_message = "The hermes-gateway LXC must declare exactly its bot token, the owner's chat, the Gmail OAuth client and refresh token, and the four keys of the service backups (ADR-0034, ADR-0099, ADR-0095)."
   }
 }
 
@@ -709,7 +709,7 @@ run "secret_missing_from_env_example" {
 }
 
 # An age identity decrypts the backups of a service: no LXC may receive one,
-# so a taken LXC cannot read its own backups in S3 (ADR-0064, ADR-0091).
+# so a taken LXC cannot read its own backups in S3 (ADR-0064, ADR-0099).
 run "age_identity_declared_as_secret" {
   command = plan
 

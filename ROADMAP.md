@@ -10,12 +10,12 @@ Built and waiting to be released: Tailscale, the admin WireGuard VPN, the shared
 
 ## Release 5: the backups, then Hermes
 
-Decided by [ADR-0090](docs/decisions/0090-release-5-builds-backups-and-hermes.md). Built in this order:
+Decided by [ADR-0098](docs/decisions/0098-release-5-builds-backups-and-hermes.md). Built in this order:
 
 | Order | Piece | ADR | Issues |
 |-------|-------|-----|--------|
 | 1 | VMs in OpenTofu, and Proxmox Backup Server, the first VM, with its datastore on the NAS | [ADR-0092](docs/decisions/0092-proxmox-backup-server-vm.md) | [#284](https://github.com/JSisques/homelab/issues/284), [#285](https://github.com/JSisques/homelab/issues/285) |
-| 2 | The backups of service data: daily, to Proxmox Backup Server and to S3, encrypted, with restore tests | [ADR-0091](docs/decisions/0091-service-data-backups.md) | [#286](https://github.com/JSisques/homelab/issues/286), [#294](https://github.com/JSisques/homelab/issues/294) |
+| 2 | The backups of service data: daily, to Proxmox Backup Server and to S3, encrypted, with restore tests | [ADR-0099](docs/decisions/0099-service-data-backups.md) | [#286](https://github.com/JSisques/homelab/issues/286), [#294](https://github.com/JSisques/homelab/issues/294) |
 | 3 | The NAS backup: QNAP snapshots, and a copy of the irreplaceable folders to a USB disk | [ADR-0093](docs/decisions/0093-nas-backup-with-snapshots-and-a-usb-copy.md) | [#287](https://github.com/JSisques/homelab/issues/287) |
 | 4 | Hermes, the personal assistant, over Telegram, with its memory and its confined code and browsing | [ADR-0094](docs/decisions/0094-hermes-personal-assistant.md) | [#288](https://github.com/JSisques/homelab/issues/288) to [#290](https://github.com/JSisques/homelab/issues/290) |
 | 5 | The gateways through which Hermes sorts Gmail and cleans up the NAS, with plans the owner approves | [ADR-0095](docs/decisions/0095-hermes-gateways-for-gmail-and-the-nas.md) | [#291](https://github.com/JSisques/homelab/issues/291) to [#293](https://github.com/JSisques/homelab/issues/293) |

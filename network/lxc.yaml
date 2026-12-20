@@ -110,10 +110,10 @@ all:
             - apt.grafana.com
             # The Proxmox Backup client repository and its key, which the
             # service_backup role installs for hermes's daily backups
-            # (ADR-0091).
+            # (ADR-0099).
             - download.proxmox.com
             - enterprise.proxmox.com
-            # The S3 copy of the service backups (ADR-0091).
+            # The S3 copy of the service backups (ADR-0099).
             - jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com
           # The Hermes image on GHCR, ghcr.io/jsisques/hermes, built in CI
           # with its Hindsight memory baked in (ADR-0094, #289): the
@@ -151,7 +151,7 @@ all:
             - download.docker.com
             - apt.grafana.com
             # The Proxmox Backup client repository and its key, and the S3
-            # copy, for its daily backups (ADR-0091).
+            # copy, for its daily backups (ADR-0099).
             - download.proxmox.com
             - enterprise.proxmox.com
             - jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com

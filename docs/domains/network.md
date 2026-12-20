@@ -32,7 +32,7 @@ Answers DNS for the LAN: names under `homelab.jsisques.net` from its own records
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `adguard/adguardhome`, the same version in both Compose files, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Image | `adguard/adguardhome`, the same version in both Compose files, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 | CPU, memory | Up to 1 core on `adguard-home-1`, 0.75 on `adguard-home-2`, and 256 MiB on both, out of the 512 MiB of the LXC | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
 | Network | The LXC's own (`network_mode: host`): DNS on port `53`, TCP and UDP, of `192.168.0.203` and `192.168.0.204`, open to every client of the LAN and the VPN | [ADR-0060](../decisions/0060-adguard-home-replicas-configured-from-git.md) |
@@ -533,7 +533,7 @@ The shared reverse proxy: one place that terminates TLS for the services under `
 | Address, VMID | `192.168.0.210`, CT `210` | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
 | CPU, memory, disk | 1 core, 1 GiB, 8 GB. Traefik is limited to 0.5 cores and 256 MiB, and [homepage](#homepage) to 0.5 cores and 384 MiB | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md), [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Tags | `lxc`, `network` | [container settings](platform.md#container-settings) |
-| Image | `traefik` and `ghcr.io/gethomepage/homepage`, both pinned in `compose.yaml`, where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Image | `traefik` and `ghcr.io/gethomepage/homepage`, both pinned in `compose.yaml`, where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
 | Entry points | `443` with TLS. `80` only redirects to `https://` with the same name and path. No dashboard and no API | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
 | Certificate | One wildcard from Let's Encrypt, `*.homelab.jsisques.net` with `homelab.jsisques.net`, which the wildcard does not cover, for homepage. DNS-01 challenge on Cloudflare, as [Engram's Traefik](ai.md#traefik) does, without the local propagation check ([ADR-0075](../decisions/0075-dns-01-without-a-local-propagation-check.md)). Certificate Transparency publishes only these two names. It is also the default certificate: a request without a name, such as `https://192.168.0.210/`, or for a name with no route, gets it too, never Traefik's self-signed one. Kept in the named volume `services_traefik-acme`, so a restart does not request a new one | [ADR-0056](../decisions/0056-internal-domain-and-tls.md), [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
@@ -621,7 +621,7 @@ The look is set in [`settings.yaml.j2`](../../network/traefik/homepage/settings.
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
-| Image | `ghcr.io/gethomepage/homepage`, pinned in [`compose.yaml`](../../network/traefik/compose.yaml), where Renovate updates it | [ADR-0048](../decisions/0048-one-playbook-deploys-every-domain-compose-project.md) |
+| Image | `ghcr.io/gethomepage/homepage`, pinned in [`compose.yaml`](../../network/traefik/compose.yaml), where Renovate updates it | [ADR-0097](../decisions/0097-one-playbook-deploys-every-domain-compose-project.md) |
 | CPU, memory | Up to 0.5 cores and 384 MiB, out of the 1 GiB of the LXC, next to Traefik's 256 MiB | [ADR-0002](../decisions/0002-lxc-grouping-rule.md) |
 | Restart | `unless-stopped` | [ADR-0052](../decisions/0052-every-compose-service-restarts-unless-stopped.md) |
 | Configuration | [`network/traefik/homepage/`](../../network/traefik/homepage/), mounted read-only at `/app/config`. The deploy renders `services.yaml` from the [routes](#routes) and the Grafana dashboards, and `settings.yaml` from the routes; the rest is committed as it is | [ADR-0084](../decisions/0084-shared-traefik-and-homepage-from-one-list-of-routes.md) |
@@ -830,8 +830,8 @@ The permanent list of `hermes`:
 |--------|-----|
 | `api.openai.com`, `api.telegram.org` | The way Hermes Agent reaches its model and answers the owner ([ADR-0094](../decisions/0094-hermes-personal-assistant.md)) |
 | `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `hermes` LXC itself, over HTTPS: Debian, Docker and Grafana Alloy, as the platform base role installs them |
-| `download.proxmox.com`, `enterprise.proxmox.com` | The Proxmox Backup client repository and its key, which the `service_backup` role installs for hermes's daily backups ([ADR-0091](../decisions/0091-service-data-backups.md)) |
-| `jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com` | The S3 copy of the service backups ([ADR-0091](../decisions/0091-service-data-backups.md)) |
+| `download.proxmox.com`, `enterprise.proxmox.com` | The Proxmox Backup client repository and its key, which the `service_backup` role installs for hermes's daily backups ([ADR-0099](../decisions/0099-service-data-backups.md)) |
+| `jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com` | The S3 copy of the service backups ([ADR-0099](../decisions/0099-service-data-backups.md)) |
 
 The permanent list of `hermes-gateway`, which has no temporary list: nothing is approved for it from Telegram, and a host it needs is added in Git ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md), [#291](https://github.com/JSisques/homelab/issues/291)):
 
@@ -840,7 +840,7 @@ The permanent list of `hermes-gateway`, which has no temporary list: nothing is 
 | `api.telegram.org` | The gateway's own bot, which sends the owner the plans to approve ([Hermes gateway](ai.md#hermes-gateway)) |
 | `gmail.googleapis.com`, `oauth2.googleapis.com` | The owner's Gmail and the token refresh ([#292](https://github.com/JSisques/homelab/issues/292)). Sending goes to the same host as reading, so only the gateway's code keeps it from sending ([ADR-0095](../decisions/0095-hermes-gateways-for-gmail-and-the-nas.md)) |
 | `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `hermes-gateway` LXC itself, as for `hermes` |
-| `download.proxmox.com`, `enterprise.proxmox.com`, `jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com` | Its daily service backups, as for `hermes` ([ADR-0091](../decisions/0091-service-data-backups.md)) |
+| `download.proxmox.com`, `enterprise.proxmox.com`, `jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com` | Its daily service backups, as for `hermes` ([ADR-0099](../decisions/0099-service-data-backups.md)) |
 
 The registry lists, the `registry_allowlist` of each `squid_client_lists` entry, are written into `squid.conf` and tunneled only on the registry port, `3129`. Only the Docker daemon of each LXC uses that port; a rule of the LXC resets its containers' connections to it ([Egress](ai.md#egress)). Port `3128` denies these hosts, even when the approval bot adds them to a temporary list ([ADR-0073](../decisions/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)):
 

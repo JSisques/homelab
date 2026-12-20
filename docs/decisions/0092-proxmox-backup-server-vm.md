@@ -14,7 +14,7 @@
 | Installed by | The Proxmox Backup Server ISO prepared with an `answer.toml`, as the host ([ADR-0015](0015-automated-proxmox-host.md)), then configured by Ansible |
 | Datastore | On the NAS, in a share used only by Proxmox Backup Server and mounted by none of the owner's PCs: the new share `pbs`, exported over NFS to `192.168.0.211` only, with no SMB access |
 | Metrics | Grafana Alloy in the VM, as everywhere else, and a textfile script for what only Proxmox Backup Server knows, such as the result of the verify job |
-| Alerts | Those of [ADR-0091](0091-service-data-backups.md) |
+| Alerts | Those of [ADR-0099](0099-service-data-backups.md) |
 
 Whether the datastore is reached over NFS or over SMB was left to when the VM was built (issue #285): NFS was chosen on 2026-12-16. The share `homelab`, which the host mounts over SMB as the storage `nas` ([platform](../domains/platform.md)), was not reused. How the share is set up is in [storage](../domains/storage.md#the-nas-share).
 

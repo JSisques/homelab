@@ -1,5 +1,5 @@
 # Defaults of the service_backup role, the daily backup of the data a service
-# declares, to Proxmox Backup Server and to S3 (ADR-0091). The paths and the
+# declares, to Proxmox Backup Server and to S3 (ADR-0099). The paths and the
 # recipient come from the inventory of the LXC that lists the role. Also read
 # by storage/pbs/pbs.yaml, which creates the user and checks the fingerprint.
 

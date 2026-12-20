@@ -1,7 +1,8 @@
-# ADR-0091: Service data is backed up daily to Proxmox Backup Server on the NAS, and copied to S3
+# ADR-0099: Service data is backed up daily to Proxmox Backup Server on the NAS, and copied to S3
 
 - **Status:** Accepted
 - **Date:** 2026-12-13
+- **Renumbered:** from ADR-0091, which another ADR also used.
 
 ## Decision
 

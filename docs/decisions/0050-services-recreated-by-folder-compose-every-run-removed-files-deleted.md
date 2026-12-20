@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-30
-- **Supersedes:** the **In the LXC** decision of [ADR-0048](0048-one-playbook-deploys-every-domain-compose-project.md), which runs Compose only when a file changed and leaves a file removed from the repository in the LXC. The rest of ADR-0048 stands
+- **Supersedes:** the **In the LXC** decision of [ADR-0097](0097-one-playbook-deploys-every-domain-compose-project.md), which runs Compose only when a file changed and leaves a file removed from the repository in the LXC. The rest of ADR-0097 stands
 
 ## Decision
 
@@ -16,7 +16,7 @@
 
 ## Context
 
-[ADR-0048](0048-one-playbook-deploys-every-domain-compose-project.md) runs `docker compose up -d --remove-orphans` when anything in the folder changed, and relies on Compose to recreate what needs it. Its implementation, `platform/services.yaml`, showed three gaps.
+[ADR-0097](0097-one-playbook-deploys-every-domain-compose-project.md) runs `docker compose up -d --remove-orphans` when anything in the folder changed, and relies on Compose to recreate what needs it. Its implementation, `platform/services.yaml`, showed three gaps.
 
 **Compose ignores the contents of mounted files.** Tested in CT 201 with Compose 5.8.1, replacing each file as Ansible does, writing a temporary file and renaming it over the old one, then running `docker compose up -d`:
 
@@ -51,4 +51,4 @@ On Compose 5.7.1, `configs:` with `content:` was not recreated either, and kept 
 | `configs:` with `content:` | Not recreated either: the container keeps the old contents |
 | Recreating every service of the LXC when any file changed | Restarts services whose configuration did not change |
 | Deleting every file in `/opt/services/` that is not in the repository | Deletes the data services write under their folders |
-| Running Compose only when a file changed, as ADR-0048 did | A failed `up` is never retried |
+| Running Compose only when a file changed, as ADR-0097 did | A failed `up` is never retried |

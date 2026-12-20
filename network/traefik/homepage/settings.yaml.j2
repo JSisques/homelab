@@ -17,7 +17,7 @@ statusStyle: "dot"
 useEqualHeights: true
 hideVersion: true
 # The page never calls GitHub to look for a newer release: Renovate updates
-# the image (ADR-0048).
+# the image (ADR-0097).
 disableUpdateCheck: true
 {% set ns = namespace(categories=[]) %}
 {% for route in hostvars['traefik'].routes if route.homepage | default(false) %}

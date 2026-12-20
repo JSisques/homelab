@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-30
-- **Extends:** [ADR-0048](0048-one-playbook-deploys-every-domain-compose-project.md), which deploys every domain's Compose project without saying what happens to its containers when Docker, the LXC or the host restarts
+- **Extends:** [ADR-0097](0097-one-playbook-deploys-every-domain-compose-project.md), which deploys every domain's Compose project without saying what happens to its containers when Docker, the LXC or the host restarts
 
 ## Decision
 

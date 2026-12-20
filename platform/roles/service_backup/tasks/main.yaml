@@ -1,5 +1,5 @@
 # The daily backup of the data a service declares, to Proxmox Backup Server
-# and to S3, encrypted (ADR-0091): age and the AWS CLI from the Debian 13
+# and to S3, encrypted (ADR-0099): age and the AWS CLI from the Debian 13
 # packages, proxmox-backup-client from the Proxmox repository, the
 # service-backup script, and one systemd timer per copy. Applied by
 # platform/base.yaml to an LXC that lists it in lxc_roles, after the base
@@ -22,7 +22,7 @@
       {{ inventory_hostname }} lists the service_backup role without a valid
       service_backup_recipient, the age1... public key, or service_backup_paths,
       a list of absolute paths without spaces; or service_backup_pbs_fingerprint
-      is not a SHA-256 fingerprint (ADR-0091, docs/domains/storage.md#service-backups)
+      is not a SHA-256 fingerprint (ADR-0099, docs/domains/storage.md#service-backups)
     quiet: true
 
 # Ansible runs with every key of the .env in its environment (ADR-0042).
@@ -35,7 +35,7 @@
       {{ inventory_hostname }} must declare as secrets, and the .env must set,
       {{ service_backup_keys | join(', ') }}; missing or empty:
       {{ (service_backup_keys | difference(secrets | default([])) + service_backup_unset) | unique | join(', ') }}
-      (ADR-0034, ADR-0091)
+      (ADR-0034, ADR-0099)
     quiet: true
   vars:
     service_backup_unset: >-
@@ -123,7 +123,7 @@
 
 # An LXC whose only way out is the egress proxy, as hermes, sends the S3 copy
 # through it: the AWS CLI reads the proxy from its environment. The copy to
-# Proxmox Backup Server stays direct, as its firewall allows (ADR-0091).
+# Proxmox Backup Server stays direct, as its firewall allows (ADR-0099).
 - name: Create the drop-in directory of the S3 copy
   ansible.builtin.file:
     path: /etc/systemd/system/service-backup@s3.service.d
@@ -135,7 +135,7 @@
     dest: /etc/systemd/system/service-backup@s3.service.d/egress-proxy.conf
     mode: "0644"
     content: |
-      # Written by the service_backup role of the homelab repository (ADR-0091).
+      # Written by the service_backup role of the homelab repository (ADR-0099).
       [Service]
       Environment=HTTPS_PROXY=http://{{ egress_proxy.name }}:{{ egress_proxy.port }}
   when: egress_proxy is defined

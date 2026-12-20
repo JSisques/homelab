@@ -1,4 +1,4 @@
-# What the service backups need on Proxmox Backup Server (ADR-0091): the
+# What the service backups need on Proxmox Backup Server (ADR-0099): the
 # user they log in as, allowed only to back up to the datastore, and the
 # fingerprint of the certificate they trust. Included by pbs.yaml once the
 # datastore exists, and run by the Service backup CI check against a server
@@ -59,7 +59,7 @@
       - --password
       - "{{ pbs_service_backup_password }}"
       - --comment
-      - The backups of service data (ADR-0091)
+      - The backups of service data (ADR-0099)
   when: pbs_service_backup_login.status != 200
   changed_when: true
   no_log: true

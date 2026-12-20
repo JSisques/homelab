@@ -21,7 +21,7 @@
 | Gmail and the NAS | Only through the gateways ([ADR-0095](0095-hermes-gateways-for-gmail-and-the-nas.md)). Hermes holds neither the Gmail token nor write access to the NAS beyond its own share |
 | Secrets | In its LXC only the OpenAI key, its Telegram bot token, and the password of the NAS user `hermes` ([ADR-0034](0034-per-lxc-secrets.md), [ADR-0095](0095-hermes-gateways-for-gmail-and-the-nas.md)) |
 | Web interface | None. Its configuration comes from Git through the deploy |
-| Backup | Its data, memory included, by [ADR-0091](0091-service-data-backups.md). Hindsight's database is dumped every night before the backups, so they always carry a consistent copy of it |
+| Backup | Its data, memory included, by [ADR-0099](0099-service-data-backups.md). Hindsight's database is dumped every night before the backups, so they always carry a consistent copy of it |
 
 | Monitoring | How |
 |------------|-----|
