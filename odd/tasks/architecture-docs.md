@@ -19,12 +19,12 @@ Branch `docs/architecture-docs-layout`, from `main` (50c8399).
 | T2 | S4 | Renumber the later duplicate ADRs and fix links (repo-wide, per L5/L6) | inline (worker timed out) | 88abce6 |
 | T3 | S2 | Move `docs/decisions/` to `docs/adr/` and fix links | inline | 9d65d81 |
 | T4 | S2, S5 | Split `architecture.md`, `domains.md`, `domains/*.md`, `repository.md` into the new tree, with front matter | writer | 5b5d636, e4d4ef2 |
-| T5 | S1, S5 | Glossary, C4 context and containers | inline | 7ce0f88 |
-| T6 | S3 | `features/deploy-agent/` | writer | (next commit) |
-| T7 | S3 | `features/smith-daemon/` | writer | |
-| T8 | S3 | `features/hermes-gateway/` | writer | |
-| T9 | S3 | `features/approval-bot/` | writer | |
-| T10 | S5 | `docs/README.md` map, docs policy paths, `docs-check` clean, report open questions | inline | 8d9b828, (this commit) |
+| T5 | S1, S5 | Glossary, C4 context and containers | writer | 7ce0f88 |
+| T6 | S3 | `features/deploy-agent/` | writer | 975458a |
+| T7 | S3 | `features/smith-daemon/` | writer | 280aae0 |
+| T8 | S3 | `features/hermes-gateway/` | writer | 1cd2945 |
+| T9 | S3 | `features/approval-bot/` | writer | 927f30c |
+| T10 | S5 | `docs/README.md` map, docs policy paths, `docs-check` clean, report open questions | inline | 8d9b828, abc3846 |
 
 ## Log
 
