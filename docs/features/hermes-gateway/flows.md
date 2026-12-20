@@ -3,7 +3,7 @@ title: Hermes gateway — flows
 owner: TBD
 sources:
   - ai/hermes-gateway/src/hermes_gateway/**
-verified: b6a77a3
+verified: 8fa3c2a
 status: current
 ---
 

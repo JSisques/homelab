@@ -9,7 +9,7 @@ sources:
   - network/lxc.yaml
   - platform/roles/squid/**
   - platform/roles/service_backup/**
-verified: b3b6b1b
+verified: 8fa3c2a
 status: current
 ---
 
