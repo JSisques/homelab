@@ -13,7 +13,7 @@ ssh root@192.168.0.200 'pct exec 201 -- cat /var/lib/deploy-agent/deployed-versi
 
 ### AdGuard Home replicas ([#144](https://github.com/JSisques/homelab/issues/144))
 
-- [x] CT `203` and `204` exist with the resources of [ADR-0060](../../adr/0060-adguard-home-replicas-configured-from-git.md):
+- [x] CT `203` and `204` exist with the resources of [ADR-0060](../../../adr/0060-adguard-home-replicas-configured-from-git.md):
 
   ```bash
   for ct in 203 204; do ssh root@192.168.0.200 "pct config $ct" | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'; done
@@ -55,11 +55,11 @@ ssh root@192.168.0.200 'pct exec 201 -- cat /var/lib/deploy-agent/deployed-versi
 
 - [ ] The router hands out both replicas over DHCP. Not checked: the router has a single DNS field, set to `192.168.0.203`, and no client was checked yet.
 
-Details: [domains/network.md](../../domains/network.md#check-the-dns-acceptance-criteria).
+Details: [domains/network.md](../../network.md#check-the-dns-acceptance-criteria).
 
 ### Egress proxy ([#145](https://github.com/JSisques/homelab/issues/145))
 
-- [x] CT `206` exists with the resources of [ADR-0061](../../adr/0061-egress-proxy-squid-from-debian-packages.md), and Squid runs:
+- [x] CT `206` exists with the resources of [ADR-0061](../../../adr/0061-egress-proxy-squid-from-debian-packages.md), and Squid runs:
 
   ```bash
   ssh root@192.168.0.200 'pct config 206' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
@@ -84,7 +84,7 @@ Details: [domains/network.md](../../domains/network.md#check-the-dns-acceptance-
 
 - [ ] Squid is reloaded, not restarted, on the first release that changes `squid_allowlist`. Not checked: no release has changed it yet.
 
-Details: [domains/network.md](../../domains/network.md#check-the-egress-acceptance-criteria).
+Details: [domains/network.md](../../../security/threat-model.md#check-the-egress-acceptance-criteria).
 
 ### Approval bot ([#146](https://github.com/JSisques/homelab/issues/146))
 
@@ -93,7 +93,7 @@ Details: [domains/network.md](../../domains/network.md#check-the-egress-acceptan
 - [ ] A message to the bot from any other Telegram account changes nothing. Not checked: it needs a second account.
 - [ ] 24 hours later, `example.com` is denied again. Not checked yet: the approval expires on 2026-12-04 at 17:34 UTC.
 
-Details, with the commands: [domains/network.md](../../domains/network.md#check-the-approval-bot).
+Details, with the commands: [domains/network.md](../../../features/approval-bot/operations.md#check-the-approval-bot).
 
 ## AI
 
@@ -101,7 +101,7 @@ Details, with the commands: [domains/network.md](../../domains/network.md#check-
 
 The managed admin `jsisques` and `smith` were created after the first deploy, through Engram Cloud's own address inside its Compose network, since its certificate was not issued yet ([v0.3.1](../v0.3.1/check-list.md)). The admin token is in the owner's password manager, and smith's in the `.env` as `SMITH_ENGRAM_TOKEN`.
 
-- [x] CT `205` exists with the resources of [ADR-0063](../../adr/0063-engram-lxc-compose-and-managed-users.md), and every container restarts unless stopped:
+- [x] CT `205` exists with the resources of [ADR-0063](../../../adr/0063-engram-lxc-compose-and-managed-users.md), and every container restarts unless stopped:
 
   ```bash
   ssh root@192.168.0.200 'pct config 205' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
@@ -121,7 +121,7 @@ The managed admin `jsisques` and `smith` were created after the first deploy, th
 - [ ] The owner's PC pushes a memory of `homelab`, and a second PC pulls it. Not checked: it needs the second PC.
 - [ ] Delete the copy of the `.env` saved before the Engram keys were added to the control LXC. Not done: it waits for the check above.
 
-Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-acceptance-criteria).
+Details, with the commands: [domains/ai.md](../../ai.md#check-the-acceptance-criteria).
 
 ### Engram backup ([#148](https://github.com/JSisques/homelab/issues/148))
 
@@ -132,7 +132,7 @@ The first backup was started by hand: `engram-backup: uploaded s3://jsisques-hom
 - [x] The backup's access key lists the backup bucket and gets `AccessDenied` on the state bucket.
 - [ ] The next morning, a second dump made by the timer at `03:30` is in the bucket. Not checked yet.
 
-Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-backup-acceptance-criteria).
+Details, with the commands: [domains/ai.md](../../ai.md#check-the-backup-acceptance-criteria).
 
 ### smith LXC and the Proxmox firewall ([#149](https://github.com/JSisques/homelab/issues/149))
 
@@ -143,7 +143,7 @@ Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-backup
   # {"enable":1,"policy_in":"ACCEPT","policy_out":"ACCEPT",...} {"enable":0,...}
   ```
 
-- [x] CT `207` exists with the resources of [ADR-0065](../../adr/0065-smith-lxc-and-the-proxmox-firewall.md), its interface through the firewall, and Docker running behind the proxy. Docker reports `:3129`, its registry port since [ADR-0073](../../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md):
+- [x] CT `207` exists with the resources of [ADR-0065](../../../adr/0065-smith-lxc-and-the-proxmox-firewall.md), its interface through the firewall, and Docker running behind the proxy. Docker reports `:3129`, its registry port since [ADR-0073](../../../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md):
 
   ```bash
   ssh root@192.168.0.200 'pct config 207' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
@@ -159,7 +159,7 @@ Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-backup
   ssh root@192.168.0.200 'cat /etc/pve/firewall/205.fw'   # enable: 1, policy_in: DROP, the 443 and 12345 rules
   ```
 
-Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-smith-acceptance-criteria).
+Details, with the commands: [domains/ai.md](../../../features/smith-daemon/operations.md#check-the-smith-acceptance-criteria).
 
 ### smith credentials ([#150](https://github.com/JSisques/homelab/issues/150))
 
@@ -177,14 +177,14 @@ Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-smith-
   ssh root@192.168.0.200 'pct exec 207 -- stat -c "%a %U" /opt/services/.secrets'   # 600 root
   ```
 
-Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-credentials-acceptance-criteria).
+Details, with the commands: [domains/ai.md](../../../security/data-classification.md#check-the-credentials-acceptance-criteria).
 
 ### smith work container image ([#151](https://github.com/JSisques/homelab/issues/151))
 
 - [x] The `smith` LXC pulls `ghcr.io/jsisques/smith-work-container:<tag>` through the proxy, with no credential.
 - [x] In the container, `claude -p` answers with `SMITH_CLAUDE_CODE_OAUTH_TOKEN`, and no GitHub variable is in its environment.
 
-Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-work-container-acceptance-criteria).
+Details, with the commands: [domains/ai.md](../../../features/smith-daemon/operations.md#check-the-work-container-acceptance-criteria).
 
 ### smith runs the work container ([#153](https://github.com/JSisques/homelab/issues/153))
 
@@ -226,7 +226,7 @@ The memory check of this section needed Engram's certificate: [v0.3.1](../v0.3.1
 - [x] An issue with the three sections, labelled `smith` by the owner, gets `smith:working` within 5 minutes, and the journal shows the attempt and `taken`.
 - [x] The same request is in Loki, under `unit="smith-daemon.service"`.
 
-Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-daemon-acceptance-criteria).
+Details, with the commands: [domains/ai.md](../../../features/smith-daemon/operations.md#check-the-daemon-acceptance-criteria).
 
 ### smith's GHCR egress only for its Docker daemon ([#181](https://github.com/JSisques/homelab/issues/181))
 
@@ -236,7 +236,7 @@ Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-daemon
 - [x] After a reboot of CT `207`, the rule is back before `smith-daemon.service` runs a container: `docker.service` adds it in `ExecStartPost`, and the daemon starts after it.
 - [x] `192.168.0.206:3129` has `probe_success` `1` in Prometheus.
 
-Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-ghcr-egress-acceptance-criteria).
+Details, with the commands: [domains/ai.md](../../../features/smith-daemon/operations.md#check-the-ghcr-egress-acceptance-criteria).
 
 ## Monitoring
 
@@ -249,4 +249,4 @@ Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-ghcr-e
 - [ ] During a run longer than 15 minutes, `SmithHeartbeatStale` stays inactive. Not checked: the runs lasted 4 to 8 minutes.
 - [ ] Stopping smith's daemon while idle fires `SmithHeartbeatStale`, and starting it again resolves it. Not checked on v0.3.0: stopping `smith-daemon.service` alone is undone at once by `smith-daemon.path`, and while v0.3.0 and v0.3.1 were retried, each deploy started the daemon again. Run on [v0.3.2](../v0.3.2/check-list.md).
 
-Details, with the commands: [domains/monitoring.md](../../domains/monitoring.md#check-the-release-3-probes-acceptance-criteria).
+Details, with the commands: [domains/monitoring.md](../../observability.md#check-the-release-3-probes-acceptance-criteria).

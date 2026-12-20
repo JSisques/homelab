@@ -25,13 +25,13 @@ Run every command from any machine on the LAN or the VPN.
   # skills 200, homelab 403
   ```
 
-Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-acceptance-criteria).
+Details, with the commands: [domains/ai.md](../../ai.md#check-the-acceptance-criteria).
 
 ### gentle-ai in the smith work container ([#157](https://github.com/JSisques/homelab/issues/157))
 
 - [x] A memory the orchestrator saves in an `opencode run` reaches `skills`, attributed to smith, with a `smith/` `topic_key`: `smith/skills/work-container-check`, in a chunk `created_by` `smith`. The entrypoint still printed `Engram autosync did not push the memories of skills (running)`, although the memory had reached Engram Cloud. The memories of the two runs before the certificate (`agent-radar#9`, `skills#34`) were lost.
 
-Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-work-container-acceptance-criteria).
+Details, with the commands: [domains/ai.md](../../../features/smith-daemon/operations.md#check-the-work-container-acceptance-criteria).
 
 ## Monitoring
 
@@ -45,4 +45,4 @@ Details, with the commands: [domains/ai.md](../../domains/ai.md#check-the-work-c
   # https://engram.homelab.jsisques.net/health, a number of days above 14
   ```
 
-Details, with the commands: [domains/monitoring.md](../../domains/monitoring.md#check-the-release-3-probes-acceptance-criteria).
+Details, with the commands: [domains/monitoring.md](../../observability.md#check-the-release-3-probes-acceptance-criteria).

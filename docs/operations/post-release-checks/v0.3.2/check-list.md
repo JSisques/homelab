@@ -31,9 +31,9 @@ Run every command from any machine on the LAN or the VPN.
   ssh root@192.168.0.200 'pct exec 207 -- ls -A /opt/services'   # .secrets
   ```
 
-Details: [domains/platform.md](../../domains/platform.md).
+Details: [domains/platform.md](../../../architecture/deployment.md).
 
-### Agent of the release ([ADR-0055](../../adr/0055-agent-applies-a-release-with-its-own-code.md))
+### Agent of the release ([ADR-0055](../../../adr/0055-agent-applies-a-release-with-its-own-code.md))
 
 Added in v0.2.1, and checkable only on the deploy of a later release. v0.3.2's was the first that finished.
 
@@ -44,7 +44,7 @@ Added in v0.2.1, and checkable only on the deploy of a later release. v0.3.2's w
   # deploying v0.3.2 (deployed: v0.2.1), starting the agent of v0.3.2, v0.3.2 deployed
   ```
 
-Details: [domains/control.md](../../domains/control.md#release-apply).
+Details: [domains/control.md](../../../features/deploy-agent/operations.md#release-apply).
 
 ## Monitoring
 
@@ -59,4 +59,4 @@ Shipped in v0.3.0, and checkable only once no deploy started the daemon again ([
   ssh root@192.168.0.200 'pct exec 207 -- systemctl start smith-daemon.path'
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-release-3-probes-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-release-3-probes-acceptance-criteria).

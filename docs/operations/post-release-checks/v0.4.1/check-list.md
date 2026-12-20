@@ -23,32 +23,32 @@ ssh root@192.168.0.200 'pct exec 201 -- cat /var/lib/deploy-agent/deployed-versi
 
 - [x] The policy of the tailnet, read from the API, is the one in `network/tailscale/policy.json`: one grant, the owner to `192.168.0.0/24` on every port; `tag:subnet-router` owned only by the owner; `192.168.0.0/23` and `192.168.0.0/24` approved by that tag. The split DNS resolves `homelab.jsisques.net` with `192.168.0.203` and `192.168.0.204`. The deploy updated `tailscale_acl.policy` in place, with no 412.
 
-Details: [domains/network.md](../../domains/network.md#check-the-tailnet-acceptance-criteria).
+Details: [domains/network.md](../../network.md#check-the-tailnet-acceptance-criteria).
 
 ### Tailscale subnet router ([#206](https://github.com/JSisques/homelab/issues/206))
 
 - [x] The route `192.168.0.0/23` is approved without touching the admin console: the `tailscale` node, tagged `tag:subnet-router`, has it in both `advertisedRoutes` and `enabledRoutes`.
 - [x] The redeploy of v0.4.1 left the node logged in, with the same Tailscale IP, `100.64.151.106`, and so did a stop and start of `tailscaled`.
 
-Details, with the commands: [domains/network.md](../../domains/network.md#check-the-subnet-router-acceptance-criteria).
+Details, with the commands: [domains/network.md](../../network.md#check-the-subnet-router-acceptance-criteria).
 
 ### Home devices reach the LAN directly ([#300](https://github.com/JSisques/homelab/issues/300))
 
 - [x] On the owner's Windows PC, on the home Wi-Fi with Tailscale on and "Use Tailscale subnets" on, `Find-NetRoute -RemoteIPAddress 192.168.0.200` goes through `Wi-Fi`, `192.168.0.0/24`, while Tailscale holds `192.168.0.0/23`. With `tailscaled` stopped in LXC 208 for 25 seconds, its SSH session to `192.168.0.200` stayed open.
 
-Details, with the commands: [domains/network.md](../../domains/network.md#check-the-subnet-router-acceptance-criteria).
+Details, with the commands: [domains/network.md](../../network.md#check-the-subnet-router-acceptance-criteria).
 
 ### Homepage ([#214](https://github.com/JSisques/homelab/issues/214))
 
 - [x] `https://homelab.jsisques.net` answers `200` with the certificate verified, `/api/services` lists exactly the seven routes with `homepage: true`, and opened in a browser it shows the seven names, each with a green dot. Kept open for minutes, `services-homepage-1` did not restart and logged no `Failed to initialize required config` ([#301](https://github.com/JSisques/homelab/issues/301)).
 
-Details, with the commands: [domains/network.md](../../domains/network.md#check-the-homepage-acceptance-criteria).
+Details, with the commands: [domains/network.md](../../network.md#check-the-homepage-acceptance-criteria).
 
 ### Probes of the shared Traefik ([#215](https://github.com/JSisques/homelab/issues/215))
 
 - [x] Every probe is up with the title of its route: `AdGuard primary web`, `AdGuard replica web`, `Alertmanager via Traefik`, `Grafana via Traefik`, `Prometheus via Traefik`, `Proxmox via Traefik` and `Homepage`, each `1`.
 
-Details, with the commands: [domains/network.md](../../domains/network.md#check-the-probes-acceptance-criteria).
+Details, with the commands: [domains/network.md](../../network.md#check-the-probes-acceptance-criteria).
 
 ## Control
 
@@ -56,13 +56,13 @@ Details, with the commands: [domains/network.md](../../domains/network.md#check-
 
 - [x] During the deploy, the `Deploy in progress` row showed `Deploying v0.4.1`, its start `22:15:02`, the elapsed time, the current step `host.yaml check`, the time that step took last time, an estimated end of `22:59:50` from the last deploy's 45 minutes, and the progress.
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#deploy-agent-dashboard).
+Details: [domains/monitoring.md](../../observability.md#deploy-agent-dashboard).
 
 ### Live log of the deploy ([#228](https://github.com/JSisques/homelab/issues/228))
 
 - [x] During the deploy, the `Deploy log` panel showed the current `TASK` within seconds, newest first, with no `Invoked with` line, and `Deploy errors` stayed empty.
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#deploy-agent-dashboard).
+Details: [domains/monitoring.md](../../observability.md#deploy-agent-dashboard).
 
 ## Monitoring
 
@@ -70,19 +70,19 @@ Details: [domains/monitoring.md](../../domains/monitoring.md#deploy-agent-dashbo
 
 - [x] `DeployTakingTooLong` stayed inactive during the 38-minute deploy of v0.4.1, the deploy after the one that added it.
 
-Details, with the commands: [domains/monitoring.md](../../domains/monitoring.md#check-the-deploy-alerts-acceptance-criteria).
+Details, with the commands: [domains/monitoring.md](../../observability.md#check-the-deploy-alerts-acceptance-criteria).
 
 ### Availability checks named after their services ([#197](https://github.com/JSisques/homelab/issues/197), [#299](https://github.com/JSisques/homelab/issues/299))
 
 - [x] `max by (service) (probe_success{job="blackbox"})` returns one series per check, each with a readable name and every one `1`: the eight of #197 and the seven of the routes and the homepage. Checks, Check history, Availability and Response time list them in the same order. The series named after the routes' hostnames, from v0.4.0, stay in the 24-hour views until they age out.
 
-Details, with the commands: [domains/monitoring.md](../../domains/monitoring.md#check-the-service-names-acceptance-criteria).
+Details, with the commands: [domains/monitoring.md](../../observability.md#check-the-service-names-acceptance-criteria).
 
 ### Checks panel shows only the service name ([#198](https://github.com/JSisques/homelab/issues/198))
 
 - [x] Every box of Checks shows the name of its check, legible at the default size, in green, with no `Up` or `Down` text: 15 boxes in two rows.
 
-Details, with the commands: [domains/monitoring.md](../../domains/monitoring.md#check-the-availability-dashboard-acceptance-criteria).
+Details, with the commands: [domains/monitoring.md](../../observability.md#check-the-availability-dashboard-acceptance-criteria).
 
 ### Grafana stopped
 

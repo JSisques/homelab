@@ -13,7 +13,7 @@ ssh root@192.168.0.200 'pct exec 201 -- cat /var/lib/deploy-agent/deployed-versi
 
 ## Deploy agent
 
-### Agent of the release ([ADR-0055](../../adr/0055-agent-applies-a-release-with-its-own-code.md))
+### Agent of the release ([ADR-0055](../../../adr/0055-agent-applies-a-release-with-its-own-code.md))
 
 The release that adds it is still applied by the agent before it, so check it on the deploy of the release after it.
 
@@ -24,13 +24,13 @@ The release that adds it is still applied by the agent before it, so check it on
   # deploying vX.Y.Z (deployed: ...), starting the agent of vX.Y.Z, vX.Y.Z deployed
   ```
 
-Details: [domains/control.md](../../domains/control.md#release-apply).
+Details: [domains/control.md](../../../features/deploy-agent/operations.md#release-apply).
 
 ## Monitoring and observability
 
 ### Monitoring LXC ([#83](https://github.com/JSisques/homelab/issues/83))
 
-- [x] CT `202` exists with the resources of [ADR-0047](../../adr/0047-monitoring-stack.md):
+- [x] CT `202` exists with the resources of [ADR-0047](../../../adr/0047-monitoring-stack.md):
 
   ```bash
   ssh root@192.168.0.200 'pct config 202' | grep -E '^(hostname|cores|memory|rootfs|net0|tags)'
@@ -57,7 +57,7 @@ Details: [domains/control.md](../../domains/control.md#release-apply).
   tofu plan   # No changes
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-acceptance-criteria).
 
 ### Prometheus ([#84](https://github.com/JSisques/homelab/issues/84))
 
@@ -88,7 +88,7 @@ Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-acceptanc
   # 1000000000 1073741824 unless-stopped
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-prometheus-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-prometheus-acceptance-criteria).
 
 ### Loki ([#85](https://github.com/JSisques/homelab/issues/85))
 
@@ -115,7 +115,7 @@ Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-prometheu
   # 500000000 1073741824 unless-stopped
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-loki-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-loki-acceptance-criteria).
 
 ### Journal shipped to Loki ([#86](https://github.com/JSisques/homelab/issues/86))
 
@@ -141,11 +141,11 @@ Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-loki-acce
   ssh root@192.168.0.200 'pct exec 202 -- runuser -u alloy -- test -w /var/run/docker.sock; echo $?'   # 1
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-loki-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-loki-acceptance-criteria).
 
 ### Alertmanager ([#87](https://github.com/JSisques/homelab/issues/87))
 
-Before the release is deployed, `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID` must be in the `.env` of the control LXC, or the deploy fails ([Telegram](../../domains/monitoring.md#telegram)).
+Before the release is deployed, `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANAGER_TELEGRAM_CHAT_ID` must be in the `.env` of the control LXC, or the deploy fails ([Telegram](../../observability.md#telegram)).
 
 - [x] Prometheus sends its alerts to Alertmanager:
 
@@ -182,11 +182,11 @@ Before the release is deployed, `ALERTMANAGER_TELEGRAM_BOT_TOKEN` and `ALERTMANA
   # 250000000 134217728 unless-stopped
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-alertmanager-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-alertmanager-acceptance-criteria).
 
 ### Grafana ([#88](https://github.com/JSisques/homelab/issues/88))
 
-Before the release is deployed, `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` must be in the `.env` of the control LXC, or the deploy fails ([Admin password](../../domains/monitoring.md#admin-user)). Run the commands with it loaded:
+Before the release is deployed, `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` must be in the `.env` of the control LXC, or the deploy fails ([Admin password](../../../security/auth.md#admin-user)). Run the commands with it loaded:
 
 ```bash
 set -a; . ./.env; set +a
@@ -240,7 +240,7 @@ G=http://192.168.0.202:3000
   # 250000000 536870912 unless-stopped
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-grafana-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-grafana-acceptance-criteria).
 
 ### LXC overview dashboard ([#94](https://github.com/JSisques/homelab/issues/94))
 
@@ -264,7 +264,7 @@ After the Grafana checks above, with the same variables loaded.
 
 - [x] In `http://192.168.0.202:3000/d/lxc-overview`, picking `monitoring` in `LXC` shows only `monitoring`, with data in every panel.
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-lxc-overview-dashboard-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-lxc-overview-dashboard-acceptance-criteria).
 
 ### Deploy agent dashboard ([#95](https://github.com/JSisques/homelab/issues/95))
 
@@ -288,7 +288,7 @@ After the Grafana checks above, with the same variables loaded.
 
 - [x] `http://192.168.0.202:3000/d/deploy-agent` shows that version, `None` as pending, `0 (success)` and a last success in green.
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-deploy-agent-dashboard-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-deploy-agent-dashboard-acceptance-criteria).
 
 ### Blackbox exporter ([#89](https://github.com/JSisques/homelab/issues/89))
 
@@ -313,7 +313,7 @@ Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-deploy-ag
   # 100000000 67108864 unless-stopped
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-blackbox-exporter-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-blackbox-exporter-acceptance-criteria).
 
 ### Availability dashboard ([#96](https://github.com/JSisques/homelab/issues/96))
 
@@ -342,7 +342,7 @@ After the Grafana and blackbox exporter checks above, with the same variables lo
   ssh root@192.168.0.200 'pct exec 202 -- docker start services-blackbox-1'
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-availability-dashboard-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-availability-dashboard-acceptance-criteria).
 
 ### Deploy alerts ([#90](https://github.com/JSisques/homelab/issues/90))
 
@@ -360,7 +360,7 @@ Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-availabil
   ssh root@192.168.0.200 'pct exec 201 -- systemctl start deploy-agent.timer'
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-deploy-alerts-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-deploy-alerts-acceptance-criteria).
 
 ### Deploy drift alert ([#126](https://github.com/JSisques/homelab/issues/126))
 
@@ -380,11 +380,11 @@ Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-deploy-al
   # DeployDrift ok inactive
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-deploy-alerts-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-deploy-alerts-acceptance-criteria).
 
 ### Dead man's switch ([#91](https://github.com/JSisques/homelab/issues/91))
 
-Before the release is deployed, create the Healthchecks.io check and put its ping URL in `ALERTMANAGER_HEALTHCHECKS_PING_URL` in the `.env` of the control LXC, or the deploy fails ([Create the Healthchecks.io check](../../domains/monitoring.md#create-the-healthchecksio-check)).
+Before the release is deployed, create the Healthchecks.io check and put its ping URL in `ALERTMANAGER_HEALTHCHECKS_PING_URL` in the `.env` of the control LXC, or the deploy fails ([Create the Healthchecks.io check](../../observability.md#create-the-healthchecksio-check)).
 
 - [x] `Watchdog` fires, and Alertmanager pings Healthchecks.io with no failure:
 
@@ -404,7 +404,7 @@ Before the release is deployed, create the Healthchecks.io check and put its pin
   ssh root@192.168.0.200 'pct exec 202 -- docker start services-alertmanager-1'
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-dead-mans-switch-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-dead-mans-switch-acceptance-criteria).
 
 ### Disk alert ([#92](https://github.com/JSisques/homelab/issues/92))
 
@@ -422,7 +422,7 @@ Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-dead-mans
   # host /, control /, monitoring / and the other mount points, each with a fraction
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-disk-alert-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-disk-alert-acceptance-criteria).
 
 ### Container state metrics ([#98](https://github.com/JSisques/homelab/issues/98))
 
@@ -451,7 +451,7 @@ Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-disk-aler
   ssh root@192.168.0.200 'pct exec 202 -- docker start services-blackbox-1'
   ```
 
-Details: [domains/platform.md](../../domains/platform.md#container-state).
+Details: [domains/platform.md](../../../architecture/deployment.md#container-state).
 
 ### Container alerts ([#93](https://github.com/JSisques/homelab/issues/93))
 
@@ -474,4 +474,4 @@ After the container state metrics above are checked.
   # Telegram, within about 5 minutes: the resolution
   ```
 
-Details: [domains/monitoring.md](../../domains/monitoring.md#check-the-container-alerts-acceptance-criteria).
+Details: [domains/monitoring.md](../../observability.md#check-the-container-alerts-acceptance-criteria).
