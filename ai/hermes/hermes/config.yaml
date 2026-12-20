@@ -2,11 +2,11 @@
 # read-only as /opt/data/config.yaml by compose.yaml: a change is made here
 # and reaches the LXC with the next deploy, never from Telegram or a shell.
 # Everything not set here keeps Hermes's default. See
-# docs/domains/ai.md#hermes-configuration.
+# docs/operations/ai.md#hermes-configuration.
 
 # gpt-6.1-terra through the OpenAI API, with the key in OPENAI_API_KEY
 # (ADR-0094). Its spend is priced by the hermes role, not by Hermes, which
-# has no price for it (docs/domains/monitoring.md#hermes-alerts).
+# has no price for it (docs/operations/observability.md#hermes-alerts).
 model:
   provider: openai-api
   default: gpt-6.1-terra

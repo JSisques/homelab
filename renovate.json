@@ -18,7 +18,7 @@
       "commitMessagePrefix": "feat(deps)!:",
       "commitMessageAction": "update",
       "prBodyNotes": [
-        "**Major update.** Before merging, either add the manual steps in a `BREAKING CHANGE:` footer at the end of this description, or retitle this pull request to `fix(deps): ...` if no manual step is needed ([ADR-0029](https://github.com/JSisques/homelab/blob/main/docs/decisions/0029-renovate-app-and-commit-types.md))."
+        "**Major update.** Before merging, either add the manual steps in a `BREAKING CHANGE:` footer at the end of this description, or retitle this pull request to `fix(deps): ...` if no manual step is needed ([ADR-0029](https://github.com/JSisques/homelab/blob/main/docs/adr/0029-renovate-app-and-commit-types.md))."
       ]
     }
   ]

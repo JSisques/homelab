@@ -2,7 +2,7 @@
 # the hermes LXC: the heartbeat of the gateway, the spend of the tokens it
 # prices, Hermes's and its Hindsight memory's (#289), and the tokens of the
 # models it does not. Tested by
-# monitoring/tests/hermes.yaml. See docs/domains/monitoring.md.
+# monitoring/tests/hermes.yaml. See docs/operations/observability.md.
 #
 # The collector runs every minute, so a healthy Hermes shows within a minute
 # plus the scrape interval.

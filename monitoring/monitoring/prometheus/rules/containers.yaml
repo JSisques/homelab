@@ -1,6 +1,6 @@
 # Container alerts (ADR-0021, ADR-0043), from the container state every LXC
 # publishes in containers.prom (ADR-0049). Tested by
-# monitoring/tests/containers.yaml. See docs/domains/monitoring.md.
+# monitoring/tests/containers.yaml. See docs/operations/observability.md.
 #
 # The file is rewritten every minute, so a change is seen within a minute
 # plus the scrape interval. A container that was removed, such as by

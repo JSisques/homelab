@@ -10,7 +10,7 @@
 # "-auto-from-iso" added to its name.
 #
 # Needs proxmox-auto-install-assistant, xorriso and openssl, as on Debian 13
-# with the Proxmox repository; docs/domains/storage.md shows how to run it in
+# with the Proxmox repository; docs/operations/backups.md shows how to run it in
 # a container.
 
 set -euo pipefail

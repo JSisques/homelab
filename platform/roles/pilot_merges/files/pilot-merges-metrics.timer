@@ -4,7 +4,7 @@
 # Installed by the pilot_merges role.
 [Unit]
 Description=Publish the latest non-owner update of the pilot repositories, every 5 minutes
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/monitoring.md#pilot-repositories-alerts
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/operations/observability.md#pilot-repositories-alerts
 
 [Timer]
 OnCalendar=*:0/5

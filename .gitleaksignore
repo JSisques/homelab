@@ -2,6 +2,9 @@
 # <commit>:<file>:<rule>:<line>.
 # The Client ID of the jsisques-smith GitHub App, public by design (#150).
 8f689024c2d32c509768fc0a83b1f8621a73bd83:docs/domains/ai.md:generic-api-key:350
+# The same Client ID once docs/domains/ai.md moved to docs/security/data-classification.md.
+d8219c7822f80c4914b36426b2178eb6d6efbff3:docs/security/data-classification.md:generic-api-key:68
+d8219c7822f80c4914b36426b2178eb6d6efbff3:docs/security/data-classification.md:generic-api-key:158
 # Made-up WireGuard public keys of a test, replaced by placeholders later (#209).
 95d4964af2350de9cc6c2cf9d26bc71a78afe56a:network/wireguard/tests/test_peers_check.py:generic-api-key:11
 95d4964af2350de9cc6c2cf9d26bc71a78afe56a:network/wireguard/tests/test_peers_check.py:generic-api-key:12

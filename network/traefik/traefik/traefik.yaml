@@ -3,7 +3,7 @@
 # wildcard certificate from Let's Encrypt, from the DNS-01 challenge on
 # Cloudflare (ADR-0056). Port 80 only redirects to 443. No dashboard, no API,
 # no Docker provider: the backends live in other LXC containers. See
-# docs/domains/network.md#traefik.
+# docs/operations/network.md#traefik.
 entryPoints:
   web:
     address: ":80"

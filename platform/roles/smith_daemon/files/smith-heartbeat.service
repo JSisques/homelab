@@ -3,7 +3,7 @@
 # smith_daemon role.
 [Unit]
 Description=Publish smith's heartbeat
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#heartbeat
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/features/smith-daemon/operations.md#heartbeat
 
 [Service]
 Type=oneshot

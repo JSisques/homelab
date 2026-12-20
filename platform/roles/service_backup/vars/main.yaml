@@ -1,4 +1,4 @@
-# Fixed by ADR-0091: not settings of an LXC.
+# Fixed by ADR-0099: not settings of an LXC.
 
 # The two copies, each with its own timer, service and metric. The copy to
 # Proxmox Backup Server waits until Git has the server's fingerprint: until

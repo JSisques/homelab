@@ -1,10 +1,10 @@
 # The services of the engram LXC: Engram Cloud, its Postgres, and a Traefik
 # of its own that terminates TLS (ADR-0057, ADR-0063). Deployed to
-# /opt/services/ by platform/services.yaml (ADR-0048). Only Traefik publishes
+# /opt/services/ by platform/services.yaml (ADR-0097). Only Traefik publishes
 # a port: Engram Cloud and Postgres are reachable only on the network of this
 # project. Their limits fit inside the 2 cores and 1024 MiB of the LXC
 # (ADR-0002), and every service restarts unless stopped (ADR-0052). See
-# docs/domains/ai.md.
+# docs/operations/ai.md.
 services:
   postgres:
     image: postgres:18.7-alpine
@@ -63,7 +63,7 @@ services:
       ENGRAM_CLOUD_HOST: 0.0.0.0
       ENGRAM_PORT: "8080"
       # The owner's token may sync any project; the PC syncs only the ones it
-      # enrolled (docs/domains/ai.md#projects, ADR-0096). Managed users, like
+      # enrolled (docs/operations/ai.md#projects, ADR-0096). Managed users, like
       # smith, reach only the projects granted to them.
       ENGRAM_CLOUD_ALLOWED_PROJECTS: "*"
     entrypoint:

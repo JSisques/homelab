@@ -1030,7 +1030,7 @@ jobs:
       # refused GHCR on both ports of the proxy (ADR-0073). It runs systemd,
       # as the LXC does, so Docker starts with the egress drop-in. The
       # firewall itself is Proxmox's, checked after deploy
-      # (docs/post-release-checks.md).
+      # (docs/operations/post-release-checks.md).
       - name: Check smith installs its packages and pulls from GHCR through the proxy
         run: |
           status=0
@@ -1513,7 +1513,7 @@ jobs:
       # The Compose project as it is deployed, with the images and
       # configuration from Git and a .secrets file as platform/services.yaml
       # writes it, with throwaway values made for this run, as
-      # docs/domains/ai.md#secrets makes them. Only the certificate changes:
+      # docs/security/data-classification.md#secrets makes them. Only the certificate changes:
       # CI has no Cloudflare token, so Traefik serves a self-signed
       # certificate for the name, made for this run, instead of requesting one
       # from Let's Encrypt. The Engram client of the backup step trusts it.
@@ -1569,7 +1569,7 @@ jobs:
           done
           exit "$status"
       # The managed admin and smith, created with the commands of
-      # docs/domains/ai.md#managed-users. smith reads only the projects granted
+      # docs/operations/ai.md#managed-users. smith reads only the projects granted
       # to it, and the owner's token any project, since
       # ENGRAM_CLOUD_ALLOWED_PROJECTS is * (ADR-0031, ADR-0096).
       - name: Check the managed users and their projects
@@ -1580,7 +1580,7 @@ jobs:
           admin=$(docker compose --project-directory "$RUNNER_TEMP/engram" -p engram run --rm --no-deps -T \
             engram cloud bootstrap admin --username owner --issue-token owner-admin | grep -o 'egc_[A-Za-z0-9_-]*' | tail -n 1)
           if [ -z "$admin" ]; then
-            echo "::error file=docs/domains/ai.md::engram cloud bootstrap admin printed no token"
+            echo "::error file=docs/operations/ai.md::engram cloud bootstrap admin printed no token"
             exit 1
           fi
           smith=$(api "$admin" -H 'Content-Type: application/json' -d '{"username":"smith","role":"member"}' "https://$NAME/admin/users" | jq -r .principal_id)
@@ -1597,9 +1597,9 @@ jobs:
               status=1
             fi
           }
-          expect smith "$token" skills 200 docs/domains/ai.md
-          expect smith "$token" homelab 403 docs/domains/ai.md
-          expect smith "$token" other 403 docs/domains/ai.md
+          expect smith "$token" skills 200 docs/operations/ai.md
+          expect smith "$token" homelab 403 docs/operations/ai.md
+          expect smith "$token" other 403 docs/operations/ai.md
           expect owner "$owner_token" homelab 200 ai/engram/compose.yaml
           expect owner "$owner_token" other 200 ai/engram/compose.yaml
           exit "$status"
@@ -1649,15 +1649,15 @@ jobs:
           [ "$(mutations "$topic")" = skills ] ||
             fail ai/smith/work-container/entrypoint.sh "the memory saved in skills was not in cloud_mutations when the container exited"
           authors=$(sql "SELECT DISTINCT created_by FROM cloud_chunks WHERE project_name = 'skills' AND payload::text LIKE '%$topic%'")
-          [ "$authors" = smith ] || fail docs/domains/ai.md "the memory in skills is attributed to '$authors', not smith"
+          [ "$authors" = smith ] || fail docs/operations/ai.md "the memory in skills is attributed to '$authors', not smith"
 
           topic=smith/ci/$(openssl rand -hex 4)
           since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           save homelab "$topic" || fail ai/smith/work-container/entrypoint.sh "the container failed: $(tail -n 3 "$RUNNER_TEMP/smith-work")"
           docker logs --since "$since" engram-engram-1 2>&1 |
             grep -q 'project authorization denied: project="homelab" .*actor_source="managed_token" reason=project_forbidden' ||
-            fail docs/domains/ai.md "Engram Cloud did not refuse smith's push to homelab, a project not granted to it"
-          [ -z "$(mutations "$topic")" ] || fail docs/domains/ai.md "smith's memory reached homelab, a project not granted to it"
+            fail docs/operations/ai.md "Engram Cloud did not refuse smith's push to homelab, a project not granted to it"
+          [ -z "$(mutations "$topic")" ] || fail docs/operations/ai.md "smith's memory reached homelab, a project not granted to it"
           grep -qF 'did not push the memories of homelab (degraded policy_forbidden)' "$RUNNER_TEMP/smith-work" ||
             fail ai/smith/work-container/entrypoint.sh "the entrypoint did not say the memories of homelab were refused"
       # The access key of the backup reaches its bucket and nothing else:
@@ -1683,7 +1683,7 @@ jobs:
       # memory with the Engram client, so the database holds an observation
       # and who wrote it. The object in the bucket must be age's, without the
       # memory in it, and readable only with the identity. Then the restore of
-      # docs/domains/ai.md#restore into an empty database must give back the
+      # docs/operations/ai.md#restore into an empty database must give back the
       # same data, and smith must pull its memory again.
       - name: Check the backup and its restore
         env:
@@ -1721,8 +1721,8 @@ jobs:
               engram cloud config --server "https://$NAME" &&
               engram cloud enroll skills &&
               engram sync --cloud --project skills' >/dev/null ||
-            fail docs/domains/ai.md "smith could not push a memory to Engram Cloud"
-          pull > "$backup/before.json" || fail docs/domains/ai.md "smith could not pull the memory it pushed"
+            fail docs/operations/ai.md "smith could not push a memory to Engram Cloud"
+          pull > "$backup/before.json" || fail docs/operations/ai.md "smith could not pull the memory it pushed"
           # Nothing writes to the database from here until the restore ends,
           # so the data before and after can be compared.
           compose stop engram
@@ -1771,26 +1771,26 @@ jobs:
             fail platform/roles/engram_backup/files/engram-backup.sh "a failed upload changed the metric or the bucket"
           fi
 
-          # The restore of docs/domains/ai.md#restore, into an empty database.
+          # The restore of docs/operations/ai.md#restore, into an empty database.
           compose exec -T postgres dropdb --username engram --force engram
           compose exec -T postgres createdb --username engram engram
           age --decrypt --identity "$backup/identity" "$backup/engram.dump.age" |
             compose exec -T postgres pg_restore --username engram --dbname engram --exit-on-error ||
-            fail docs/domains/ai.md "the restore failed"
+            fail docs/operations/ai.md "the restore failed"
           data > "$backup/after.sql"
           if ! diff -q "$backup/before.sql" "$backup/after.sql" >/dev/null; then
             diff "$backup/before.sql" "$backup/after.sql" | head -n 20
-            fail docs/domains/ai.md "the restored database differs from the one backed up"
+            fail docs/operations/ai.md "the restored database differs from the one backed up"
           fi
-          grep -qF "$memory" "$backup/after.sql" || fail docs/domains/ai.md "the restored database lacks smith's memory"
+          grep -qF "$memory" "$backup/after.sql" || fail docs/operations/ai.md "the restored database lacks smith's memory"
 
           compose up -d --wait --wait-timeout 120 engram || fail ai/engram/compose.yaml "Engram Cloud did not start on the restored database"
-          pull > "$backup/after.json" || fail docs/domains/ai.md "smith could not pull from the restored database"
-          grep -qF "$memory" "$backup/after.json" || fail docs/domains/ai.md "smith does not pull its memory from the restored database"
+          pull > "$backup/after.json" || fail docs/operations/ai.md "smith could not pull from the restored database"
+          grep -qF "$memory" "$backup/after.json" || fail docs/operations/ai.md "smith does not pull its memory from the restored database"
           cmp -s "$backup/before.json" "$backup/after.json" ||
-            fail docs/domains/ai.md "smith pulls other chunks, authors or content from the restored database"
+            fail docs/operations/ai.md "smith pulls other chunks, authors or content from the restored database"
 
-  # The service backups of ADR-0091: the role's script against a real Proxmox
+  # The service backups of ADR-0099: the role's script against a real Proxmox
   # Backup Server and a local S3, and what the deploy needs to alert on them.
   service-backup:
     name: Service backup
@@ -1848,7 +1848,7 @@ jobs:
     env:
       CONTEXT: ai/smith/work-container
       IMAGE: smith-work-container
-      # The size limit of the image, in MB (ADR-0077, amended by ADR-0091): docs/repository.md#smith-work-container-image.
+      # The size limit of the image, in MB (ADR-0077, amended by ADR-0091): docs/operations/repository.md#smith-work-container-image.
       SIZE_LIMIT_MB: 2000
     steps:
       - uses: actions/checkout@v7.0.1
@@ -1880,7 +1880,7 @@ jobs:
           if [ "$size" -gt "$SIZE_LIMIT_MB" ]; then
             message="the smith work container image is $size MB, above its limit of $SIZE_LIMIT_MB MB"
             message="$message (SIZE_LIMIT_MB in .github/workflows/ci.yml). Make it smaller, or raise"
-            message="$message the limit as docs/repository.md#smith-work-container-image describes"
+            message="$message the limit as docs/operations/repository.md#smith-work-container-image describes"
             echo "::error file=$CONTEXT/Dockerfile::$message"
             exit 1
           fi

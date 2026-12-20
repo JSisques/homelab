@@ -1,4 +1,4 @@
-# Written by the service_backup role of the homelab repository (ADR-0091).
+# Written by the service_backup role of the homelab repository (ADR-0099).
 # Changes made here are lost on the next deploy.
 #
 # Backs up the data of the LXC to one copy, the instance: pbs, Proxmox Backup
@@ -8,7 +8,7 @@
 # unit="service-backup@<copy>.service".
 [Unit]
 Description=Back up the data of the LXC to %i
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/storage.md#service-backups
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/operations/backups.md#service-backups
 After=network-online.target
 Wants=network-online.target
 # Retried forever: never stop retrying because of the start limit.

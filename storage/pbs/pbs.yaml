@@ -1,5 +1,5 @@
-# Configuration of Proxmox Backup Server, the VM pbs (ADR-0091, ADR-0092),
-# after its unattended installation (docs/domains/storage.md). Every task is
+# Configuration of Proxmox Backup Server, the VM pbs (ADR-0099, ADR-0092),
+# after its unattended installation (docs/operations/backups.md). Every task is
 # idempotent: a second run reports no changes. The deploy agent runs it on
 # every release; until the VM is installed it ends without a change.
 - name: Configure Proxmox Backup Server
@@ -21,7 +21,7 @@
     # it, every day.
     pbs_datastore_options:
       gc-schedule: "05:30"
-    # Retention of ADR-0091: the last 7 daily, 4 weekly and 6 monthly
+    # Retention of ADR-0099: the last 7 daily, 4 weekly and 6 monthly
     # backups, pruned every day after the nightly backups.
     pbs_prune_job_id: daily
     pbs_prune_job:
@@ -30,7 +30,7 @@
       keep-daily: 7
       keep-weekly: 4
       keep-monthly: 6
-    # The weekly verify job of ADR-0091, on Sunday: the host reboots on
+    # The weekly verify job of ADR-0099, on Sunday: the host reboots on
     # Saturday at 04:00 (ADR-0016).
     pbs_verify_job_id: weekly
     pbs_verify_job:
@@ -211,7 +211,7 @@
       changed_when: true
 
     # Grafana Alloy, with the same role and settings as the host and every
-    # LXC (ADR-0048), by path: platform/roles is not on Ansible's role search
+    # LXC (ADR-0097), by path: platform/roles is not on Ansible's role search
     # path from storage/pbs/. Its logs and metrics carry instance="pbs".
     - name: Apply the Alloy role # noqa: role-name[path]
       ansible.builtin.include_role:
@@ -219,7 +219,7 @@
 
     # Last, after Alloy, so a fingerprint that differs from Git stops only
     # this: the user the service backups log in as, and the fingerprint they
-    # trust (ADR-0091). The deploy runs this playbook after the LXC, so the
+    # trust (ADR-0099). The deploy runs this playbook after the LXC, so the
     # first backup of an LXC to the server is retried until the user exists.
     # Skipped in a --check run that did not create the datastore.
     - name: Read what the service backups share with the LXC

@@ -22,5 +22,5 @@ hermes_metrics_prices:
 # The monthly budget of the prepaid credit, in USD (ADR-0094): the credit
 # does not recharge automatically, so the budget alert reads the increase of
 # the spend over 30 days and alerts at 80% of this value
-# (docs/domains/monitoring.md#hermes-alerts).
+# (docs/operations/observability.md#hermes-alerts).
 hermes_metrics_budget_usd: 15

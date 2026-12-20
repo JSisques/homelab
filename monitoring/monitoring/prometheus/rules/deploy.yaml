@@ -1,7 +1,7 @@
 # Deploy alerts (ADR-0005), from the metrics the deploy agent writes at the
 # end of every run (ADR-0044) and, for DeployTakingTooLong, while it applies a
 # release (ADR-0079). Tested by monitoring/tests/deploy.yaml. See
-# docs/domains/monitoring.md.
+# docs/operations/observability.md.
 #
 # 70 minutes is longer than a deploy takes: a run starts at most 5 minutes
 # after the previous one ended (deploy-agent.timer), and systemd stops one

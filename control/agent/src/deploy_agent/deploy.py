@@ -2,7 +2,7 @@
 Ansible behind the plan guard.
 
 The order and the guard follow ADR-0024; the lock and the playbooks follow ADR-0042 and
-ADR-0048; the agent of the tag follows ADR-0055.
+ADR-0097; the agent of the tag follows ADR-0055.
 """
 
 import json
@@ -28,7 +28,7 @@ COLLECTIONS = "platform/requirements.yaml"
 HOST_INVENTORY = "platform/host/inventory.yaml"
 HOST_PLAYBOOK = "platform/host/host.yaml"
 BASE_PLAYBOOK = "platform/base.yaml"
-# The Compose project of every LXC that has one (ADR-0048).
+# The Compose project of every LXC that has one (ADR-0097).
 SERVICES_PLAYBOOK = "platform/services.yaml"
 # Proxmox Backup Server, the VM pbs, reached over SSH as the host is (ADR-0092). The
 # playbook ends without a change while the VM does not answer, before it is installed.

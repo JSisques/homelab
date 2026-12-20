@@ -4,7 +4,7 @@ Usage: python3 network/routes/routes_check.py ROUTES.json DYNAMIC.json STATIC.js
 
 ROUTES.json is the routes list of the traefik LXC in network/lxc.yaml,
 DYNAMIC.json the dynamic.yaml rendered from it and STATIC.json traefik.yaml,
-each converted to JSON, as the CI does (see docs/repository.md).
+each converted to JSON, as the CI does (see docs/operations/repository.md).
 
 Each route is {name, title, backend: {scheme, address, port,
 insecure_skip_verify?}, homepage?, category?, icon?, description?}, or {name,

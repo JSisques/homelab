@@ -1,6 +1,6 @@
 #!/bin/bash
 # Dumps the Hindsight database of the hermes container, so the daily service
-# backups (ADR-0091) carry a restorable copy of the memory (ADR-0094, #289).
+# backups (ADR-0099) carry a restorable copy of the memory (ADR-0094, #289).
 # Installed by the hermes role as /usr/local/sbin/hindsight-dump and run
 # every night at 02:15 by hindsight-dump.timer, as root, before the backups
 # of 02:30.

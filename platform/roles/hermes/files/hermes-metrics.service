@@ -3,7 +3,7 @@
 # #288). Started by hermes-metrics.timer; installed by the hermes role.
 [Unit]
 Description=Publish the heartbeat, spend and budget of Hermes Agent
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/monitoring.md#hermes-alerts
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/operations/observability.md#hermes-alerts
 After=network-online.target
 Wants=network-online.target
 

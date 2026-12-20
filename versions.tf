@@ -18,7 +18,7 @@ terraform {
     }
   }
 
-  # Created by hand, once, as docs/domains/platform.md describes (ADR-0026).
+  # Created by hand, once, as docs/architecture/deployment.md describes (ADR-0026).
   backend "s3" {
     bucket       = "jsisques-homelab-tofu-state"
     key          = "homelab.tfstate"

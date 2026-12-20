@@ -1,6 +1,6 @@
 # smith alerts (ADR-0072), from the heartbeat smith-heartbeat publishes in the
 # smith LXC. Tested by monitoring/tests/smith.yaml. See
-# docs/domains/monitoring.md.
+# docs/operations/observability.md.
 groups:
   - name: smith
     rules:

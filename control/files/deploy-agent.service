@@ -1,9 +1,9 @@
 # One run of the deploy agent (ADR-0020), started every 5 minutes by
 # deploy-agent.timer. Installed by control/agent.yaml (ADR-0045); see
-# docs/domains/control.md.
+# docs/features/deploy-agent/operations.md.
 [Unit]
 Description=homelab deploy agent: apply the latest release
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/control.md
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/features/deploy-agent/operations.md
 Wants=network-online.target
 After=network-online.target
 

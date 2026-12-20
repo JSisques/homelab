@@ -4,7 +4,7 @@
 # platform base role.
 [Unit]
 Description=Publish the state of the Docker containers, every minute
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/platform.md#container-state
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/architecture/deployment.md#container-state
 
 [Timer]
 OnCalendar=minutely

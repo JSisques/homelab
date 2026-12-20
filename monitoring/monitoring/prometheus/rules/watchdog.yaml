@@ -2,7 +2,7 @@
 # Alertmanager pings Healthchecks.io while Prometheus evaluates rules and
 # Alertmanager sends notifications. When the pings stop, Healthchecks.io
 # alerts on Telegram. Tested by monitoring/tests/watchdog.yaml. See
-# docs/domains/monitoring.md.
+# docs/operations/observability.md.
 groups:
   - name: watchdog
     rules:

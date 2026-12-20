@@ -40,7 +40,7 @@
       WIREGUARD_PRIVATE_KEY is empty in the deploy environment. Generate the
       server key pair with `wg genkey` and set the private key as
       WIREGUARD_PRIVATE_KEY in the .env of the control LXC before the deploy
-      (docs/domains/network.md#wireguard). A client private key never enters
+      (docs/operations/network.md#wireguard). A client private key never enters
       the repository (ADR-0083).
   when: lookup('ansible.builtin.env', 'WIREGUARD_PRIVATE_KEY') | trim | length == 0
 

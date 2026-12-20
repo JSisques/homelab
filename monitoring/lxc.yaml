@@ -1,6 +1,6 @@
 # The monitoring LXC, where Prometheus, Alertmanager, Grafana, Loki and the
 # blackbox exporter run (ADR-0047). Its address and VMID are fixed by
-# ADR-0022. See docs/domains/monitoring.md.
+# ADR-0022. See docs/operations/observability.md.
 all:
   hosts:
     monitoring:
@@ -13,8 +13,8 @@ all:
       # LXC nor with smith's credentials.
       lxc_roles:
         - pilot_merges
-      # Read by Alertmanager (docs/domains/monitoring.md#alertmanager) and
-      # Grafana (docs/domains/monitoring.md#grafana).
+      # Read by Alertmanager (docs/operations/observability.md#alertmanager) and
+      # Grafana (docs/operations/observability.md#grafana).
       secrets:
         - ALERTMANAGER_TELEGRAM_BOT_TOKEN
         - ALERTMANAGER_TELEGRAM_CHAT_ID

@@ -190,7 +190,7 @@ tests:
               summary: The last backup of backup-test to pbs is over 26 hours old, or its metric is missing
 
   # hermes, whose copies have never succeeded, as before its first backup:
-  # both fire, after 5 minutes, while backup-test stays quiet (ADR-0091,
+  # both fire, after 5 minutes, while backup-test stays quiet (ADR-0099,
   # ADR-0094). The other tests keep hermes's copies fresh.
   - interval: 1m
     input_series:
@@ -249,7 +249,7 @@ tests:
               summary: The last backup of backup-test to pbs is over 26 hours old, or its metric is missing
 
   # hermes-gateway, whose copies have never succeeded, as before its first
-  # backup: both fire, after 5 minutes, while the others stay quiet (ADR-0091,
+  # backup: both fire, after 5 minutes, while the others stay quiet (ADR-0099,
   # ADR-0095). The other tests keep hermes-gateway's copies fresh.
   - interval: 1m
     input_series:

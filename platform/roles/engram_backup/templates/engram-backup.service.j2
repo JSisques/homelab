@@ -6,7 +6,7 @@
 # journal, which Grafana Alloy ships to Loki as unit="engram-backup.service".
 [Unit]
 Description=Back up the Engram database to S3
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/ai.md#backup
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/operations/ai.md#backup
 After=docker.service network-online.target
 Wants=network-online.target
 

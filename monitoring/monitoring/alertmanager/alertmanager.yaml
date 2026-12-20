@@ -3,7 +3,7 @@
 # the heartbeat of the dead man's switch, which goes only to Healthchecks.io.
 # The bot token, the chat ID and the ping URL are secrets of the LXC
 # (ADR-0034), written to these files by the entrypoint in compose.yaml. See
-# docs/domains/monitoring.md.
+# docs/operations/observability.md.
 route:
   receiver: telegram
   group_by: [alertname, instance]

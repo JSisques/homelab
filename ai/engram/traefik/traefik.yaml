@@ -2,7 +2,7 @@
 # Engram Cloud (ADR-0057). It terminates TLS on port 443 with a Let's Encrypt
 # certificate for engram.homelab.jsisques.net, from the DNS-01 challenge on
 # Cloudflare (ADR-0056). No dashboard, no API, no plain HTTP. See
-# docs/domains/ai.md#traefik.
+# docs/operations/ai.md#traefik.
 entryPoints:
   websecure:
     address: ":443"
@@ -37,7 +37,7 @@ certificatesResolvers:
         # sent to Cloudflare's authoritative servers, and never shows the TXT
         # record: the check before validation always timed out. Let's Encrypt
         # checks the record from outside, so wait for Cloudflare to publish it
-        # and skip the local check. See docs/domains/ai.md#traefik.
+        # and skip the local check. See docs/operations/ai.md#traefik.
         propagation:
           delayBeforeChecks: 30s
           disableChecks: true

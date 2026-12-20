@@ -1,6 +1,6 @@
 # The data sources of Grafana, created at every start (ADR-0047). Reached by
 # their service names in the same Compose project. prune deletes a provisioned
-# data source removed from this file. See docs/domains/monitoring.md#grafana.
+# data source removed from this file. See docs/operations/observability.md#grafana.
 apiVersion: 1
 
 prune: true

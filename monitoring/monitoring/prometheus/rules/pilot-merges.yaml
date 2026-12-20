@@ -1,6 +1,6 @@
 # Pilot repositories alerts (ADR-0086, #235), from the metrics the
 # pilot-merges-metrics script writes in the monitoring LXC. Tested by
-# monitoring/tests/pilot-merges.yaml. See docs/domains/monitoring.md.
+# monitoring/tests/pilot-merges.yaml. See docs/operations/observability.md.
 groups:
   - name: pilot-merges
     rules:

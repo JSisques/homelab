@@ -1,7 +1,7 @@
 # Prometheus in the monitoring LXC (ADR-0047). Rendered by
-# platform/services.yaml with every <domain>/lxc.yaml loaded (ADR-0048), so
+# platform/services.yaml with every <domain>/lxc.yaml loaded (ADR-0097), so
 # a new LXC is scraped by the next deploy, with no change here. See
-# docs/domains/monitoring.md.
+# docs/operations/observability.md.
 global:
   scrape_interval: 15s
 
@@ -18,7 +18,7 @@ rule_files:
 scrape_configs:
   # Grafana Alloy on the Proxmox host, in the VM pbs and in every LXC: system
   # metrics plus the textfile directory
-  # (docs/domains/platform.md#grafana-alloy). The instance label is the
+  # (docs/architecture/deployment.md#grafana-alloy). The instance label is the
   # machine's name, or "host" for the Proxmox host.
   - job_name: alloy
     metrics_path: /api/v0/component/prometheus.exporter.unix.system/metrics
@@ -36,7 +36,7 @@ scrape_configs:
 {% endfor %}
 
   # The shared Traefik's Prometheus metrics, on the metrics entry point of
-  # port 8080 (docs/domains/network.md#traefik, #215). The instance label is
+  # port 8080 (docs/operations/network.md#traefik, #215). The instance label is
   # the LXC's name, as in the alloy job.
   - job_name: traefik
     static_configs:
@@ -92,7 +92,7 @@ scrape_configs:
           module: http_2xx_self_signed
           service: Proxmox
       # Proxmox Backup Server's web interface, with its self-signed
-      # certificate (ADR-0091, ADR-0092).
+      # certificate (ADR-0099, ADR-0092).
       - targets: ["https://192.168.0.211:8007/"]
         labels:
           module: http_2xx_self_signed

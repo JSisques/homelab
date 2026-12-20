@@ -2,7 +2,7 @@
 # monitoring/monitoring/grafana/dashboards/availability.json, run by the
 # Prometheus config CI check with promtool test rules. The expression below
 # must stay the same as the panel's. See
-# docs/domains/monitoring.md#availability-dashboard.
+# docs/operations/observability.md#availability-dashboard.
 #
 # The panel draws a range query; promtool evaluates instant ones, so each test
 # wraps the expression in a subquery over the last 30 minutes. Inside it,

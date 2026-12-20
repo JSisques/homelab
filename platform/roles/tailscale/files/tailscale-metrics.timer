@@ -4,7 +4,7 @@
 # role.
 [Unit]
 Description=Publish Tailscale's connection state, every minute
-Documentation=https://github.com/JSisques/homelab/blob/main/docs/domains/network.md#tailscale
+Documentation=https://github.com/JSisques/homelab/blob/main/docs/operations/network.md#tailscale
 
 [Timer]
 OnCalendar=minutely

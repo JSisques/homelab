@@ -1,7 +1,7 @@
 {
   "uid": "deploy-agent",
   "title": "Deploy agent",
-  "description": "The deploy in progress, which the deploy agent of the control LXC publishes at every step (ADR-0087), its log from Loki, and the state it publishes at the end of every run (ADR-0044). See docs/domains/monitoring.md#deploy-agent-dashboard.",
+  "description": "The deploy in progress, which the deploy agent of the control LXC publishes at every step (ADR-0087), its log from Loki, and the state it publishes at the end of every run (ADR-0044). See docs/operations/observability.md#deploy-agent-dashboard.",
   "tags": ["homelab", "deploy"],
   "timezone": "browser",
   "editable": false,
@@ -218,7 +218,7 @@
       "id": 16,
       "type": "stat",
       "title": "Current step",
-      "description": "The step the agent runs: checkout, agent, snapshot, tofu init, tofu plan, plan guard, tofu apply, collections, then the check and the real run of host.yaml, base.yaml and services.yaml, and health check (docs/domains/control.md#deploy-progress).",
+      "description": "The step the agent runs: checkout, agent, snapshot, tofu init, tofu plan, plan guard, tofu apply, collections, then the check and the real run of host.yaml, base.yaml and services.yaml, and health check (docs/features/deploy-agent/operations.md#deploy-progress).",
       "gridPos": { "x": 0, "y": 5, "w": 6, "h": 4 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -417,7 +417,7 @@
       "id": 22,
       "type": "stat",
       "title": "LXC",
-      "description": "How many LXC of the running playbook are done, running, still pending or failed, and their total. Shown during the check and the real run of host.yaml, base.yaml and services.yaml; a dash otherwise (docs/domains/control.md#deploy-progress).",
+      "description": "How many LXC of the running playbook are done, running, still pending or failed, and their total. Shown during the check and the real run of host.yaml, base.yaml and services.yaml; a dash otherwise (docs/features/deploy-agent/operations.md#deploy-progress).",
       "gridPos": { "x": 0, "y": 19, "w": 6, "h": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -502,7 +502,7 @@
       "id": 23,
       "type": "state-timeline",
       "title": "LXC of the playbook",
-      "description": "The state of each LXC during the playbooks of the deploys in the time range, one line per LXC: pending, running, done or failed. With strategy: free each LXC finishes on its own. host.yaml has one host, the Proxmox host pve (docs/domains/control.md#deploy-progress).",
+      "description": "The state of each LXC during the playbooks of the deploys in the time range, one line per LXC: pending, running, done or failed. With strategy: free each LXC finishes on its own. host.yaml has one host, the Proxmox host pve (docs/features/deploy-agent/operations.md#deploy-progress).",
       "gridPos": { "x": 6, "y": 19, "w": 18, "h": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -545,7 +545,7 @@
       "id": 24,
       "type": "logs",
       "title": "Deploy log",
-      "description": "The journal of the deploy agent, from Loki, newest first: its own lines (deploy-agent: ...), Ansible's PLAY, TASK and PLAY RECAP lines, and every fatal line, without the trailing asterisks Ansible pads its headers with. The module-invocation lines (Invoked with) are left out. The fatal lines of a --check --diff run do not block the deploy (docs/domains/monitoring.md#deploy-agent-dashboard).",
+      "description": "The journal of the deploy agent, from Loki, newest first: its own lines (deploy-agent: ...), Ansible's PLAY, TASK and PLAY RECAP lines, and every fatal line, without the trailing asterisks Ansible pads its headers with. The module-invocation lines (Invoked with) are left out. The fatal lines of a --check --diff run do not block the deploy (docs/operations/observability.md#deploy-agent-dashboard).",
       "gridPos": { "x": 0, "y": 27, "w": 14, "h": 14 },
       "datasource": { "type": "loki", "uid": "loki" },
       "targets": [
@@ -571,7 +571,7 @@
       "id": 25,
       "type": "logs",
       "title": "Deploy errors",
-      "description": "Only the errors of the deploy agent's journal, newest first: Ansible's fatal, FAILED! and [ERROR] lines, and the agent's not deployed lines. Lines of a --diff that only contain these words are left out. The module-invocation lines (Invoked with) are left out. The fatal lines of a --check --diff run do not block the deploy (docs/domains/monitoring.md#deploy-agent-dashboard).",
+      "description": "Only the errors of the deploy agent's journal, newest first: Ansible's fatal, FAILED! and [ERROR] lines, and the agent's not deployed lines. Lines of a --diff that only contain these words are left out. The module-invocation lines (Invoked with) are left out. The fatal lines of a --check --diff run do not block the deploy (docs/operations/observability.md#deploy-agent-dashboard).",
       "gridPos": { "x": 14, "y": 27, "w": 10, "h": 14 },
       "datasource": { "type": "loki", "uid": "loki" },
       "targets": [
