@@ -18,9 +18,9 @@
 
 Release 3 adds Engram Cloud, the AdGuard Home replicas, the egress proxy and smith ([ADR-0059](0059-release-3-builds-only-the-network-pieces-ai-needs.md)); #155 asks to know when any of them stops working.
 
-A run of the work container blocks the daemon's loop for up to 2 hours ([ADR-0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md)), far longer than the 15 minutes of the alert. A heartbeat written only by polls would fire on every long run. The daemon runs as `smith-daemon`, and the textfile directory is writable only by `root` ([platform.md](../domains/platform.md#grafana-alloy)).
+A run of the work container blocks the daemon's loop for up to 2 hours ([ADR-0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md)), far longer than the 15 minutes of the alert. A heartbeat written only by polls would fire on every long run. The daemon runs as `smith-daemon`, and the textfile directory is writable only by `root` ([platform.md](../architecture/deployment.md#grafana-alloy)).
 
-Every LXC inherits the router as its DNS server, which does not resolve names under `homelab.jsisques.net` ([network.md](../domains/network.md)).
+Every LXC inherits the router as its DNS server, which does not resolve names under `homelab.jsisques.net` ([network.md](../operations/network.md)).
 
 ## Consequences
 

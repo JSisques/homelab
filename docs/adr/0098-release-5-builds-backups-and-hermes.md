@@ -20,7 +20,7 @@ The backups of service data ([#286](https://github.com/JSisques/homelab/issues/2
 
 Hermes comes last, so it holds no data before its backup exists. The NAS backup comes before Hermes reaches the NAS, as the [open questions](../open-questions.md) required.
 
-Release 6 builds Home Assistant, and Hermes becomes its assistant then ([ROADMAP.md](../../ROADMAP.md)). Home Assistant is not in the [domain catalog](../domains.md) yet.
+Release 6 builds Home Assistant, and Hermes becomes its assistant then ([ROADMAP.md](../../ROADMAP.md)). Home Assistant is not in the [domain catalog](../architecture/c4-containers.md) yet.
 
 ## Context
 

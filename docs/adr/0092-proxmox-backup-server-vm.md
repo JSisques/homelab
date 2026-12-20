@@ -7,7 +7,7 @@
 
 | What | Decision |
 |------|----------|
-| Domain | `storage`, which lists `pbs` in the [catalog](../domains.md). `rustfs` is not built |
+| Domain | `storage`, which lists `pbs` in the [catalog](../architecture/c4-containers.md). `rustfs` is not built |
 | Machine | A VM, as the catalog requires: VMID `211`, `192.168.0.211`, the VMID being the last octet of the address |
 | Resources | 2 cores, 4 GiB of memory without ballooning, a 32 GB system disk on `local-lvm` |
 | Created by | OpenTofu, from a new file `storage/vm.yaml`, with the checks of `lxc.yaml`: unique names, addresses and VMIDs across both files, and the VMID equal to the last octet |
@@ -16,7 +16,7 @@
 | Metrics | Grafana Alloy in the VM, as everywhere else, and a textfile script for what only Proxmox Backup Server knows, such as the result of the verify job |
 | Alerts | Those of [ADR-0099](0099-service-data-backups.md) |
 
-Whether the datastore is reached over NFS or over SMB was left to when the VM was built (issue #285): NFS was chosen on 2026-12-16. The share `homelab`, which the host mounts over SMB as the storage `nas` ([platform](../domains/platform.md)), was not reused. How the share is set up is in [storage](../domains/storage.md#the-nas-share).
+Whether the datastore is reached over NFS or over SMB was left to when the VM was built (issue #285): NFS was chosen on 2026-12-16. The share `homelab`, which the host mounts over SMB as the storage `nas` ([platform](../architecture/deployment.md)), was not reused. How the share is set up is in [storage](../operations/backups.md#the-nas-share).
 
 ## Context
 

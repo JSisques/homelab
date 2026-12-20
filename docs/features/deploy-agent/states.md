@@ -100,7 +100,7 @@ stateDiagram-v2
 
 ## Findings
 
-1. **`pending-version` is not cleared on the not-on-main path.** `docs/domains/control.md`
+1. **`pending-version` is not cleared on the not-on-main path.** `docs/features/deploy-agent/operations.md`
    says "Whenever the latest release is not held, the agent removes `pending-version`",
    but `__main__.py:run` returns on `is_on_main` failure (exit `1`) before any
    `record_pending(args.state_dir, None)` call, and so does the `ReleaseError` handler.

@@ -51,7 +51,7 @@ Every LXC with a firewall also accepts the monitoring paths, without declaring t
 - A firewall for another LXC is a change to its `lxc.yaml`, reviewed like any other. A rule that names a host instead of an address fails the plan.
 - Turning a firewall on or off for an existing LXC changes its interface, and `bpg/proxmox` reboots a container after any interface change: `engram` reboots once, on the deploy of this change. It sends no feature flags then, so the `root@pam` limit on them does not apply.
 - Every package or image smith fetches comes from a domain on the allowlist. Another repository or image registry, such as the one for the work container image ([#151](https://github.com/JSisques/homelab/issues/151)), needs its domain added first.
-- The `Squid config` CI check proves a container at smith's address with no DNS installs the base role's packages through the proxy. The firewall itself cannot run in CI: it is checked after deploy ([post-release checks](../post-release-checks.md)).
+- The `Squid config` CI check proves a container at smith's address with no DNS installs the base role's packages through the proxy. The firewall itself cannot run in CI: it is checked after deploy ([post-release checks](../operations/post-release-checks.md)).
 - Drops are not logged. A connection the firewall refuses times out with no record outside the container.
 
 ## Alternatives rejected

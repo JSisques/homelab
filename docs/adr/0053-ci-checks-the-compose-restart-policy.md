@@ -24,7 +24,7 @@ Without a CI check, a service without the line is found only when the deploy age
 
 - A service without `restart: unless-stopped` fails the pull request, before it is merged and released.
 - The rule is checked twice, in CI and in the deploy. The deploy's check also covers what `yq` does not resolve as Compose does, such as `include` and `extends`.
-- Only `compose.yaml` and `compose.yaml.j2` are checked, the names [platform.md](../domains/platform.md#domain-services) documents.
+- Only `compose.yaml` and `compose.yaml.j2` are checked, the names [platform.md](../architecture/deployment.md#domain-services) documents.
 
 ## Alternatives rejected
 

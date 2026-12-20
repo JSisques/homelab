@@ -89,7 +89,7 @@ stateDiagram-v2
 | running | paused | a run reports `usage limit` / `limit reached` in its last `QUOTA_TAIL_LINES = 20` lines and did not end well | `runner.py:Docker.run` (`status != 0 and quota_exhausted`); `rules.py:quota_exhausted` | `daemon.py:QuotaPause.start` (writes the file, 1 hour, notifies once) |
 | paused | running | the poll's clock passes the file's timestamp | `daemon.py:QuotaPause.active` false | `daemon.py:Daemon.run_once` (proceeds) |
 
-A poll while paused returns before fetching anything (`daemon.py:Daemon.run_once`), but `serve` still beats the heartbeat (`daemon.py:Daemon.serve`): the alert is about the daemon, not about work ([domains/ai.md](../../domains/ai.md#heartbeat)).
+A poll while paused returns before fetching anything (`daemon.py:Daemon.run_once`), but `serve` still beats the heartbeat (`daemon.py:Daemon.serve`): the alert is about the daemon, not about work ([domains/ai.md](operations.md#heartbeat)).
 
 ## Work container (one per run)
 

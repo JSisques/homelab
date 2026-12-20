@@ -10,7 +10,7 @@
 |-------|----------|
 | When | Right after `git checkout` of the release tag, under the deploy lock, before any other step |
 | How | The agent prints `starting the agent of <tag>` and replaces itself with `os.execv`: the same interpreter runs `python -m deploy_agent` with the same options and `--deploy <tag>`. Python loads the code now on disk, the agent of the tag |
-| What the new process does | Everything after the checkout: the snapshot, `tofu`, the playbooks, the health check, `deployed-version` or `failed-versions`, the metrics. Its messages and exit statuses are those of [control.md](../domains/control.md#release-apply) |
+| What the new process does | Everything after the checkout: the snapshot, `tofu`, the playbooks, the health check, `deployed-version` or `failed-versions`, the metrics. Its messages and exit statuses are those of [control.md](../features/deploy-agent/operations.md#release-apply) |
 | The lock | The new process takes over the lock only if it holds `<tag>`, then reads the `.env`, and removes the lock when the deploy ends, also when the `.env` is not valid for the release. Without such a lock, `--deploy` runs no step: `the deploy lock <path> does not hold <tag>`, exit `1`, and the run still writes its metrics, like every run ([ADR-0005](0005-deploy-observability.md)) |
 | It cannot start | `release <tag> is not deployed: cannot start the agent of <tag>: <reason>`. The lock is removed and the version is not marked as failed, so the next run tries again, like any failed step |
 | The contract | Every release from this one on accepts `--deploy <tag>` and the five options of the unit, with the meaning above |

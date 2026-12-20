@@ -24,7 +24,7 @@ ADR-0046 wrote `host_reboot_required` into the control LXC with `pct exec`, beca
 - `host_reboot_required` carries the host's address, and keeps updating while CT `201` is stopped. Only the deploy check of the reboot window still goes through `pct exec`.
 - One Alloy more to keep up to date: `host.yaml`'s package updates upgrade it, like every other host package.
 - Port `12345` of the host serves the Alloy debugging interface with no authentication, as on every LXC. It is reachable only from the LAN and the VPN ([ADR-0010](0010-vpn-only-access.md)), and no secret goes in the configuration.
-- The first release with this change fails the agent's `--check --diff` run of `host.yaml`: check mode adds no repository, so the `alloy` package is not found. The check run only informs ([control.md](../domains/control.md)), and the real run installs it.
+- The first release with this change fails the agent's `--check --diff` run of `host.yaml`: check mode adds no repository, so the `alloy` package is not found. The check run only informs ([control.md](../features/deploy-agent/operations.md)), and the real run installs it.
 - While CT `201` is stopped at that run, its old `host.prom` stays there, and Prometheus would read two `host_reboot_required` series. The next run of `host.yaml` removes it.
 
 ## Alternatives rejected

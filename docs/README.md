@@ -6,13 +6,13 @@ Everything about this homelab is documented here. If it is not in `docs/`, it do
 
 | Document | Read it when you want to know |
 |----------|-------------------------------|
-| [architecture.md](architecture.md) | How the pieces fit together and how a change reaches the server |
-| [domains.md](domains.md) | Which services exist, how they are grouped, and why |
-| [repository.md](repository.md) | How this GitHub repository is configured |
+| [architecture.md](architecture/c4-context.md) | How the pieces fit together and how a change reaches the server |
+| [domains.md](architecture/c4-containers.md) | Which services exist, how they are grouped, and why |
+| [repository.md](operations/repository.md) | How this GitHub repository is configured |
 | [ROADMAP.md](../ROADMAP.md) | What is built next, release by release |
 | [open-questions.md](open-questions.md) | What is still undecided |
-| [post-release-checks.md](post-release-checks.md) | What to check on the server once a release is deployed |
-| [post-release-checks/](post-release-checks/) | The checks that passed on each deployed release, one `<version>/check-list.md` per release |
+| [post-release-checks.md](operations/post-release-checks.md) | What to check on the server once a release is deployed |
+| [post-release-checks/](operations/post-release-checks) | The checks that passed on each deployed release, one `<version>/check-list.md` per release |
 | [adr/](adr/README.md) | Why each decision was made (Architecture Decision Records) |
 
 ## Documentation policy
@@ -22,10 +22,10 @@ Everything about this homelab is documented here. If it is not in `docs/`, it do
 | When you... | Document it in |
 |-------------|----------------|
 | Make or change an architectural decision | A new ADR in [`adr/`](adr/README.md) |
-| Add, change, or remove a domain or service | [`domains.md`](domains.md) and `docs/domains/<domain>.md` |
-| Change how deployment, releases, or recovery work | [`architecture.md`](architecture.md) |
-| Change GitHub settings, CI, or branch protection | [`repository.md`](repository.md) |
-| Ship a change that can only be checked once a release is deployed | [`post-release-checks.md`](post-release-checks.md), as commands with their expected output; once checked, move them to `post-release-checks/<version>/check-list.md` |
+| Add, change, or remove a domain or service | [`domains.md`](architecture/c4-containers.md) and `docs/operations/<domain>.md` |
+| Change how deployment, releases, or recovery work | [`architecture.md`](architecture/c4-context.md) |
+| Change GitHub settings, CI, or branch protection | [`repository.md`](operations/repository.md) |
+| Ship a change that can only be checked once a release is deployed | [`post-release-checks.md`](operations/post-release-checks.md), as commands with their expected output; once checked, move them to `post-release-checks/<version>/check-list.md` |
 | Add a manual step of any kind | The document of the area it belongs to, as exact commands |
 | Plan a release, or deploy one | [`ROADMAP.md`](../ROADMAP.md): add the release with its ADRs and issues when planned, remove it once deployed and checked |
 | Resolve an open question | Remove it from [`open-questions.md`](open-questions.md) and link the ADR that answers it |

@@ -17,7 +17,7 @@ Hermes and its OpenCode use Engram, synced with a separate Engram Cloud server t
 
 **Where Hermes runs:** in its own LXC in the `ai` domain, never in the Engram LXC. Hermes reaches Engram only over the network, with its managed token.
 
-**Where Engram Cloud runs:** in the `engram` LXC of the `ai` domain, shared with `cookidoo-mcp` as the catalog groups them ([domains.md](../domains.md)). It runs with its Postgres database. Clients with a bearer token require HTTPS, so **Engram Cloud serves its own TLS certificate**, and Hermes connects to it directly, not through Traefik ([ADR-0032](0032-hermes-network-egress.md)).
+**Where Engram Cloud runs:** in the `engram` LXC of the `ai` domain, shared with `cookidoo-mcp` as the catalog groups them ([domains.md](../architecture/c4-containers.md)). It runs with its Postgres database. Clients with a bearer token require HTTPS, so **Engram Cloud serves its own TLS certificate**, and Hermes connects to it directly, not through Traefik ([ADR-0032](0032-hermes-network-egress.md)).
 
 **Telling Hermes's memories apart**, in two layers:
 

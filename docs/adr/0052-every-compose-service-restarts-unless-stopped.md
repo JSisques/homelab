@@ -10,7 +10,7 @@
 |-------|----------|
 | Rule | Every service in a `compose.yaml` of `<domain>/<lxc>/` sets **`restart: unless-stopped`** |
 | Check | `platform/services.yaml` reads the project in the LXC with `docker compose config --format json` before `docker compose up`, and fails that LXC, naming the services, when any of them has another value or none. Nothing of that project is started or recreated |
-| Where it is documented | The rules of *Domain services* in [platform.md](../domains/platform.md#domain-services) |
+| Where it is documented | The rules of *Domain services* in [platform.md](../architecture/deployment.md#domain-services) |
 | One-shot services | None for now. A domain that needs a service that runs once and exits proposes the exception, and a new ADR, when it happens |
 
 ## Context

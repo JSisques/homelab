@@ -34,8 +34,8 @@ The rest of `network` serves nothing in `ai`. Building all of it first would del
 
 - `ai` is running one release earlier.
 - Release 3 is larger than one domain, and a failure in it may come from either one.
-- `docs/domains/network.md` describes only the pieces built in release 3, and grows when the rest is added.
-- Services keep being reached by IP address and port until Traefik exists, as `monitoring` already is ([domains/monitoring.md](../domains/monitoring.md)).
+- `docs/operations/network.md` describes only the pieces built in release 3, and grows when the rest is added.
+- Services keep being reached by IP address and port until Traefik exists, as `monitoring` already is ([domains/monitoring.md](../operations/observability.md)).
 - The owner cannot sync with Engram Cloud from outside home until WireGuard or Tailscale exists.
 
 ## Alternatives rejected

@@ -14,7 +14,7 @@
 | Steps, in the clone | `git checkout --detach refs/tags/<tag>`, `tofu init -input=false -lockfile=readonly`, `tofu plan -input=false -out=<state dir>/release.tfplan`, `tofu show -json` of that plan, `tofu apply -input=false` of that plan, `ansible-galaxy collection install -r platform/requirements.yaml`, then each playbook. The saved plan is removed once applied or refused |
 | Destroy or replace | Any resource change whose actions include `delete`. The plan is not applied, and the tag is appended to `failed-versions` ([ADR-0041](0041-failed-versions-record.md)) |
 | Playbooks | `platform/host/host.yaml` with `platform/host/inventory.yaml`, then `platform/base.yaml` with every `<domain>/lxc.yaml`. Each runs first with `--check --diff`, whose failure is reported and does not block ([ADR-0024](0024-plan-guard-before-apply.md)) |
-| Not run | `platform/host/network.yaml`: it cuts the network of the host and of the agent itself, so the owner applies it by hand ([platform.md](../domains/platform.md#proxmox-host-network-bridge)) |
+| Not run | `platform/host/network.yaml`: it cuts the network of the host and of the agent itself, so the owner applies it by hand ([platform.md](../operations/local-setup.md#proxmox-host-network-bridge)) |
 | Any other failing step | The deploy stops at that step, is reported on stderr with its exit status, and exits `1`. The version is **not** marked as failed: the next run tries it again |
 | Deployed version | Written to `deployed-version` ([ADR-0039](0039-deployed-version-record.md)) after the last playbook succeeds, while the lock is still held |
 

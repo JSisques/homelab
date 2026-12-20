@@ -5,7 +5,7 @@
 
 ## Decision
 
-[`docs/post-release-checks.md`](../post-release-checks.md) is the live list: only the checks still open. A check that passed on the server moves, ticked, to `docs/post-release-checks/<version>/check-list.md`, and is never deleted.
+[`docs/operations/post-release-checks.md`](../operations/post-release-checks.md) is the live list: only the checks still open. A check that passed on the server moves, ticked, to `docs/operations/post-release-checks/<version>/check-list.md`, and is never deleted.
 
 | Rule | |
 |------|--|
@@ -17,7 +17,7 @@
 
 ## Context
 
-v0.2.1's checks were rescued from history into `docs/post-release-checks/v0.2.1/` ([#166](https://github.com/JSisques/homelab/pull/166)), as the owner wants passed checklists kept. On 2026-12-03 one round of checks spanned three releases: v0.3.0 never finished its deploy, v0.3.1 fixed Engram's certificate, and v0.3.2 the deploy itself. The owner asked to split them by release ([#201](https://github.com/JSisques/homelab/pull/201)), and to archive v0.3.3's before running it, to check it the next day ([#204](https://github.com/JSisques/homelab/pull/204)).
+v0.2.1's checks were rescued from history into `docs/operations/post-release-checks/v0.2.1/` ([#166](https://github.com/JSisques/homelab/pull/166)), as the owner wants passed checklists kept. On 2026-12-03 one round of checks spanned three releases: v0.3.0 never finished its deploy, v0.3.1 fixed Engram's certificate, and v0.3.2 the deploy itself. The owner asked to split them by release ([#201](https://github.com/JSisques/homelab/pull/201)), and to archive v0.3.3's before running it, to check it the next day ([#204](https://github.com/JSisques/homelab/pull/204)).
 
 ## Consequences
 

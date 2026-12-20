@@ -13,7 +13,7 @@
 | The disk | The owner's current USB disk, of 1 or 2 TB. A larger one is bought when the alert fires |
 | Outside the house | Nothing: an accepted risk |
 | Alerts | The USB copy fails, or is older than 26 hours; the USB disk is more than 85% full |
-| Restore drill | By hand, once deployed: one folder restored from a snapshot and one from the USB copy, as a [post-release check](../post-release-checks.md) |
+| Restore drill | By hand, once deployed: one folder restored from a snapshot and one from the USB copy, as a [post-release check](../operations/post-release-checks.md) |
 
 ## Context
 

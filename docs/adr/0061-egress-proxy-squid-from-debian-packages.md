@@ -30,7 +30,7 @@ The base allowlist: `github.com`, `api.github.com`, `codeload.github.com`, `obje
 ## Consequences
 
 - Squid is upgraded with every other package by the base role's `apt dist-upgrade`.
-- The deploy agent's [health check](../domains/control.md#health-check) only reads Docker containers, so it does not see Squid. The role fails the deploy if `squid -k parse` rejects the configuration or `squid -k check` finds no running Squid.
+- The deploy agent's [health check](../features/deploy-agent/operations.md#health-check) only reads Docker containers, so it does not see Squid. The role fails the deploy if `squid -k parse` rejects the configuration or `squid -k check` finds no running Squid.
 - A configuration Squid rejects fails the deploy before Squid is told to load it. The running proxy keeps the previous one, but would not start with the new one after a reboot until it is fixed.
 - Without the pending record, a deploy that wrote the files and then failed would leave the next one with nothing changed to notice: Squid would keep the old lists, and a domain removed from them would stay allowed.
 - A new permanent domain is a change to `network/lxc.yaml`, reviewed like any other.

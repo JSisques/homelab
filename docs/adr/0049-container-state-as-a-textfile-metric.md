@@ -8,7 +8,7 @@
 
 | Topic | Decision |
 |-------|----------|
-| Where it runs | A systemd timer and service in every LXC, installed by the platform base role. The service runs as `root`, reads `docker ps -a`, and writes **`containers.prom`** to the Alloy textfile directory ([platform.md](../domains/platform.md#grafana-alloy)) through a temporary file it renames |
+| Where it runs | A systemd timer and service in every LXC, installed by the platform base role. The service runs as `root`, reads `docker ps -a`, and writes **`containers.prom`** to the Alloy textfile directory ([platform.md](../architecture/deployment.md#grafana-alloy)) through a temporary file it renames |
 | How often | Every **minute** |
 | Metrics | Per container, labelled with its name: whether it is running (`1` or `0`), its restart count, and whether its health check passes (`1` or `0`, only for an image that defines one) |
 | Alloy | Serves the file like any other textfile. It still has no access to the Docker socket |

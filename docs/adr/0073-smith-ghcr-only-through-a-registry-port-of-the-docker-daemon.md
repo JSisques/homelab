@@ -30,7 +30,7 @@ The Docker daemon already read its proxy from its systemd drop-in, and container
 
 ## Consequences
 
-- A container of `smith` that sends `CONNECT ghcr.io:443` gets `403` on `3128`, and its connection to `3129` is reset. The `Squid config` CI check runs both from a container of a Docker daemon installed with the base role's egress tasks, and a pull of a GHCR image through that daemon ([repository.md](../repository.md#ci-checks)).
+- A container of `smith` that sends `CONNECT ghcr.io:443` gets `403` on `3128`, and its connection to `3129` is reset. The `Squid config` CI check runs both from a container of a Docker daemon installed with the base role's egress tasks, and a pull of a GHCR image through that daemon ([repository.md](../operations/repository.md#ci-checks)).
 - Any process of the LXC that is not in a container could still use `3129`. Only the daemon, root's processes and smith's daemon run there; smith's daemon is root through the `docker` group anyway ([ADR-0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md)).
 - The deploy that brings this changes the egress proxy and the `smith` LXC. Until both are deployed, a run that needs to pull the image fails and is retried on the next cycle. The base role restarts Docker when it reports another proxy or lacks the rule, which stops a run in progress, as any change of the drop-in already did.
 - A denial on `3129` reaches the approval bot as any other, but approving it changes nothing: the temporary list is not read on that port. A new registry host is added to `squid_registry_allowlist` and merged.

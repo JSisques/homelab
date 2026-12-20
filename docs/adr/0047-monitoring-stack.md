@@ -9,7 +9,7 @@
 | Topic | Decision |
 |-------|----------|
 | Components | Prometheus, Alertmanager, Grafana, Loki and the blackbox exporter |
-| Collector | **Grafana Alloy**, already in every LXC ([platform.md](../domains/platform.md#grafana-alloy)), is the only collector. There is no separate otel-collector: Alloy is a distribution of the OpenTelemetry Collector and receives OTLP when an application needs it |
+| Collector | **Grafana Alloy**, already in every LXC ([platform.md](../architecture/deployment.md#grafana-alloy)), is the only collector. There is no separate otel-collector: Alloy is a distribution of the OpenTelemetry Collector and receives OTLP when an application needs it |
 | Traces | **No Tempo for now.** It is added with the first self-developed application that needs metrics, logs or traces of its own. Alloy then receives its OTLP and forwards traces to Tempo |
 | Availability checks | The **blackbox exporter**, with its checks in Git next to each domain's alert rules ([ADR-0003](0003-repository-layout-by-domain.md)). Its failures alert through Alertmanager like everything else. No uptime-kuma |
 | Logs | Docker in every LXC writes container logs to the systemd journal (log driver `journald`). Alloy reads only the journal, as a member of the `systemd-journal` group, and ships it to Loki. Alloy has no access to the Docker socket |
@@ -22,7 +22,7 @@
 
 ## Context
 
-The `monitoring` release comes right after `control` and `platform` ([ADR-0012](0012-rollout-order.md)). The catalog listed seven components ([domains.md](../domains.md)) with no decision behind them, and the dead man's switch provider and Portainer were open.
+The `monitoring` release comes right after `control` and `platform` ([ADR-0012](0012-rollout-order.md)). The catalog listed seven components ([domains.md](../architecture/c4-containers.md)) with no decision behind them, and the dead man's switch provider and Portainer were open.
 
 ## Consequences
 

@@ -90,17 +90,17 @@ hardened (`ProtectSystem=strict`, no capabilities) and is retried forever
 `hermes-gateway.path.j2`). The secrets are the gateway's own bot token, the owner's
 chat ID and the three Gmail keys, held only by this LXC
 ([ADR-0034](../../adr/0034-per-lxc-secrets.md); the keys are listed in
-[Hermes gateway secrets](../../domains/ai.md#hermes-gateway-secrets)).
+[Hermes gateway secrets](../../security/data-classification.md#hermes-gateway-secrets)).
 
 ## External dependencies
 
 | Depends on | What for | Where it says so |
 |---|---|---|
-| Telegram Bot API | The plan messages and the owner's buttons | `telegram.py:API_URL`; allowlisted for this LXC only ([Hermes gateway](../../domains/ai.md#hermes-gateway)) |
+| Telegram Bot API | The plan messages and the owner's buttons | `telegram.py:API_URL`; allowlisted for this LXC only ([Hermes gateway](operations.md#hermes-gateway)) |
 | Gmail API, `gmail.googleapis.com` | Search, read, labels, batchModify, trash | `gmail.py:API_URL`, `ALLOWED` |
 | Google token endpoint, `oauth2.googleapis.com` | Refresh token to access tokens | `gmail.py:TOKEN_URL` |
 | Egress proxy, `192.168.0.206:3128` | The only way out; the LXC has no DNS and the unit sets `HTTPS_PROXY` | `hermes-gateway.service.j2`, `platform/roles/hermes_gateway/tasks/main.yaml` (asserts `egress_proxy`) |
-| Proxmox firewall | Inbound: `hermes` on port 8000 and Prometheus only ([ADR-0065](../../adr/0065-smith-lxc-and-the-proxmox-firewall.md)) | `ai/lxc.yaml:hermes-gateway`, [Hermes gateway](../../domains/ai.md#hermes-gateway) |
+| Proxmox firewall | Inbound: `hermes` on port 8000 and Prometheus only ([ADR-0065](../../adr/0065-smith-lxc-and-the-proxmox-firewall.md)) | `ai/lxc.yaml:hermes-gateway`, [Hermes gateway](operations.md#hermes-gateway) |
 | Grafana Alloy and Loki | Journal to Loki (the action log), textfile metrics scrape | `plans.py:Gateway._step`, `Gateway._write_metrics` |
 | `service_backup` role | `/var/lib/hermes-gateway` backed up every day ([ADR-0099](../../adr/0099-service-data-backups.md)) | `ai/lxc.yaml:hermes-gateway.service_backup_paths` |
 
@@ -108,7 +108,7 @@ chat ID and the three Gmail keys, held only by this LXC
 
 - Uses: Telegram Bot API, Gmail API, Google's token endpoint, the egress proxy, Alloy's textfile directory.
 - Used by: Hermes, as the MCP server `gateway` of its configuration, `http://192.168.0.213:8000/mcp`
-  (`ai/hermes/hermes/config.yaml`; [Hermes configuration](../../domains/ai.md#hermes-configuration));
+  (`ai/hermes/hermes/config.yaml`; [Hermes configuration](../../operations/ai.md#hermes-configuration));
   the owner, in the gateway's bot chat.
 
 ## See also
@@ -117,4 +117,4 @@ chat ID and the three Gmail keys, held only by this LXC
 ADRs: [0095](../../adr/0095-hermes-gateways-for-gmail-and-the-nas.md) (the decision),
 [0094](../../adr/0094-hermes-personal-assistant.md) (Hermes),
 [0034](../../adr/0034-per-lxc-secrets.md) (secrets per LXC) ·
-Domain: [Hermes gateway](../../domains/ai.md#hermes-gateway)
+Domain: [Hermes gateway](operations.md#hermes-gateway)

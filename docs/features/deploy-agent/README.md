@@ -110,7 +110,7 @@ agent's own network, [ADR-0042](../../adr/0042-deploy-lock-and-apply-steps.md), 
 ## See also
 
 [Data](data.md) · [States](states.md) · [Flows](flows.md) · Control domain document
-(`docs/domains/control.md`, "Deploy agent" section) ·
+(`docs/features/deploy-agent/operations.md`, "Deploy agent" section) ·
 ADRs: [0004](../../adr/0004-pull-based-deployment.md),
 [0021](../../adr/0021-agent-polling-and-health-check.md),
 [0024](../../adr/0024-plan-guard-before-apply.md),

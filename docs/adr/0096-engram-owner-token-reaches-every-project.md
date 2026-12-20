@@ -22,7 +22,7 @@ Managed users are not affected: they ignore `ENGRAM_CLOUD_ALLOWED_PROJECTS` and 
 - A project enrolled by mistake reaches the cloud. Removing it is a manual cleanup on the server.
 - Git no longer lists the cloud's projects: the owner's PC, with `engram cloud status`, is where the enrolled ones are seen.
 - A leaked `ENGRAM_CLOUD_TOKEN` reads every project instead of four. It already read the main one, `homelab`.
-- The `Engram config` CI check expects the owner's token to pull an unknown project with `200`, and smith's with `403` ([repository.md](../repository.md)).
+- The `Engram config` CI check expects the owner's token to pull an unknown project with `200`, and smith's with `403` ([repository.md](../operations/repository.md)).
 
 ## Alternatives rejected
 

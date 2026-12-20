@@ -25,10 +25,10 @@
 - **ADR-0057 put the encryption key in the `.env`** and its consequences note that losing both copies of the `.env` makes every dump unreadable. It did not choose the tool.
 - **With a symmetric key, the LXC holds what decrypts every dump.** Whoever takes the `engram` LXC already reads its live database, but would also read the dumps of the last 30 days, including memories deleted since.
 - **age encrypts to a public key.** The LXC needs only the recipient, which is not a secret, so it cannot read its own dumps. `age` 1.2.1 and `awscli` 2.23.6 are Debian 13 packages (checked on 2026-12-01).
-- **The state bucket was made by hand** ([platform.md](../domains/platform.md#create-the-state-bucket)), and OpenTofu has no AWS provider. Adding one would give the deploy agent AWS credentials that can create IAM users, to make one bucket once.
+- **The state bucket was made by hand** ([platform.md](../architecture/deployment.md#create-the-state-bucket)), and OpenTofu has no AWS provider. Adding one would give the deploy agent AWS credentials that can create IAM users, to make one bucket once.
 - **The `engram` LXC has no Proxmox firewall** ([ADR-0063](0063-engram-lxc-compose-and-managed-users.md)), so it reaches S3 directly, not through the egress proxy, which is smith's.
 - **Every service of the Compose project reads `.secrets`**, so the backup keys reach their containers too. Each service's main process already unsets the keys it does not use, and drops these two as well.
-- **The timer runs only once a day**, so a first deploy has no metric for up to a day. The alert treats a missing metric as stale, as `DeployAgentStale` does, so the first backup is started by hand right after the first deploy ([ai.md](../domains/ai.md#backup)).
+- **The timer runs only once a day**, so a first deploy has no metric for up to a day. The alert treats a missing metric as stale, as `DeployAgentStale` does, so the first backup is started by hand right after the first deploy ([ai.md](../operations/ai.md#backup)).
 
 ## Consequences
 
@@ -37,7 +37,7 @@
 - The access key cannot delete objects. A stolen key can overwrite a dump, but versioning keeps the replaced version for 30 days.
 - Up to 24 hours of memories can be lost, plus the time until the alert is noticed.
 - Changing the recipient needs a new key pair: the old identity is still needed for the dumps made before, until they expire.
-- The `Engram config` CI check backs up the project it starts to a local S3 and restores it into an empty Postgres ([repository.md](../repository.md)).
+- The `Engram config` CI check backs up the project it starts to a local S3 and restores it into an empty Postgres ([repository.md](../operations/repository.md)).
 
 ## Alternatives rejected
 

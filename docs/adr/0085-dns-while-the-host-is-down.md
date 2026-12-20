@@ -6,7 +6,7 @@
 ## Decision
 
 - **Planned reboots are accepted.** The host reboots only in the window of ADR-0016, Saturday at 04:00, only when an update needs it and no deploy runs. The LAN has no DNS for those few minutes.
-- **An unplanned host failure has a manual fallback.** The external dead man's switch already alerts when the host does not come back ([ADR-0005](0005-deploy-observability.md)). The owner then sets the router's DHCP to hand out the router itself as DNS server, and back to `192.168.0.203` and `192.168.0.204` once the host is up. A runbook in [network.md](../domains/network.md) holds both steps ([#216](https://github.com/JSisques/homelab/issues/216)).
+- **An unplanned host failure has a manual fallback.** The external dead man's switch already alerts when the host does not come back ([ADR-0005](0005-deploy-observability.md)). The owner then sets the router's DHCP to hand out the router itself as DNS server, and back to `192.168.0.203` and `192.168.0.204` once the host is up. A runbook in [network.md](../operations/network.md) holds both steps ([#216](https://github.com/JSisques/homelab/issues/216)).
 
 ## Context
 

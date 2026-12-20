@@ -19,7 +19,7 @@
 | Encryption in Proxmox Backup Server | Its client-side encryption. The key is in the `.env` and in the owner's password manager |
 | Integrity | A weekly verify job in Proxmox Backup Server |
 | Restore test | Monthly and automatic: the latest backup of each service, from Proxmox Backup Server and from S3, is restored to a temporary directory, decrypted, and checked for the files expected |
-| Restore drill | By hand, once a release that adds a service with data is deployed: the service is restored from scratch by its runbook, as a [post-release check](../post-release-checks.md) |
+| Restore drill | By hand, once a release that adds a service with data is deployed: the service is restored from scratch by its runbook, as a [post-release check](../operations/post-release-checks.md) |
 | Metrics | The time of the last success, per service and copy, written only when it succeeds, as Engram's ([ADR-0064](0064-engram-backup-with-age-to-its-own-bucket.md)) |
 
 | Alert | Fires when |

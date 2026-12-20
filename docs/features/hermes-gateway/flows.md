@@ -103,7 +103,7 @@ Failure paths (`plans.py:Gateway.on_update`, `_answer`, `_finish`;
 - If the edit of the message fails, it is logged and the answer to the button
   still goes out; the plan's state is already final (`_answer`, `_reply`).
 - A failed plan raises the `HermesGatewayPlanFailed` alert through its metrics
-  count ([Hermes gateway monitoring](../../domains/ai.md#hermes-gateway-monitoring)).
+  count ([Hermes gateway monitoring](operations.md#hermes-gateway-monitoring)).
 
 ## Direct Gmail call (`gmail_read`, `gmail_label`, …)
 
@@ -169,4 +169,4 @@ Grounded in `__main__.py:main`, `serve`; `plans.py:Gateway.__init__`, `tick`;
 (`Restart=always`, `RestartSec=10`, `ConditionPathExists` on the secrets file that
 `hermes-gateway.path` waits for). The heartbeat stops with the MCP server, so
 `HermesGatewayHeartbeatStale` (5 minutes) catches a gateway whose MCP server died
-([Hermes gateway monitoring](../../domains/ai.md#hermes-gateway-monitoring)).
+([Hermes gateway monitoring](operations.md#hermes-gateway-monitoring)).

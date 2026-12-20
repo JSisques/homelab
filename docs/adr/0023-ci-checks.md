@@ -30,7 +30,7 @@ Two rules:
 
 ## Context
 
-Branch protection needs real check names from a first CI run ([repository.md](../repository.md)).
+Branch protection needs real check names from a first CI run ([repository.md](../operations/repository.md)).
 
 ## Reasoning
 

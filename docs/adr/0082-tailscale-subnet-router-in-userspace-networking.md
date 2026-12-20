@@ -19,7 +19,7 @@
 
 ## Context
 
-ADR-0037 proposed Tailscale in its own LXC as a subnet router. Tailscale in kernel mode needs `/dev/net/tun` inside the LXC. `bpg/proxmox` can pass it through (`device_passthrough`), but Proxmox refuses it to anyone but `root@pam`: `pve-container` raises `configuring device passthrough is only allowed for root@pam` (`PVE/LXC.pm`, `check_ct_modify_config_perm`, checked on 2026-12-03). The deploy authenticates as `opentofu@pve!homelab`, so an apply that passes the device through fails, as feature flags other than `nesting` already do ([platform.md](../domains/platform.md)).
+ADR-0037 proposed Tailscale in its own LXC as a subnet router. Tailscale in kernel mode needs `/dev/net/tun` inside the LXC. `bpg/proxmox` can pass it through (`device_passthrough`), but Proxmox refuses it to anyone but `root@pam`: `pve-container` raises `configuring device passthrough is only allowed for root@pam` (`PVE/LXC.pm`, `check_ct_modify_config_perm`, checked on 2026-12-03). The deploy authenticates as `opentofu@pve!homelab`, so an apply that passes the device through fails, as feature flags other than `nesting` already do ([platform.md](../architecture/deployment.md)).
 
 In userspace networking, Tailscale needs no device and still routes TCP, UDP and ping to the LAN as a subnet router. It is slower than kernel mode, which does not matter for a fallback way in used for SSH and web interfaces.
 
@@ -36,7 +36,7 @@ ADR-0037 requires the policy file to live in Git and be pushed from it. OpenTofu
 - The owner creates the OAuth client and the auth key by hand, once, before the deploy.
 - The `/23` also covers `192.168.1.0/24`, which is not the LAN: traffic to it enters the tunnel and the policy drops it, since the owner reaches `192.168.0.0/24` only. The policy approves the `/23` for `tag:subnet-router` alone, as for the `/24`.
 - Away from home on a network that is itself `192.168.0.0/24`, that network's route wins and the homelab is not reachable through Tailscale; Tailscale warns of this for devices on Wi-Fi. Before the change, the Tailscale route won there on Windows. SSH host keys and TLS certificates still tell a foreign host apart.
-- A Linux device with `--accept-routes` uses policy routing, where Tailscale's table comes before the LAN's whatever the prefix; it keeps `--accept-routes` off at home, as Linux does by default ([Tailscale on a home device](../domains/network.md#tailscale-on-a-home-device)).
+- A Linux device with `--accept-routes` uses policy routing, where Tailscale's table comes before the LAN's whatever the prefix; it keeps `--accept-routes` off at home, as Linux does by default ([Tailscale on a home device](../operations/network.md#tailscale-on-a-home-device)).
 
 ## Alternatives rejected
 

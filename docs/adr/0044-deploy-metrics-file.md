@@ -18,7 +18,7 @@
 
 ## Context
 
-Prometheus, not the agent, alerts on a failed deploy, on a stale agent and on version drift ([ADR-0005](0005-deploy-observability.md)). It needs the agent's state on the Alloy endpoint of the `control` LXC ([platform.md](../domains/platform.md#grafana-alloy)), which serves every `*.prom` file of its textfile directory.
+Prometheus, not the agent, alerts on a failed deploy, on a stale agent and on version drift ([ADR-0005](0005-deploy-observability.md)). It needs the agent's state on the Alloy endpoint of the `control` LXC ([platform.md](../architecture/deployment.md#grafana-alloy)), which serves every `*.prom` file of its textfile directory.
 
 ## Reasoning
 

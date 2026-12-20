@@ -33,13 +33,13 @@ No GitHub or Telegram credential is ever passed. The daemon also sets `ENGRAM_PR
 
 | Workflow | When | Does |
 |----------|------|------|
-| `CI`, job `smith work container` | Every pull request and push to `main` | Lints the Dockerfile, builds it, and checks the versions and that no GitHub credential is in the image ([repository.md](../repository.md#ci-checks)) |
+| `CI`, job `smith work container` | Every pull request and push to `main` | Lints the Dockerfile, builds it, and checks the versions and that no GitHub credential is in the image ([repository.md](../operations/repository.md#ci-checks)) |
 | `CI`, job `Engram config` | The same | Saves a memory through `engram mcp` in the container, against the Engram Cloud of the job |
 | `smith work container image` | Push to `main` that changes the folder, or by hand on `main` | Pushes `ghcr.io/jsisques/smith-work-container:<tag>` with `GITHUB_TOKEN` |
 
 **The tag is the Git tree of the folder**, `git rev-parse HEAD:ai/smith/work-container`. The same files give the same tag, so the smith LXC finds the image that matches the commit it was deployed from, with no registry lookup and no file written back to the repository. A tag that exists is never pushed again, so it always names the same image.
 
-**The smith LXC pulls it through the egress proxy.** `ghcr.io` and `pkg-containers.githubusercontent.com`, where GHCR redirects layer downloads, join the permanent allowlist ([network.md](../domains/network.md#allowlists)). [ADR-0073](0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) moves them to a port of the proxy that only the LXC's Docker daemon reaches.
+**The smith LXC pulls it through the egress proxy.** `ghcr.io` and `pkg-containers.githubusercontent.com`, where GHCR redirects layer downloads, join the permanent allowlist ([network.md](../security/threat-model.md#allowlists)). [ADR-0073](0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) moves them to a port of the proxy that only the LXC's Docker daemon reaches.
 
 **Renovate** updates both `FROM` images through its `dockerfile` manager, and the three npm `ARG`s through the `customManagers:dockerfileVersions` preset, which reads the `# renovate:` comment above each one. Both are titled `fix(deps)`, or `feat(deps)!` for a major, like everything that runs on the server ([ADR-0029](0029-renovate-app-and-commit-types.md)).
 
