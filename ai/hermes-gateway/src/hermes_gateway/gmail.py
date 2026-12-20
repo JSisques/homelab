@@ -67,15 +67,15 @@ def _urlopen(method: str, url: str, headers: dict, data: bytes | None, timeout: 
         return error.code, error.read()
 
 
-def _message_ids(ids) -> list[str]:
+def check_message_ids(ids) -> list[str]:
     if not isinstance(ids, list) or not 0 < len(ids) <= MAX_MESSAGES:
         raise GmailError(f"messages must be a list of 1 to {MAX_MESSAGES} message IDs")
     for id_ in ids:
-        _message_id(id_)
+        check_message_id(id_)
     return list(ids)
 
 
-def _message_id(id_) -> str:
+def check_message_id(id_) -> str:
     if not isinstance(id_, str) or not _MESSAGE_ID.fullmatch(id_):
         raise GmailError(f"not a message ID: {id_!r}")
     return id_
@@ -227,7 +227,7 @@ class Gmail:
     def metadata(self, message_id: str) -> dict:
         """The headers, snippet and labels of one message."""
         query = {"format": "metadata", "metadataHeaders": list(_HEADERS)}
-        return self._view(self._request("GET", f"messages/{_message_id(message_id)}", query))
+        return self._view(self._request("GET", f"messages/{check_message_id(message_id)}", query))
 
     def search(self, query: str, max_results: int) -> list[dict]:
         """The newest messages matching a Gmail search, with their headers."""
@@ -240,7 +240,9 @@ class Gmail:
 
     def read(self, message_id: str) -> dict:
         """One message with its text body, cut at MAX_BODY, and its attachments' names."""
-        message = self._request("GET", f"messages/{_message_id(message_id)}", {"format": "full"})
+        message = self._request(
+            "GET", f"messages/{check_message_id(message_id)}", {"format": "full"}
+        )
         body, attachments = _body(message.get("payload", {}))
         return {**self._view(message), "body": body, "attachments": attachments}
 
@@ -263,7 +265,7 @@ class Gmail:
         return {"id": label.get("id"), "name": label.get("name")}
 
     def _change(self, ids, add: list[str], remove: list[str]) -> None:
-        body = {"ids": _message_ids(ids), "addLabelIds": add, "removeLabelIds": remove}
+        body = {"ids": check_message_ids(ids), "addLabelIds": add, "removeLabelIds": remove}
         self._request("POST", "messages/batchModify", body=body)
 
     def label(self, ids, add, remove) -> None:
@@ -283,4 +285,4 @@ class Gmail:
 
     def trash(self, message_id: str) -> None:
         """Moves one message to the trash, where Gmail keeps it 30 days. Only for approved plans."""
-        self._request("POST", f"messages/{_message_id(message_id)}/trash")
+        self._request("POST", f"messages/{check_message_id(message_id)}/trash")
