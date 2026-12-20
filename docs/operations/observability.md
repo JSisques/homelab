@@ -451,7 +451,7 @@ The Hermes Agent of the [hermes LXC](ai.md#hermes-lxc) ([ADR-0094](../adr/0094-h
 | Gateway log | The whole journal of `hermes-gateway.service`, its warnings included |
 
 
-Moved to [Admin user](../security/auth.md#admin-user).
+Moved to [Grafana admin user](../security/auth.md#grafana-admin-user).
 ### Check the Grafana acceptance criteria
 
 After a deploy of the release that adds it, from any machine on the LAN or the VPN, with `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` loaded from the `.env`. They are also listed in [post-release-checks.md](post-release-checks.md) until checked.

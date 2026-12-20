@@ -11,7 +11,7 @@
 # manages everything else. A second run changes nothing.
 #
 # Needs bash, tofu and Docker. On Windows, run it from Git Bash;
-# docs/features/deploy-agent/operations.md shows how.
+# docs/operations/local-setup.md#bootstrap shows how.
 
 set -euo pipefail
 

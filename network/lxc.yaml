@@ -13,7 +13,7 @@ all:
       cores: 1
       memory: 512
       disk: 8
-      # Read by AdGuard Home (docs/security/auth.md#admin-user-1).
+      # Read by AdGuard Home (docs/security/auth.md#adguard-home-admin-user).
       secrets:
         - ADGUARD_ADMIN_PASSWORD_HASH
     # The replica, kept a copy of the primary by adguard-home-sync.
@@ -24,7 +24,7 @@ all:
       memory: 512
       disk: 8
       # Read by AdGuard Home, and the password also by adguard-home-sync
-      # (docs/security/auth.md#admin-user-1).
+      # (docs/security/auth.md#adguard-home-admin-user).
       secrets:
         - ADGUARD_ADMIN_PASSWORD
         - ADGUARD_ADMIN_PASSWORD_HASH

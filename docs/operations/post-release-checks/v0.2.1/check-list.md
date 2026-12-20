@@ -194,7 +194,7 @@ Details: [domains/monitoring.md](../../observability.md#check-the-alertmanager-a
 
 ### Grafana ([#88](https://github.com/JSisques/homelab/issues/88))
 
-Before the release is deployed, `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` must be in the `.env` of the control LXC, or the deploy fails ([Admin password](../../../security/auth.md#admin-user)). Run the commands with it loaded:
+Before the release is deployed, `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` must be in the `.env` of the control LXC, or the deploy fails ([Admin password](../../../security/auth.md#grafana-admin-user)). Run the commands with it loaded:
 
 ```bash
 set -a; . ./.env; set +a

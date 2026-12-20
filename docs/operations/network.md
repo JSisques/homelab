@@ -3,7 +3,7 @@ title: Network
 owner: TBD
 sources:
   - network/**
-verified: 4fbc7a3
+verified: 36a6566
 status: current
 ---
 
@@ -22,7 +22,7 @@ Defined in [`network/lxc.yaml`](../../network/lxc.yaml) and created, like every 
 | Address, VMID | `192.168.0.203`, CT `203` | `192.168.0.204`, CT `204` | [ADR-0060](../adr/0060-adguard-home-replicas-configured-from-git.md) |
 | CPU, memory, disk | 1 core, 512 MiB, 8 GB | 1 core, 512 MiB, 8 GB | [ADR-0060](../adr/0060-adguard-home-replicas-configured-from-git.md) |
 | Tags | `lxc`, `network` | `lxc`, `network` | [container settings](../architecture/deployment.md#container-settings) |
-| Secrets | `ADGUARD_ADMIN_PASSWORD_HASH` | `ADGUARD_ADMIN_PASSWORD`, `ADGUARD_ADMIN_PASSWORD_HASH` | [Admin user](../security/auth.md#admin-user-1), [ADR-0034](../adr/0034-per-lxc-secrets.md) |
+| Secrets | `ADGUARD_ADMIN_PASSWORD_HASH` | `ADGUARD_ADMIN_PASSWORD`, `ADGUARD_ADMIN_PASSWORD_HASH` | [AdGuard Home admin user](../security/auth.md#adguard-home-admin-user), [ADR-0034](../adr/0034-per-lxc-secrets.md) |
 | Services | `adguard-home` | `adguard-home`, `adguard-home-sync` | |
 
 The `adguard_home_lxcs` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining both at those addresses and VMIDs, with 1 core, 512 MiB and 8 GB each.
@@ -54,7 +54,7 @@ Answers DNS for the LAN: names under `homelab.jsisques.net` from its own records
 
 ### Configuration
 
-[`network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2`](../../network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2) holds only the settings this repository decides; AdGuard Home fills in its defaults for the rest. The deploy renders it with the inventories, which give it the rewrites of the [routes](network.md#routes) of the shared Traefik, and writes it as `AdGuardHome.yaml`. On every start of the primary, the container copies it to its writable configuration, in the named volume `services_adguard-home-conf`, with the [password hash](../security/auth.md#admin-user-1) in place of `@ADGUARD_ADMIN_PASSWORD_HASH@`. AdGuard Home then rewrites that copy, never the file from Git.
+[`network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2`](../../network/adguard-home-1/adguard-home/AdGuardHome.yaml.j2) holds only the settings this repository decides; AdGuard Home fills in its defaults for the rest. The deploy renders it with the inventories, which give it the rewrites of the [routes](network.md#routes) of the shared Traefik, and writes it as `AdGuardHome.yaml`. On every start of the primary, the container copies it to its writable configuration, in the named volume `services_adguard-home-conf`, with the [password hash](../security/auth.md#adguard-home-admin-user) in place of `@ADGUARD_ADMIN_PASSWORD_HASH@`. AdGuard Home then rewrites that copy, never the file from Git.
 
 **Git wins.** A change made in the web interface of the primary reaches the replica through [sync](network.md#replica), and lasts until the primary restarts. To keep it, commit it to that file, or to the [routes](network.md#routes) for a name behind the shared Traefik; the deploy recreates the primary, and the replica follows within 5 minutes.
 
@@ -98,7 +98,7 @@ ssh root@192.168.0.200 'pct exec 204 -- sh -c "cd /opt/services && docker compos
 ```
 
 
-Moved to [Admin user](../security/auth.md#admin-user-1).
+Moved to [AdGuard Home admin user](../security/auth.md#adguard-home-admin-user).
 ### Point the LAN at the replicas
 
 A manual step on the router, outside the repository. Redo it if the router is replaced.
@@ -352,7 +352,7 @@ The [`wireguard` role](../../platform/roles/wireguard/tasks/main.yaml) installs 
 The `wireguard_lxc` run of the `OpenTofu` CI check fails if `network/lxc.yaml` stops defining it at that address and VMID, with 1 core, 512 MiB and 8 GB, if any other LXC takes CT `209` or `192.168.0.209`, or if the `secrets` of the inventories do not give `WIREGUARD_PRIVATE_KEY` and `CLOUDFLARE_DDNS_API_TOKEN` to `wireguard` alone, or give it the certificates' `CLOUDFLARE_DNS_API_TOKEN` ([ADR-0023](../adr/0023-ci-checks.md)). The `Python` CI check runs [`peers_check.py`](../../network/wireguard/peers_check.py) on the peers: it fails if two peers share a public key or a tunnel address (`10.10.0.2` and `10.10.0.2/32` count as the same), and fails closed on a missing or malformed peer list. It also runs the tests of the [dynamic DNS](network.md#dynamic-dns) updater, against a fake Cloudflare API.
 
 
-Moved to [Firewall](../security/threat-model.md#firewall-1).
+Moved to [WireGuard firewall](../security/threat-model.md#wireguard-firewall).
 ### Create the server key
 
 Once, before the first deploy. Any machine with Docker:

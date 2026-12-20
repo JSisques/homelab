@@ -5,7 +5,7 @@ sources:
   - control/**
   - platform/host/**
   - scripts/**
-verified: 4fbc7a3
+verified: 36a6566
 status: current
 ---
 
@@ -209,7 +209,7 @@ Ansible configures the installed host instead of the community `post-pve-install
 | NAS mounted | The SMB share `homelab` on `192.168.0.111` ([ADR-0022](../adr/0022-ip-addressing-plan.md)) is added as the Proxmox storage `nas`, with content `backup`. Proxmox mounts it at `/mnt/pve/nas` and mounts it again after every boot. The password is kept in `/etc/pve/priv/storage/nas.pw`, readable only by `root`, and never in the repository |
 | LXC template downloaded | `debian-13-standard_13.6-1_amd64.tar.zst` ([ADR-0028](../adr/0028-bpg-provider-and-debian-13.md)) is downloaded to the `local` storage with `pveam`, which checks it against the signed Proxmox index. It runs only while the template is missing. See [LXC base module](../architecture/deployment.md#lxc-base-module) |
 | WireGuard module loaded | `/etc/modules-load.d/wireguard.conf` loads the `wireguard` kernel module at every boot, and the run loads it now if it is not loaded yet: the `wireguard` LXC needs it and, unprivileged, cannot load it itself ([WireGuard](network.md#wireguard), [ADR-0083](../adr/0083-admin-wireguard-vpn-configured-from-git.md)) |
-| Datacenter firewall on | `pvesh set /cluster/firewall/options --enable 1 --policy_in ACCEPT --policy_out ACCEPT`, and the host's own firewall off, with `pvesh set /nodes/pve/firewall/options --enable 0`, each only when it differs. Only an LXC that declares a [firewall](../security/threat-model.md#firewall) is filtered ([ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md)) |
+| Datacenter firewall on | `pvesh set /cluster/firewall/options --enable 1 --policy_in ACCEPT --policy_out ACCEPT`, and the host's own firewall off, with `pvesh set /nodes/pve/firewall/options --enable 0`, each only when it differs. Only an LXC that declares a [firewall](../security/threat-model.md#lxc-firewall) is filtered ([ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md)) |
 
 ### `.env` keys
 

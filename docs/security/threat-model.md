@@ -8,13 +8,13 @@ sources:
   - platform/lxc/**
   - network/lxc.yaml
   - ai/lxc.yaml
-verified: 4fbc7a3
+verified: 36a6566
 status: current
 ---
 
 # Threat model
 
-## Egress
+## smith egress
 
 Everything smith fetches goes through the [egress proxy](threat-model.md#egress-proxy), so only domains on its allowlists are reached. The base role sets it up from `egress_proxy` and `static_hosts` in `ai/lxc.yaml`, before it installs any package:
 
@@ -37,11 +37,11 @@ A daemon that cannot add it fails to start, and `smith-daemon.service` starts af
 
 The `Squid config` CI check applies the same tasks to a Debian 13 container at smith's address, takes its DNS away, and fails unless apt still fetches Docker, Alloy and Debian's own packages through the proxy, a second run changes nothing, and containers get the proxy by address. It then installs Docker there and fails unless the daemon uses the registry port, has the rule, and pulls a GHCR image, and a container it runs is denied GHCR on `3128` and refused on `3129` ([repository.md](../operations/repository.md)).
 
-## Egress
+## Hermes egress
 
-Its only way to the internet is the [egress proxy](threat-model.md#egress-proxy), set up by the base role as for [smith](threat-model.md#egress), from `egress_proxy` in `ai/lxc.yaml`. The proxy gives hermes an allowlist of its own: the OpenAI API, the Telegram Bot API, the packages of the LXC, the Proxmox Backup client repository and the S3 bucket of the backups, and on the registry port, GHCR, for its image. Its browser has a port of its own, the browse port, with another list ([Code and browser](../operations/ai.md#hermes-code-and-browser)). smith's hosts are not on it, nor hermes's on smith's, so neither can reach the other's services ([ADR-0094](../adr/0094-hermes-personal-assistant.md)). The Hermes container gets the proxy by address in [`compose.yaml.j2`](../../ai/hermes/compose.yaml.j2), and Telegram's fallback addresses, found over DNS-over-HTTPS, are turned off. Its Hindsight memory needs nothing more: its models and database are in the image, and its model calls go to the OpenAI API Hermes already reaches.
+Its only way to the internet is the [egress proxy](threat-model.md#egress-proxy), set up by the base role as for [smith](threat-model.md#smith-egress), from `egress_proxy` in `ai/lxc.yaml`. The proxy gives hermes an allowlist of its own: the OpenAI API, the Telegram Bot API, the packages of the LXC, the Proxmox Backup client repository and the S3 bucket of the backups, and on the registry port, GHCR, for its image. Its browser has a port of its own, the browse port, with another list ([Code and browser](../operations/ai.md#hermes-code-and-browser)). smith's hosts are not on it, nor hermes's on smith's, so neither can reach the other's services ([ADR-0094](../adr/0094-hermes-personal-assistant.md)). The Hermes container gets the proxy by address in [`compose.yaml.j2`](../../ai/hermes/compose.yaml.j2), and Telegram's fallback addresses, found over DNS-over-HTTPS, are turned off. Its Hindsight memory needs nothing more: its models and database are in the image, and its model calls go to the OpenAI API Hermes already reaches.
 
-## Firewall
+## LXC firewall
 
 An LXC that sets `firewall` in its `lxc.yaml` goes through the Proxmox firewall, written by OpenTofu with the LXC base module ([ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md)). Its rules are applied on the host, where root in the container cannot change them. Every rule is TCP, and replies to an accepted connection are always let through.
 
@@ -62,7 +62,7 @@ A container's firewall works only while the datacenter firewall is on. `root` tu
 
 Turning a firewall on or off for an existing LXC reboots it once: `bpg/proxmox` reboots a container after any change to its interface.
 
-## Firewall
+## WireGuard firewall
 
 The role enables IPv4 forwarding (`/etc/sysctl.d/99-wireguard-forwarding.conf`) and loads [`wireguard.nft`](../../platform/roles/wireguard/files/wireguard.nft), a table of its own, `inet wireguard`:
 
@@ -113,7 +113,7 @@ A host in one client's list is never allowed to another ([ADR-0094](../adr/0094-
 | `opencode.ai` | OpenCode's own service. Added for the OpenCode Go endpoint ([#139](https://github.com/JSisques/homelab/issues/139)), which smith no longer uses ([ADR-0069](../adr/0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)). Removed once the [access log](threat-model.md#access-log) shows OpenCode 2 never reaches it |
 | `registry.npmjs.org` | npm packages, including those OpenCode downloads for its providers |
 | `api.telegram.org` | The [notifications](../features/smith-daemon/operations.md#notifications) smith's daemon sends the owner. The work container can reach it too, with no token of its own ([ADR-0071](../adr/0071-smith-notifies-on-telegram-and-logs-json-by-issue.md)) |
-| `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `smith` LXC itself, over HTTPS: Debian, Docker and Grafana Alloy, as the platform base role installs them ([Egress](threat-model.md#egress), [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md)) |
+| `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `smith` LXC itself, over HTTPS: Debian, Docker and Grafana Alloy, as the platform base role installs them ([smith egress](threat-model.md#smith-egress), [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md)) |
 
 The permanent list of `hermes`:
 
@@ -133,7 +133,7 @@ The permanent list of `hermes-gateway`, which has no temporary list: nothing is 
 | `deb.debian.org`, `download.docker.com`, `apt.grafana.com` | The packages of the `hermes-gateway` LXC itself, as for `hermes` |
 | `download.proxmox.com`, `enterprise.proxmox.com`, `jsisques-homelab-service-backup.s3.eu-south-2.amazonaws.com` | Its daily service backups, as for `hermes` ([ADR-0099](../adr/0099-service-data-backups.md)) |
 
-The registry lists, the `registry_allowlist` of each `squid_client_lists` entry, are written into `squid.conf` and tunneled only on the registry port, `3129`. Only the Docker daemon of each LXC uses that port; a rule of the LXC resets its containers' connections to it ([Egress](threat-model.md#egress)). Port `3128` denies these hosts, even when the approval bot adds them to a temporary list ([ADR-0073](../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)):
+The registry lists, the `registry_allowlist` of each `squid_client_lists` entry, are written into `squid.conf` and tunneled only on the registry port, `3129`. Only the Docker daemon of each LXC uses that port; a rule of the LXC resets its containers' connections to it ([smith egress](threat-model.md#smith-egress)). Port `3128` denies these hosts, even when the approval bot adds them to a temporary list ([ADR-0073](../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md)):
 
 | Client | Domain | For |
 |--------|--------|-----|

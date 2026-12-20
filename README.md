@@ -11,14 +11,14 @@ Latest release: [v0.4.1](CHANGELOG.md). An agent inside the LAN applies every re
 
 Each domain is a folder at the repository root, and each LXC in it is declared in `<domain>/lxc.yaml`.
 
-| Domain | LXC (IP) | What it does | Since |
-|--------|----------|--------------|-------|
-| [`platform`](docs/architecture/deployment.md) | Proxmox host (`.200`) | Unattended host install from an `answer.toml` ISO, host configuration, NAS mount, Saturday 04:00 reboot window, and the base every LXC gets: Docker, Grafana Alloy, its own secrets | v0.1.0 |
-| [`control`](docs/features/deploy-agent/operations.md) | `control` (`.201`) | The deploy agent: polls GitHub every 5 minutes and applies each new release with OpenTofu and Ansible | v0.1.0 |
-| [`monitoring`](docs/operations/observability.md) | `monitoring` (`.202`) | Prometheus, Alertmanager to Telegram, Grafana, Loki (30 days), blackbox exporter, and a dead man's switch heartbeat to healthchecks.io | v0.2.0 |
-| [`network`](docs/operations/network.md) | `adguard-home-1` (`.203`), `adguard-home-2` (`.204`), `egress-proxy` (`.206`) | Two AdGuard Home replicas for `homelab.jsisques.net`, and a Squid egress proxy with an approval bot for temporary domains | v0.3.0 |
-| [`network`](docs/operations/network.md) | `tailscale` (`.208`), `wireguard` (`.209`), `traefik` (`.210`) | The ways in: a Tailscale subnet router with its policy and split DNS from Git, and an admin WireGuard VPN at `vpn.jsisques.net`, kept at the home's public IP. A shared Traefik with a wildcard certificate serves every service by name, and the homepage at `homelab.jsisques.net` | v0.4.0 |
-| [`ai`](docs/operations/ai.md) | `engram` (`.205`), `smith` (`.207`) | Engram Cloud with Postgres, its own TLS and a daily encrypted backup to S3; smith, the issue-to-pull-request agent, behind a Proxmox firewall | v0.3.0 |
+| Domain | LXC (IP) | What it does | Documented in | Since |
+|--------|----------|--------------|---------------|-------|
+| `platform` | Proxmox host (`.200`) | Unattended host install from an `answer.toml` ISO, host configuration, NAS mount, Saturday 04:00 reboot window, and the base every LXC gets: Docker, Grafana Alloy, its own secrets | [architecture/deployment.md](docs/architecture/deployment.md) | v0.1.0 |
+| `control` | `control` (`.201`) | The deploy agent: polls GitHub every 5 minutes and applies each new release with OpenTofu and Ansible | [features/deploy-agent/operations.md](docs/features/deploy-agent/operations.md) | v0.1.0 |
+| `monitoring` | `monitoring` (`.202`) | Prometheus, Alertmanager to Telegram, Grafana, Loki (30 days), blackbox exporter, and a dead man's switch heartbeat to healthchecks.io | [operations/observability.md](docs/operations/observability.md) | v0.2.0 |
+| `network` | `adguard-home-1` (`.203`), `adguard-home-2` (`.204`), `egress-proxy` (`.206`) | Two AdGuard Home replicas for `homelab.jsisques.net`, and a Squid egress proxy with an approval bot for temporary domains | [operations/network.md](docs/operations/network.md) | v0.3.0 |
+| `network` | `tailscale` (`.208`), `wireguard` (`.209`), `traefik` (`.210`) | The ways in: a Tailscale subnet router with its policy and split DNS from Git, and an admin WireGuard VPN at `vpn.jsisques.net`, kept at the home's public IP. A shared Traefik with a wildcard certificate serves every service by name, and the homepage at `homelab.jsisques.net` | [operations/network.md](docs/operations/network.md) | v0.4.0 |
+| `ai` | `engram` (`.205`), `smith` (`.207`) | Engram Cloud with Postgres, its own TLS and a daily encrypted backup to S3; smith, the issue-to-pull-request agent, behind a Proxmox firewall | [operations/ai.md](docs/operations/ai.md) | v0.3.0 |
 
 The rest of the catalog (`media`, `tools`, `automation`, `storage` and `games`) is planned in [docs/architecture/c4-containers.md](docs/architecture/c4-containers.md) and not built yet.
 

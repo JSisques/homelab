@@ -213,13 +213,13 @@ OpenTofu builds the container from the first five keys and `firewall`; all but `
 - `firewall` is not the shape below, a rule's address is not an IPv4 address or network, or its port is not a number from 1 to 65535.
 
 
-Moved to [Firewall](../security/threat-model.md#firewall).
+Moved to [LXC firewall](../security/threat-model.md#lxc-firewall).
 ### Container settings
 
 | Setting | Value | Decided by |
 |---------|-------|------------|
 | Template | `local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst`, the latest Debian 13 template on 2026-11-29, downloaded by [Configure the host](../operations/local-setup.md#configure-the-host) | [ADR-0028](../adr/0028-bpg-provider-and-debian-13.md) |
-| Network | `eth0` on `vmbr0`, the address from `lxc.yaml` with `/24`, gateway `192.168.0.1`. Through the Proxmox firewall only when `lxc.yaml` sets `firewall` ([Firewall](../security/threat-model.md#firewall)) | [ADR-0022](../adr/0022-ip-addressing-plan.md), [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Network | `eth0` on `vmbr0`, the address from `lxc.yaml` with `/24`, gateway `192.168.0.1`. Through the Proxmox firewall only when `lxc.yaml` sets `firewall` ([LXC firewall](../security/threat-model.md#lxc-firewall)) | [ADR-0022](../adr/0022-ip-addressing-plan.md), [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Disk | `disk` GB from `lxc.yaml`, 8 when unset, on `local-lvm`. A larger value grows the disk in place. A smaller one is also planned in place, but Proxmox cannot shrink a disk, so the deploy agent refuses the plan and marks the release as failed ([ADR-0051](../adr/0051-plan-guard-refuses-a-disk-shrink.md)) | |
 | Privileges | Unprivileged | |
 | Features | `nesting`, which Docker needs in an unprivileged container. The only feature flag a token other than `root@pam` may set, and only through `VM.Allocate` | |
@@ -333,7 +333,7 @@ Every LXC gets the same base from one Ansible role ([ADR-0017](../adr/0017-platf
 | [`platform/roles/tailscale/tasks/main.yaml`](../../platform/roles/tailscale/tasks/main.yaml) | The `tailscale` role, listed only by `tailscale`: tailscaled from Tailscale's official repository, in userspace networking, the tailnet join once with `TAILSCALE_AUTH_KEY` and the advertised LAN routes ([Tailscale](../operations/network.md#tailscale)) |
 | [`platform/roles/wireguard/tasks/main.yaml`](../../platform/roles/wireguard/tasks/main.yaml) | The `wireguard` role, listed only by `wireguard`: kernel WireGuard with `wg0` and its peers from `network/lxc.yaml`, the server key from `WIREGUARD_PRIVATE_KEY`, and the forwarding and nftables rules that let the peers reach `192.168.0.0/24` only, and the timer that keeps `vpn.jsisques.net` at the home's public IP ([WireGuard](../operations/network.md#wireguard), [Dynamic DNS](../operations/network.md#dynamic-dns)) |
 | [`platform/roles/base/tasks/main.yaml`](../../platform/roles/base/tasks/main.yaml) | The role |
-| [`platform/roles/base/tasks/egress.yaml`](../../platform/roles/base/tasks/egress.yaml) | Only for an LXC whose inventory sets `egress_proxy`, as `smith`: its way out through the egress proxy ([Egress](../security/threat-model.md#egress)) |
+| [`platform/roles/base/tasks/egress.yaml`](../../platform/roles/base/tasks/egress.yaml) | Only for an LXC whose inventory sets `egress_proxy`, as `smith`: its way out through the egress proxy ([smith egress](../security/threat-model.md#smith-egress)) |
 | [`platform/roles/base/defaults/main.yaml`](../../platform/roles/base/defaults/main.yaml) | The proxy addresses and the environment `platform/base.yaml` gives every task, empty for an LXC without `egress_proxy` |
 | [`platform/roles/base/handlers/main.yaml`](../../platform/roles/base/handlers/main.yaml) | Restarts Docker when `daemon.json` changes |
 | [`platform/roles/base/files/container-metrics.sh`](../../platform/roles/base/files/container-metrics.sh) | Writes the [container state](deployment.md#container-state) to `containers.prom`, installed as `/usr/local/sbin/container-metrics` |
@@ -350,7 +350,7 @@ Ansible reaches each container through the host ([ADR-0038](../adr/0038-ansible-
 | Change | How |
 |--------|-----|
 | Python | Installed first, with a raw command, if the template lacks it; every other task needs it |
-| Egress proxy | Only with `egress_proxy` in the inventory, before any package: `/etc/hosts`, apt over HTTPS through the proxy, and the proxy for Docker and its containers ([Egress](../security/threat-model.md#egress), [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md)). The run fails unless `docker info` reports the proxy, and restarts Docker while it reports another |
+| Egress proxy | Only with `egress_proxy` in the inventory, before any package: `/etc/hosts`, apt over HTTPS through the proxy, and the proxy for Docker and its containers ([smith egress](../security/threat-model.md#smith-egress), [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md)). The run fails unless `docker info` reports the proxy, and restarts Docker while it reports another |
 | Debian 13 only | The run stops before any change on any other distribution or release |
 | Time zone | `Europe/Madrid`, the same as the host |
 | Docker repository | `https://download.docker.com/linux/debian`, `trixie`, `stable`. Its key is downloaded and checked against a pinned SHA-256; fingerprint `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`. If Docker replaces the key, the run fails until the checksum in the role is updated |

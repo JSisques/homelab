@@ -4,7 +4,7 @@ owner: TBD
 sources:
   - network/**
   - monitoring/**
-verified: 4fbc7a3
+verified: 36a6566
 status: current
 ---
 
@@ -24,7 +24,7 @@ flowchart LR
   WGF -- "server-side firewall" --> GAMES["games LXCs only"]
 ```
 
-## Admin user
+## Grafana admin user
 
 `GRAFANA_ADMIN_USER`, the name of the admin user (the owner's, `jsisques`), and `GRAFANA_ADMIN_PASSWORD`, its password, are secrets of the `monitoring` LXC ([ADR-0034](../adr/0034-per-lxc-secrets.md)), declared in [`monitoring/lxc.yaml`](../../monitoring/lxc.yaml). Compose passes them to the container with `env_file`, and `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD` read them with `$__env{GRAFANA_ADMIN_USER}` and `$__env{GRAFANA_ADMIN_PASSWORD}`, so each value is used as it is, `$`, `#` and quotes included. Like every service that reads `/opt/services/.secrets`, the container also receives the other secrets of the LXC.
 
@@ -36,7 +36,7 @@ Both must be in the `.env` of the control LXC, `/etc/deploy-agent/.env`, before 
 ssh root@192.168.0.200 "pct exec 202 -- docker exec services-grafana-1 grafana cli admin reset-admin-password '<new password>'"
 ```
 
-## Admin user
+## AdGuard Home admin user
 
 `admin` on both replicas. AdGuard Home reads only a bcrypt hash of its password; `adguard-home-sync` logs in with the password itself. Both are keys of the `.env`, and must match:
 

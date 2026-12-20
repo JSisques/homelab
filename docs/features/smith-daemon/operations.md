@@ -20,14 +20,14 @@ Where smith, the issue-to-pull-request agent, runs ([ADR-0058](../../adr/0058-sm
 | CPU, memory, disk | 2 cores, 4096 MiB, 32 GB | [ADR-0065](../../adr/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Tags | `lxc`, `ai` | [container settings](../../architecture/deployment.md#container-settings) |
 | Software | Docker and Alloy, from the [platform base role](../../architecture/deployment.md#platform-base-role) | [ADR-0017](../../adr/0017-platform-includes-the-host.md) |
-| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128` and its registry port `3129`, Engram Cloud, `192.168.0.205:443`, and Loki. No DNS ([Firewall](../../security/threat-model.md#firewall)) | [ADR-0032](../../adr/0032-hermes-network-egress.md), [ADR-0065](../../adr/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0073](../../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) |
+| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128` and its registry port `3129`, Engram Cloud, `192.168.0.205:443`, and Loki. No DNS ([LXC firewall](../../security/threat-model.md#lxc-firewall)) | [ADR-0032](../../adr/0032-hermes-network-egress.md), [ADR-0065](../../adr/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0073](../../adr/0073-smith-ghcr-only-through-a-registry-port-of-the-docker-daemon.md) |
 | `/etc/hosts` | `egress-proxy.homelab.jsisques.net` and `engram.homelab.jsisques.net`, in a block marked `homelab: names reached with no DNS` | [ADR-0065](../../adr/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../../adr/0038-ansible-reaches-lxc-through-the-host.md) |
 
 The `smith_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy and Engram Cloud. It also checks [its credentials](../../security/data-classification.md#smith-credentials).
 
 
-Moved to [Egress](../../security/threat-model.md#egress).
+Moved to [smith egress](../../security/threat-model.md#smith-egress).
 
 Moved to [smith credentials](../../security/data-classification.md#smith-credentials).
 ## Work container image
@@ -60,7 +60,7 @@ What each run passes:
 | `ENGRAM_CLOUD_TOKEN` | `SMITH_ENGRAM_TOKEN` |
 | `ENGRAM_PROJECT` | The Engram project of the repository, one granted to smith in [Managed users](../../operations/ai.md#managed-users): `skills`, `portfolio` or `agent-radar`. Without it, memories stay in the container and are lost with it |
 
-The container also needs `--add-host engram.homelab.jsisques.net:192.168.0.205`, since it has no DNS; root's Docker CLI gives it the proxy by address ([Egress](../../security/threat-model.md#egress)). The LXC's Docker daemon pulls the image through the egress proxy's registry port, from `ghcr.io` and `pkg-containers.githubusercontent.com`, which the container itself cannot reach ([Egress](../../security/threat-model.md#egress), [network.md](../../security/threat-model.md#allowlists)).
+The container also needs `--add-host engram.homelab.jsisques.net:192.168.0.205`, since it has no DNS; root's Docker CLI gives it the proxy by address ([smith egress](../../security/threat-model.md#smith-egress)). The LXC's Docker daemon pulls the image through the egress proxy's registry port, from `ghcr.io` and `pkg-containers.githubusercontent.com`, which the container itself cannot reach ([smith egress](../../security/threat-model.md#smith-egress), [network.md](../../security/threat-model.md#allowlists)).
 
 The `smith work container` CI check builds the image and fails if a version is not the pinned one, an OpenCode build other than `@opencode/cli-linux-x64` is in it, CodeGraph cannot load one of its grammars, an agent is set to another model than `opencode.json` gives it, a run of the orchestrator does not reach `claude-agent`'s Opus, an MCP server other than Engram's, CodeGraph's and Playwright's is configured or one of them does not connect, the browser does not read a page on `localhost`, is not refused another host, or lets a page's request or a redirect reach it or the egress proxy, a plugin other than the four is loaded, a `.engram/` in the clone reaches Engram, native review is off, gentle-ai's telemetry is on, a run on a clone does not start from a new index or leaves one, a failed run on a clone does not end with the usage line of its session, or a GitHub credential is in it. The `Engram config` check saves a memory through `engram mcp` in it, and fails unless it reaches the granted project attributed to smith, and a project not granted is refused ([repository.md](../../operations/repository.md#ci-checks)).
 

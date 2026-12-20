@@ -27,7 +27,7 @@ Engram Cloud, its Postgres and a Traefik of its own, in one Compose project: [`a
 | Tags | `lxc`, `ai` | [container settings](../architecture/deployment.md#container-settings) |
 | Name | `engram.homelab.jsisques.net`, resolved only by AdGuard Home | [ADR-0056](../adr/0056-internal-domain-and-tls.md), [network.md](network.md#records) |
 | Published port | `443`, Traefik's. Nothing else | [ADR-0057](../adr/0057-engram-cloud-lxc-tls-and-backup.md) |
-| Firewall | Proxmox's: inbound only `443` from `192.168.0.0/24`, smith included, and Prometheus scraping Alloy. Outbound open ([Firewall](../security/threat-model.md#firewall)) | [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md) |
+| Firewall | Proxmox's: inbound only `443` from `192.168.0.0/24`, smith included, and Prometheus scraping Alloy. Outbound open ([LXC firewall](../security/threat-model.md#lxc-firewall)) | [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md) |
 | Backup | Every day at `03:30`, encrypted with age, to `s3://jsisques-homelab-engram-backup` ([Backup](ai.md#backup)) | [ADR-0057](../adr/0057-engram-cloud-lxc-tls-and-backup.md), [ADR-0064](../adr/0064-engram-backup-with-age-to-its-own-bucket.md) |
 
 | Service | Image | Listens on | CPU, memory limit |
@@ -294,14 +294,14 @@ Where Hermes, the owner's personal assistant, runs: [Hermes Agent](https://githu
 | CPU, memory, disk | 2 cores, 6144 MiB, 32 GB. The Hermes container is capped at 5G: Hermes, and its Hindsight daemon with its models and database. The browser at 1G, and the sandbox at 1 GiB: their limits add up to more than the LXC, which their real use, a few hundred MB while idle, leaves room for | [ADR-0094](../adr/0094-hermes-personal-assistant.md) |
 | Tags | `lxc`, `ai` | [container settings](../architecture/deployment.md#container-settings) |
 | Software | Docker and Alloy, from the [platform base role](../architecture/deployment.md#platform-base-role); the image `ghcr.io/jsisques/hermes`, built in CI from [`ai/hermes/image/`](../../ai/hermes/image/Dockerfile) on `nousresearch/hermes-agent:v1.0.4`, the `stable` tag on 2026-12-16, pinned by digest ([Hermes image](ai.md#hermes-image)) | [ADR-0094](../adr/0094-hermes-personal-assistant.md) |
-| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, its registry port `3129` and its browse port `3130`, Proxmox Backup Server, `192.168.0.211:8007`, the MCP server of [hermes-gateway](../features/hermes-gateway/operations.md#hermes-gateway), `192.168.0.213:8000`, and Loki. No DNS ([Firewall](../security/threat-model.md#firewall)) | [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0099](../adr/0099-service-data-backups.md), [ADR-0094](../adr/0094-hermes-personal-assistant.md) |
+| Firewall | Proxmox's: nothing inbound but Prometheus; outbound only the egress proxy, `192.168.0.206:3128`, its registry port `3129` and its browse port `3130`, Proxmox Backup Server, `192.168.0.211:8007`, the MCP server of [hermes-gateway](../features/hermes-gateway/operations.md#hermes-gateway), `192.168.0.213:8000`, and Loki. No DNS ([LXC firewall](../security/threat-model.md#lxc-firewall)) | [ADR-0065](../adr/0065-smith-lxc-and-the-proxmox-firewall.md), [ADR-0099](../adr/0099-service-data-backups.md), [ADR-0094](../adr/0094-hermes-personal-assistant.md) |
 | Data | `/var/lib/hermes`, mounted as `/opt/data`: sessions, memory, Hindsight's database, logs. Backed up every day ([Backup](ai.md#hermes-backup)) | [ADR-0099](../adr/0099-service-data-backups.md) |
 | Configured by | Ansible through the host, with `pct exec`: no network needed | [ADR-0038](../adr/0038-ansible-reaches-lxc-through-the-host.md) |
 
 The `hermes_lxc` run of the `OpenTofu` CI check fails if `ai/lxc.yaml` stops defining it at that address and VMID, with that size, or lets it reach anything but the proxy's three ports, Proxmox Backup Server and the gateway's MCP server. It also checks [its keys](../security/data-classification.md#hermes-secrets).
 
 
-Moved to [Egress](../security/threat-model.md#egress-1).
+Moved to [Hermes egress](../security/threat-model.md#hermes-egress).
 ### Hermes configuration
 
 The Compose project is [`ai/hermes/`](../../ai/hermes), deployed by [`platform/services.yaml`](../../platform/services.yaml). Its configuration and identity come from Git, mounted read-only over the data folder, so neither Hermes nor an instruction it reads can change them:
