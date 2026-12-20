@@ -1,3 +1,11 @@
+---
+title: "ADR-0014: Dependency updates with Renovate"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0014: Dependency updates with Renovate
 
 - **Status:** Accepted

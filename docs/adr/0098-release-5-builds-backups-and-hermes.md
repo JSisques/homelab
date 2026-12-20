@@ -1,3 +1,11 @@
+---
+title: "ADR-0098: Release 5 builds the backups of service data and of the NAS, then Hermes"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0098: Release 5 builds the backups of service data and of the NAS, then Hermes
 
 - **Status:** Accepted. Amends [ADR-0012](0012-rollout-order.md)

@@ -1,3 +1,11 @@
+---
+title: "ADR-0049: A timer in every LXC publishes container state as a textfile metric"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0049: A timer in every LXC publishes container state as a textfile metric
 
 - **Status:** Accepted

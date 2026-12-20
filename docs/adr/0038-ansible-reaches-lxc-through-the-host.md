@@ -1,3 +1,11 @@
+---
+title: "ADR-0038: Ansible reaches every LXC through the Proxmox host, with `pct exec`"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0038: Ansible reaches every LXC through the Proxmox host, with `pct exec`
 
 - **Status:** Accepted

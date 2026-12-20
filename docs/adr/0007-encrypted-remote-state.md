@@ -1,3 +1,11 @@
+---
+title: "ADR-0007: Encrypted remote infrastructure state"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0007: Encrypted remote infrastructure state
 
 - **Status:** Accepted, including OpenTofu (confirmed 2026-11-27). Bucket provider resolved by [ADR-0018](0018-state-bucket-on-aws-s3.md)

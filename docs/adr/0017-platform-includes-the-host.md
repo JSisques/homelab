@@ -1,3 +1,11 @@
+---
+title: "ADR-0017: `platform/` includes the Proxmox host"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0017: `platform/` includes the Proxmox host
 
 - **Status:** Accepted

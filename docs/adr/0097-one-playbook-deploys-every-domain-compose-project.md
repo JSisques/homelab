@@ -1,3 +1,11 @@
+---
+title: "ADR-0097: One shared playbook deploys the Compose project of every LXC"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0097: One shared playbook deploys the Compose project of every LXC
 
 - **Status:** Accepted (**In the LXC** decision superseded by [ADR-0050](0050-services-recreated-by-folder-compose-every-run-removed-files-deleted.md))

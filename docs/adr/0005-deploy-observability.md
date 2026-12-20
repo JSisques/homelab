@@ -1,3 +1,11 @@
+---
+title: "ADR-0005: Deployment observability and dead man's switch"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0005: Deployment observability and dead man's switch
 
 - **Status:** Accepted

@@ -1,3 +1,11 @@
+---
+title: "ADR-0016: Host reboot maintenance window"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0016: Host reboot maintenance window
 
 - **Status:** Accepted. Amended by [ADR-0085](0085-dns-while-the-host-is-down.md): no DNS during planned reboots is accepted, and the router is a manual fallback when the host fails

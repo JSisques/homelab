@@ -1,3 +1,11 @@
+---
+title: "ADR-0041: The agent records failed versions in a file, and skips them without failing"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0041: The agent records failed versions in a file, and skips them without failing
 
 - **Status:** Accepted

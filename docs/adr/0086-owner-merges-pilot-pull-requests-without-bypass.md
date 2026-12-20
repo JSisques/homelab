@@ -1,3 +1,11 @@
+---
+title: "ADR-0086: The owner merges pull requests of the pilot repositories without bypassing rules, and a merge by anyone else is alerted"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0086: The owner merges pull requests of the pilot repositories without bypassing rules, and a merge by anyone else is alerted
 
 - **Status:** Accepted

@@ -1,3 +1,11 @@
+---
+title: "ADR-0039: The agent records the deployed version in a file, and ignores an older latest release"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0039: The agent records the deployed version in a file, and ignores an older latest release
 
 - **Status:** Accepted

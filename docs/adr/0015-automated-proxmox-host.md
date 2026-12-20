@@ -1,3 +1,11 @@
+---
+title: "ADR-0015: Automated Proxmox host"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0015: Automated Proxmox host
 
 - **Status:** Accepted

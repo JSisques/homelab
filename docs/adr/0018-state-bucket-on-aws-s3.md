@@ -1,3 +1,11 @@
+---
+title: "ADR-0018: State bucket on AWS S3"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0018: State bucket on AWS S3
 
 - **Status:** Accepted

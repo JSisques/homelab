@@ -1,3 +1,11 @@
+---
+title: "ADR-0024: The agent refuses plans that destroy or replace resources"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0024: The agent refuses plans that destroy or replace resources
 
 - **Status:** Accepted

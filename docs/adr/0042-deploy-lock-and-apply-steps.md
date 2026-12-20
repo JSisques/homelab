@@ -1,3 +1,11 @@
+---
+title: "ADR-0042: The agent applies a release behind a lock file, with fixed steps and playbooks"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0042: The agent applies a release behind a lock file, with fixed steps and playbooks
 
 - **Status:** Accepted

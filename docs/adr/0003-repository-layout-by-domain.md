@@ -1,3 +1,11 @@
+---
+title: "ADR-0003: Repository layout by domain"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0003: Repository layout by domain
 
 - **Status:** Accepted (folder name `platform` confirmed 2026-11-27, extended by [ADR-0017](0017-platform-includes-the-host.md))

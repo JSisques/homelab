@@ -1,3 +1,11 @@
+---
+title: "ADR-0023: CI checks"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0023: CI checks
 
 - **Status:** Accepted, rule 2 amended by [ADR-0089](0089-slow-ci-checks-run-only-when-their-paths-change.md)

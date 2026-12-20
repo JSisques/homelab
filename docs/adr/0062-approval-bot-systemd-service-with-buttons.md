@@ -1,3 +1,11 @@
+---
+title: "ADR-0062: The approval bot is a stdlib Python service in the egress-proxy LXC, answered with Telegram buttons"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0062: The approval bot is a stdlib Python service in the egress-proxy LXC, answered with Telegram buttons
 
 - **Status:** Accepted. Amended by [ADR-0094](0094-hermes-personal-assistant.md): it asks about every client with `temporary: true` in `squid_client_lists`, not `squid_clients`, names the client, and writes each one's approvals to its own `temporary-<client>.txt` ([#290](https://github.com/JSisques/homelab/issues/290))

@@ -1,3 +1,11 @@
+---
+title: "ADR-0002: LXC grouping rule"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0002: LXC grouping rule
 
 - **Status:** Accepted

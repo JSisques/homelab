@@ -1,3 +1,11 @@
+---
+title: "Post-release checks: v0.3.2"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # Post-release checks: v0.3.2
 
 Checks run on the server on 2026-12-03, after the deploy of v0.3.2, the first of the 0.3 releases to finish, and archived when they left the live list. v0.3.0 and v0.3.1 failed at `services.yaml` on the `smith` LXC: the playbook took `ai/smith/`, the code of smith's daemon and work container, as its Compose project. [#192](https://github.com/JSisques/homelab/pull/192), released in v0.3.2, deploys only a folder with a `compose.yaml`. The checks of the changes of the earlier releases are in [v0.3.0](../v0.3.0/check-list.md) and [v0.3.1](../v0.3.1/check-list.md). Every ticked item passed.

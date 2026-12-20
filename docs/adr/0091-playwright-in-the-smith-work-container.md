@@ -1,3 +1,11 @@
+---
+title: "ADR-0091: smith's Playwright MCP server runs Chrome Headless Shell in the work container image, behind a proxy that goes nowhere"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0091: smith's Playwright MCP server runs Chrome Headless Shell in the work container image, behind a proxy that goes nowhere
 
 - **Status:** Accepted. Amends [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md), [ADR-0077](0077-smith-work-container-image-holds-only-what-it-runs.md) and [ADR-0078](0078-tools-of-the-smith-work-container.md)

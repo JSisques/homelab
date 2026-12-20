@@ -1,3 +1,11 @@
+---
+title: "ADR-0022: IP addressing plan"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0022: IP addressing plan
 
 - **Status:** Accepted, including the VMID convention (confirmed 2026-11-27). Internal domain and TLS decided by [ADR-0056](0056-internal-domain-and-tls.md)

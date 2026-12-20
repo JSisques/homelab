@@ -1,3 +1,11 @@
+---
+title: "ADR-0076: Post-release checks are archived per release, under the release that brought each change"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0076: Post-release checks are archived per release, under the release that brought each change
 
 - **Status:** Accepted

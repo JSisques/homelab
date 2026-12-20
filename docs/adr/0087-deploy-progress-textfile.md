@@ -1,3 +1,11 @@
+---
+title: "ADR-0087: The agent writes its progress to deploy-progress.prom at every step of a deploy"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0087: The agent writes its progress to deploy-progress.prom at every step of a deploy
 
 - **Status:** Accepted. Amended by [ADR-0088](0088-deploy-progress-per-lxc.md)

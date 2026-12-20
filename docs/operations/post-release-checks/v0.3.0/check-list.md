@@ -1,3 +1,11 @@
+---
+title: "Post-release checks: v0.3.0"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # Post-release checks: v0.3.0
 
 Checks of the changes that shipped in v0.3.0, run on the server on 2026-12-03 and archived when they left the live list. v0.3.0 itself never finished its deploy: its `services.yaml` failed on the `smith` LXC (fixed in [v0.3.2](../v0.3.2/check-list.md)), so these were run while the agent retried v0.3.0 and v0.3.1, which had applied every LXC but `smith`'s services, and the ones that needed a complete deploy again on v0.3.2. What needed Engram's certificate is in [v0.3.1](../v0.3.1/check-list.md). Every ticked item passed. Unticked items stayed in [post-release-checks.md](../../post-release-checks.md), with the reason given here.

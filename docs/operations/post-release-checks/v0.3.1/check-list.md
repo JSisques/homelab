@@ -1,3 +1,11 @@
+---
+title: "Post-release checks: v0.3.1"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # Post-release checks: v0.3.1
 
 Checks that needed Engram's Let's Encrypt certificate, run on the server on 2026-12-03 and archived when they left the live list. On the v0.3.0 deploy, Traefik's DNS-01 challenge timed out: the LAN answers every outgoing DNS query on port 53 itself, so Traefik never saw its TXT record on Cloudflare's servers. [#190](https://github.com/JSisques/homelab/pull/190), released in v0.3.1, skips that local check and waits 30 seconds instead; the certificate was issued on the v0.3.1 run that reached the `engram` LXC, although that run, like v0.3.0's, then failed on the `smith` LXC ([v0.3.2](../v0.3.2/check-list.md)). The other checks of the changes that shipped in v0.3.0 are in [v0.3.0](../v0.3.0/check-list.md). Every ticked item passed.

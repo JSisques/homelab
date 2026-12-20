@@ -1,3 +1,11 @@
+---
+title: "ADR-0069: The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0069: The smith work container runs gentle-ai on OpenCode 2, with every agent on Claude
 
 - **Status:** Accepted. Amended by [ADR-0078](0078-tools-of-the-smith-work-container.md): the rule for any tool of the work container, and its language servers and Playwright. Amended by [ADR-0090](0090-smith-checks-types-with-the-repository-commands-not-language-servers.md): no language servers; `AGENTS.md` asks for the repository's typecheck, lint and tests. Amended by [ADR-0091](0091-playwright-in-the-smith-work-container.md): Playwright's MCP server is a third local one, its browser confined to the container's own servers

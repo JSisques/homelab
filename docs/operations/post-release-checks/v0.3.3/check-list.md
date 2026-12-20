@@ -1,3 +1,11 @@
+---
+title: "Post-release checks: v0.3.3"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # Post-release checks: v0.3.3
 
 Checks of the change that shipped in v0.3.3, [#196](https://github.com/JSisques/homelab/pull/196) ([ADR-0074](../../../adr/0074-smith-commits-as-the-owner-on-conventional-branches.md)). Archived on 2026-12-03, at the owner's request, before they were run: the owner reviews them on 2026-12-04 and ticks the items that pass. The checks of the earlier releases are in [v0.3.0](../v0.3.0/check-list.md), [v0.3.1](../v0.3.1/check-list.md) and [v0.3.2](../v0.3.2/check-list.md).

@@ -1,3 +1,11 @@
+---
+title: "ADR-0050: A changed service folder recreates its service, Compose runs on every deploy, and removed files are deleted"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0050: A changed service folder recreates its service, Compose runs on every deploy, and removed files are deleted
 
 - **Status:** Accepted

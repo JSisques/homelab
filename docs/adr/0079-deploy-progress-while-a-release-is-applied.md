@@ -1,3 +1,11 @@
+---
+title: "ADR-0079: The deploy agent publishes its progress while it applies a release"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0079: The deploy agent publishes its progress while it applies a release
 
 - **Status:** Accepted. Amends [ADR-0044](0044-deploy-metrics-file.md)

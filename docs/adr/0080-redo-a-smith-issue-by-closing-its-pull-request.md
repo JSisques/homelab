@@ -1,3 +1,11 @@
+---
+title: "ADR-0080: The owner asks smith to redo an issue by closing its pull request without merging it"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0080: The owner asks smith to redo an issue by closing its pull request without merging it
 
 - **Status:** Accepted. Amends [ADR-0070](0070-smith-runs-the-work-container-and-works-its-pull-requests.md) and [ADR-0074](0074-smith-commits-as-the-owner-on-conventional-branches.md)

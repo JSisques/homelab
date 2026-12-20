@@ -1,3 +1,11 @@
+---
+title: "ADR-0081: Release 4 builds the rest of `network`, starting with Tailscale"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0081: Release 4 builds the rest of `network`, starting with Tailscale
 
 - **Status:** Accepted. Amends [ADR-0012](0012-rollout-order.md)

@@ -1,3 +1,11 @@
+---
+title: "ADR-0057: Engram Cloud runs alone in its LXC behind a Traefik of its own, and its database is dumped daily to S3"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0057: Engram Cloud runs alone in its LXC behind a Traefik of its own, and its database is dumped daily to S3
 
 - **Status:** Accepted. Amended by [ADR-0064](0064-engram-backup-with-age-to-its-own-bucket.md): the dumps are encrypted with age for a public recipient, so the LXC holds no key that decrypts them

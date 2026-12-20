@@ -1,3 +1,11 @@
+---
+title: "ADR-0055: The agent applies a release with the code of that release"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0055: The agent applies a release with the code of that release
 
 - **Status:** Accepted

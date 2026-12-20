@@ -1,3 +1,11 @@
+---
+title: "ADR-0030: Hermes turns labelled issues into pull requests, and only the owner merges"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0030: Hermes turns labelled issues into pull requests, and only the owner merges
 
 - **Status:** Accepted. Amended by [ADR-0058](0058-smith-agent-daemon-and-work-container.md): the agent is renamed `smith`, with its labels and issue form, and the pilot adds `agent-radar`

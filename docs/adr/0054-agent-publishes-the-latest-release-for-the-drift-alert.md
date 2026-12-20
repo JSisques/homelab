@@ -1,3 +1,11 @@
+---
+title: "ADR-0054: The agent publishes the latest release it read, and Prometheus compares it with the deployed version"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0054: The agent publishes the latest release it read, and Prometheus compares it with the deployed version
 
 - **Status:** Accepted

@@ -1,3 +1,11 @@
+---
+title: "ADR-0044: The agent publishes its state in one textfile at the end of every run"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0044: The agent publishes its state in one textfile at the end of every run
 
 - **Status:** Accepted. Amended by [ADR-0079](0079-deploy-progress-while-a-release-is-applied.md): a second textfile publishes the progress of a deploy while it runs, `deploy-progress.prom` in [ADR-0087](0087-deploy-progress-textfile.md)

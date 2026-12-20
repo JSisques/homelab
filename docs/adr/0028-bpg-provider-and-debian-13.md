@@ -1,3 +1,11 @@
+---
+title: "ADR-0028: `bpg/proxmox` provider pinned to an exact version, and Debian 13 in every LXC"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0028: `bpg/proxmox` provider pinned to an exact version, and Debian 13 in every LXC
 
 - **Status:** Accepted

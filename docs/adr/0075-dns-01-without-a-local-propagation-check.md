@@ -1,3 +1,11 @@
+---
+title: "ADR-0075: The DNS-01 challenge waits for Cloudflare instead of checking the TXT record from the LAN"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0075: The DNS-01 challenge waits for Cloudflare instead of checking the TXT record from the LAN
 
 - **Status:** Accepted. Amends [ADR-0056](0056-internal-domain-and-tls.md)

@@ -1,3 +1,11 @@
+---
+title: "ADR-0084: The shared Traefik and homepage run in one LXC, configured from one list of routes"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0084: The shared Traefik and homepage run in one LXC, configured from one list of routes
 
 - **Status:** Accepted

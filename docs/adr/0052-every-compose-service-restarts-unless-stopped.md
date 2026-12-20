@@ -1,3 +1,11 @@
+---
+title: "ADR-0052: Every Compose service restarts unless stopped, and the deploy refuses one that does not"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0052: Every Compose service restarts unless stopped, and the deploy refuses one that does not
 
 - **Status:** Accepted

@@ -1,3 +1,11 @@
+---
+title: "Architecture Decision Records"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # Architecture Decision Records
 
 Each file records one decision: what was decided, why, and what it costs.

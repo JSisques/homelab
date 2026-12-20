@@ -1,3 +1,11 @@
+---
+title: "ADR-0071: smith notifies the owner on Telegram through Squid, and logs one JSON line per event with the issue and the tokens of each run"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0071: smith notifies the owner on Telegram through Squid, and logs one JSON line per event with the issue and the tokens of each run
 
 - **Status:** Accepted

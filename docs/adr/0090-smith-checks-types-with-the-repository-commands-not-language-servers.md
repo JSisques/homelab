@@ -1,3 +1,11 @@
+---
+title: "ADR-0090: smith checks types with the repository's own commands, not with language servers"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0090: smith checks types with the repository's own commands, not with language servers
 
 - **Status:** Accepted. Amends [ADR-0078](0078-tools-of-the-smith-work-container.md) and [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md)

@@ -1,3 +1,11 @@
+---
+title: "ADR-0077: The smith work container image holds only what it runs, below a size CI enforces"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0077: The smith work container image holds only what it runs, below a size CI enforces
 
 - **Status:** Accepted. Amends [ADR-0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md). Amended by [ADR-0091](0091-playwright-in-the-smith-work-container.md): the limit is 2 GB

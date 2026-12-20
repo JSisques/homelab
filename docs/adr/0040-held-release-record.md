@@ -1,3 +1,11 @@
+---
+title: "ADR-0040: The agent records a held release in a file, and holds it without failing"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0040: The agent records a held release in a file, and holds it without failing
 
 - **Status:** Accepted

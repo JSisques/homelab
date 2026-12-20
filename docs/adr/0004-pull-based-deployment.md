@@ -1,3 +1,11 @@
+---
+title: "ADR-0004: Pull-based deployment"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0004: Pull-based deployment
 
 - **Status:** Accepted

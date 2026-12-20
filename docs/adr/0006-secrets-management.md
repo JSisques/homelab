@@ -1,3 +1,11 @@
+---
+title: "ADR-0006: Secrets management"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0006: Secrets management
 
 - **Status:** Accepted

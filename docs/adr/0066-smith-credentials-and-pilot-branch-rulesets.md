@@ -1,3 +1,11 @@
+---
+title: "ADR-0066: smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0066: smith's credentials are SMITH_ keys, and only the owner updates `main` of the pilot repositories
 
 - **Status:** Accepted. Amended by [ADR-0069](0069-smith-work-container-runs-gentle-ai-on-opencode-2-with-claude.md): `SMITH_OPENCODE_API_KEY` is dropped, so smith has five keys. Amended by [ADR-0086](0086-owner-merges-pilot-pull-requests-without-bypass.md): the ruleset no longer restricts updates nor requires an approval

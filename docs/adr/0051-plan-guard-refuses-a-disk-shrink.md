@@ -1,3 +1,11 @@
+---
+title: "ADR-0051: The plan guard also refuses a plan that shrinks the disk of an LXC"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0051: The plan guard also refuses a plan that shrinks the disk of an LXC
 
 - **Status:** Accepted

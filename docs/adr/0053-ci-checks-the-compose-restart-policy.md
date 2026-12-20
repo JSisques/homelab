@@ -1,3 +1,11 @@
+---
+title: "ADR-0053: CI also checks that every Compose service restarts unless stopped"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0053: CI also checks that every Compose service restarts unless stopped
 
 - **Status:** Accepted

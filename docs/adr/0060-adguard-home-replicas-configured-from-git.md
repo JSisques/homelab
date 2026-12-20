@@ -1,3 +1,11 @@
+---
+title: "ADR-0060: The primary AdGuard Home reads its configuration from Git on every start, and adguard-home-sync copies it to the replica"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0060: The primary AdGuard Home reads its configuration from Git on every start, and adguard-home-sync copies it to the replica
 
 - **Status:** Accepted

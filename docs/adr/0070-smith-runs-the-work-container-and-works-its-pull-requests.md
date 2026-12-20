@@ -1,3 +1,11 @@
+---
+title: "ADR-0070: smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0070: smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts
 
 - **Status:** Accepted. Amended by [ADR-0074](0074-smith-commits-as-the-owner-on-conventional-branches.md): the commits carry the owner's identity, and the branch is `<type>/<n>-<slug>`, named after the first commit, instead of `smith/<n>`. Amended by [ADR-0080](0080-redo-a-smith-issue-by-closing-its-pull-request.md): an issue whose pull request the owner closed without merging, and labelled `smith` again, is redone

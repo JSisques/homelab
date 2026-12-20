@@ -1,3 +1,11 @@
+---
+title: "ADR-0034: Each LXC receives only the secrets it declares"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0034: Each LXC receives only the secrets it declares
 
 - **Status:** Accepted

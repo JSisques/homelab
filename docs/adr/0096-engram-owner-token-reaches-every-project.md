@@ -1,3 +1,11 @@
+---
+title: "ADR-0096: The owner's Engram token reaches every project, and the PC chooses which ones it syncs"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0096: The owner's Engram token reaches every project, and the PC chooses which ones it syncs
 
 - **Status:** Accepted. Amends [ADR-0063](0063-engram-lxc-compose-and-managed-users.md)

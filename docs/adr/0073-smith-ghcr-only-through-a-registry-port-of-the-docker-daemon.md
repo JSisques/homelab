@@ -1,3 +1,11 @@
+---
+title: "ADR-0073: smith reaches GHCR only through a registry port of the egress proxy that only its Docker daemon uses"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # ADR-0073: smith reaches GHCR only through a registry port of the egress proxy that only its Docker daemon uses
 
 - **Status:** Accepted. Amends [ADR-0061](0061-egress-proxy-squid-from-debian-packages.md), [ADR-0065](0065-smith-lxc-and-the-proxmox-firewall.md) and [ADR-0067](0067-smith-work-container-image-built-by-ci-on-ghcr.md)

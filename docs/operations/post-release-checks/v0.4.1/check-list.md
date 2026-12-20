@@ -1,3 +1,11 @@
+---
+title: "Post-release checks: v0.4.1"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # Post-release checks: v0.4.1
 
 Checks of the fixes that shipped in v0.4.1 and of the items of [v0.4.0](../v0.4.0/check-list.md) that needed them or a second deploy, run on the server on 2026-12-15 and archived when they left the live list. v0.4.1 deployed at 22:53, in 38 minutes, with no `fatal` line, its dry runs included. Every ticked item passed. Unticked items stayed in [post-release-checks.md](../../post-release-checks.md).

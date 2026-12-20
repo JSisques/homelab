@@ -1,3 +1,11 @@
+---
+title: "Post-release checks: v0.4.0"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # Post-release checks: v0.4.0
 
 Checks of the changes that shipped in v0.4.0, run on the server on 2026-12-15 and archived when they left the live list. Every ticked item passed on v0.4.0; the ones that passed only once the fixes of [v0.4.1](../v0.4.1/check-list.md) were deployed are there. Unticked items stayed in [post-release-checks.md](../../post-release-checks.md). The checks of the earlier releases are in [v0.3.0](../v0.3.0/check-list.md) to [v0.3.3](../v0.3.3/check-list.md).

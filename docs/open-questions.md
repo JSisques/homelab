@@ -1,3 +1,11 @@
+---
+title: "Open questions"
+owner: TBD
+sources:
+  - TBD
+verified: e4d4ef2
+status: current
+---
 # Open questions
 
 Undecided topics, ordered by the release that needs them. When one is resolved, remove it from here and link the ADR that answers it.
