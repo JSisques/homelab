@@ -1,14 +1,26 @@
-# Storage
+---
+title: Backups
+owner: TBD
+sources:
+  - storage/**
+  - platform/roles/service_backup/**
+  - platform/roles/backup_test/**
+verified: 1cd2945
+status: current
+---
 
-Proxmox Backup Server, the destination of the backups of service data ([ADR-0099](../adr/0099-service-data-backups.md)), in the VM `pbs` of [`storage/vm.yaml`](../../storage/vm.yaml) ([ADR-0092](../adr/0092-proxmox-backup-server-vm.md)), and the [service backups](#service-backups) themselves, to it and to S3. `rustfs` is not built.
+# Backups
+
+
+Proxmox Backup Server, the destination of the backups of service data ([ADR-0099](../adr/0099-service-data-backups.md)), in the VM `pbs` of [`storage/vm.yaml`](../../storage/vm.yaml) ([ADR-0092](../adr/0092-proxmox-backup-server-vm.md)), and the [service backups](backups.md#service-backups) themselves, to it and to S3. `rustfs` is not built.
 
 | What | Where |
 |------|-------|
-| The VM | [`storage/vm.yaml`](../../storage/vm.yaml), created by OpenTofu ([platform](platform.md#define-a-vm)) |
+| The VM | [`storage/vm.yaml`](../../storage/vm.yaml), created by OpenTofu ([platform](../architecture/deployment.md#define-a-vm)) |
 | Its installation | [`storage/pbs/answer.toml.tpl`](../../storage/pbs/answer.toml.tpl) and [`storage/pbs/build-iso.sh`](../../storage/pbs/build-iso.sh), as the host's ([ADR-0015](../adr/0015-automated-proxmox-host.md)) |
 | Its configuration | [`storage/pbs/pbs.yaml`](../../storage/pbs/pbs.yaml), with the inventory [`storage/pbs/inventory.yaml`](../../storage/pbs/inventory.yaml): `root` with `PBS_ROOT_PASSWORD` from the `.env` |
-| The service backups | The [`service_backup`](../../platform/roles/service_backup/) role, in every LXC that lists it; the user they log in as, in [`storage/pbs/service-backup.yaml`](../../storage/pbs/service-backup.yaml); the bucket's policy and lifecycle, in [`storage/backup-bucket/`](../../storage/backup-bucket/) |
-| The test service | The LXC `backup-test` of [`storage/lxc.yaml`](../../storage/lxc.yaml) ([The test service](#the-test-service)) |
+| The service backups | The [`service_backup`](../../platform/roles/service_backup) role, in every LXC that lists it; the user they log in as, in [`storage/pbs/service-backup.yaml`](../../storage/pbs/service-backup.yaml); the bucket's policy and lifecycle, in [`storage/backup-bucket/`](../../storage/backup-bucket) |
+| The test service | The LXC `backup-test` of [`storage/lxc.yaml`](../../storage/lxc.yaml) ([The test service](backups.md#the-test-service)) |
 
 ## Proxmox Backup Server
 
@@ -22,7 +34,7 @@ Proxmox Backup Server, the destination of the backups of service data ([ADR-0099
 | Prune job | `daily`, every day at 05:00: keeps the last 7 daily, 4 weekly and 6 monthly backups | [ADR-0099](../adr/0099-service-data-backups.md) |
 | Garbage collection | Every day at 05:30, after the prune job, so pruned backups free their space | |
 | Verify job | `weekly`, on Sunday at 06:00, outside the host's reboot window on Saturday at 04:00 ([ADR-0016](../adr/0016-host-reboot-maintenance-window.md)) | [ADR-0099](../adr/0099-service-data-backups.md) |
-| Metrics and logs | Grafana Alloy, the same role as the host's, with `instance="pbs"`. Prometheus scrapes `192.168.0.211:12345`, and the blackbox exporter probes `https://192.168.0.211:8007/` as `Proxmox Backup Server`: a failed probe fires `ProbeFailed` ([monitoring](monitoring.md)) | [ADR-0099](../adr/0099-service-data-backups.md) |
+| Metrics and logs | Grafana Alloy, the same role as the host's, with `instance="pbs"`. Prometheus scrapes `192.168.0.211:12345`, and the blackbox exporter probes `https://192.168.0.211:8007/` as `Proxmox Backup Server`: a failed probe fires `ProbeFailed` ([monitoring](observability.md)) | [ADR-0099](../adr/0099-service-data-backups.md) |
 
 The jobs are read from Git: a job that is missing is created, and a setting that differs from [`pbs.yaml`](../../storage/pbs/pbs.yaml) is set back on the next deploy. A setting added by hand that the playbook does not name is left as is.
 
@@ -30,11 +42,11 @@ The jobs are read from Git: a job that is missing is created, and a setting that
 
 | Key | Value |
 |-----|-------|
-| `PBS_ROOT_PASSWORD` | Password of `root` in the VM. Also in the `.env` of the deploy agent, which runs `pbs.yaml` ([control](control.md)) |
+| `PBS_ROOT_PASSWORD` | Password of `root` in the VM. Also in the `.env` of the deploy agent, which runs `pbs.yaml` ([control](../features/deploy-agent/operations.md)) |
 | `PROXMOX_ROOT_EMAIL` | Email address of `root`, shared with the host |
-| `PBS_ENCRYPTION_KEY` | The client-side encryption key of the backups, as base64 ([Encryption key](#encryption-key)). A secret of every LXC that backs up its data |
+| `PBS_ENCRYPTION_KEY` | The client-side encryption key of the backups, as base64 ([Encryption key](backups.md#encryption-key)). A secret of every LXC that backs up its data |
 | `PBS_SERVICE_BACKUP_PASSWORD` | Password of `service-backup@pbs`, the user the service backups log in as. `pbs.yaml` sets it on the server, and every LXC that backs up its data declares it. `openssl rand -hex 32` |
-| `SERVICE_BACKUP_AWS_ACCESS_KEY_ID`, `SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY` | Access key of the IAM user `homelab-service-backup` ([Create the service backup bucket](#create-the-service-backup-bucket)). Secrets of every LXC that backs up its data |
+| `SERVICE_BACKUP_AWS_ACCESS_KEY_ID`, `SERVICE_BACKUP_AWS_SECRET_ACCESS_KEY` | Access key of the IAM user `homelab-service-backup` ([Create the service backup bucket](backups.md#create-the-service-backup-bucket)). Secrets of every LXC that backs up its data |
 | `<LXC>_BACKUP_AGE_IDENTITY` | The age identity that decrypts the S3 copy of one LXC, `BACKUP_TEST_BACKUP_AGE_IDENTITY` for `backup-test`. Declared by no LXC: OpenTofu refuses one that does. Only in the laptop's `.env`, not the deploy agent's, and in the password manager |
 
 The script reads the `.env` as shell code, so a password with spaces, `$`, `&` or quotes goes in single quotes: `PBS_ROOT_PASSWORD='...'`.
@@ -77,7 +89,7 @@ From the empty VM that OpenTofu creates to an installed server. Every command on
    (Get-FileHash storage/pbs/proxmox-backup-server_4.2-1.iso -Algorithm SHA256).Hash -eq "2FB299DEAC3929253712C9C3DFC9237EDBE70AF83C8848467616B771A1D5453E"  # True
    ```
 
-2. Build the ISO in a Debian 13 container with the Proxmox repository, as for the host ([platform](platform.md#install-the-host)). It prints `The answer file was parsed successfully, no errors found!` and writes `storage/pbs/proxmox-backup-server_4.2-1-auto-from-iso.iso`:
+2. Build the ISO in a Debian 13 container with the Proxmox repository, as for the host ([platform](local-setup.md#install-the-host)). It prints `The answer file was parsed successfully, no errors found!` and writes `storage/pbs/proxmox-backup-server_4.2-1-auto-from-iso.iso`:
 
    ```bash
    docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo" -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq curl ca-certificates; curl -fsSLo /usr/share/keyrings/proxmox-archive-keyring.gpg https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg; echo deb [signed-by=/usr/share/keyrings/proxmox-archive-keyring.gpg] http://download.proxmox.com/debian/pve trixie pve-no-subscription > /etc/apt/sources.list.d/pve.list; apt-get update -qq; apt-get install -y -qq proxmox-auto-install-assistant xorriso openssl; storage/pbs/build-iso.sh storage/pbs/proxmox-backup-server_4.2-1.iso'
@@ -118,7 +130,7 @@ From the empty VM that OpenTofu creates to an installed server. Every command on
 
    The VM is back as OpenTofu created it. Check it once: the next `tofu plan` should show no change for `module.vm["pbs"]`.
 
-6. Check it from the laptop: `https://192.168.0.211:8007/` shows the login page. Then configure it: the next deploy runs `pbs.yaml`, or run it now, as for the host ([platform](platform.md#proxmox-host-configuration)), with the [NAS share](#the-nas-share) ready:
+6. Check it from the laptop: `https://192.168.0.211:8007/` shows the login page. Then configure it: the next deploy runs `pbs.yaml`, or run it now, as for the host ([platform](local-setup.md#proxmox-host-configuration)), with the [NAS share](backups.md#the-nas-share) ready:
 
    ```bash
    docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo" -v homelab-ssh:/root/.ssh -w /repo debian:trixie bash -c 'set -e; apt-get update -qq; apt-get install -y -qq ansible-core sshpass; set -a; . ./.env; set +a; ansible-playbook -i storage/pbs/inventory.yaml storage/pbs/pbs.yaml'
@@ -142,7 +154,7 @@ A reinstalled VM has a new SSH host key, which Ansible refuses. Remove the old o
 
 ## Encryption key
 
-The backups are encrypted by the client before they reach Proxmox Backup Server, with one key ([ADR-0099](../adr/0099-service-data-backups.md)). The server never has it, so the NAS only holds encrypted chunks. Without the key no backup can be restored: it is kept in the `.env` as `PBS_ENCRYPTION_KEY`, and in the owner's password manager. The [service backups](#service-backups) use it.
+The backups are encrypted by the client before they reach Proxmox Backup Server, with one key ([ADR-0099](../adr/0099-service-data-backups.md)). The server never has it, so the NAS only holds encrypted chunks. Without the key no backup can be restored: it is kept in the `.env` as `PBS_ENCRYPTION_KEY`, and in the owner's password manager. The [service backups](backups.md#service-backups) use it.
 
 Create it once, on the laptop, without a passphrase (`--kdf none`), since the backup jobs run unattended. The command prints the base64 for the `.env`, then the paper key for the password manager:
 
@@ -158,19 +170,19 @@ The key exists only in that container's output: copy the base64 line to `PBS_ENC
 
 ## Service backups
 
-Every day at `02:30`, each LXC that lists the [`service_backup`](../../platform/roles/service_backup/) role backs up the paths it declares, twice: to Proxmox Backup Server and to S3 ([ADR-0099](../adr/0099-service-data-backups.md)). Only the data the service generates and Git cannot rebuild; a deploy rebuilds the rest of the LXC.
+Every day at `02:30`, each LXC that lists the [`service_backup`](../../platform/roles/service_backup) role backs up the paths it declares, twice: to Proxmox Backup Server and to S3 ([ADR-0099](../adr/0099-service-data-backups.md)). Only the data the service generates and Git cannot rebuild; a deploy rebuilds the rest of the LXC.
 
 | Setting | Proxmox Backup Server | S3 |
 |---------|----------------------|----|
 | Timer and service | `service-backup@pbs.timer`, `service-backup@pbs.service` | `service-backup@s3.timer`, `service-backup@s3.service` |
 | What | `host/<LXC>`, one `.pxar` archive per path: `/var/lib/backup-test` is `var-lib-backup-test.pxar` | One tar of every path, `s3://jsisques-homelab-service-backup/<LXC>/<UTC date and time>.tar.age`, uploaded only once complete |
-| Encryption | The client's, with `PBS_ENCRYPTION_KEY` ([Encryption key](#encryption-key)): the NAS holds encrypted chunks only | age, for the public key `service_backup_recipient` of the LXC. The tar goes straight into age; the LXC cannot decrypt its own copies: the identity that can is `<LXC>_BACKUP_AGE_IDENTITY`, only in the `.env` and the password manager |
+| Encryption | The client's, with `PBS_ENCRYPTION_KEY` ([Encryption key](backups.md#encryption-key)): the NAS holds encrypted chunks only | age, for the public key `service_backup_recipient` of the LXC. The tar goes straight into age; the LXC cannot decrypt its own copies: the identity that can is `<LXC>_BACKUP_AGE_IDENTITY`, only in the `.env` and the password manager |
 | Login | `service-backup@pbs`, with `DatastoreBackup` on the datastore `nas` only: it creates backups and reads its own, and cannot delete or prune them | `homelab-service-backup`: list the bucket, read and write its objects, nothing else, and no delete ([`iam-policy.json`](../../storage/backup-bucket/iam-policy.json)) |
-| Retention | The [prune job](#proxmox-backup-server): 7 daily, 4 weekly, 6 monthly | A copy is hidden 30 days after it is written, and deleted 30 days after that ([`lifecycle.json`](../../storage/backup-bucket/lifecycle.json)) |
+| Retention | The [prune job](backups.md#proxmox-backup-server): 7 daily, 4 weekly, 6 monthly | A copy is hidden 30 days after it is written, and deleted 30 days after that ([`lifecycle.json`](../../storage/backup-bucket/lifecycle.json)) |
 | Metric | `service_backup_last_success_timestamp_seconds{copy="pbs"}` | `service_backup_last_success_timestamp_seconds{copy="s3"}` |
 | Log | `{instance="<LXC>", unit="service-backup@pbs.service"}` in Loki | `{instance="<LXC>", unit="service-backup@s3.service"}` in Loki |
 
-Each copy runs on its own, so one failing does not stop the other. A copy writes its metric, in `service-backup-<copy>.prom` of the textfile directory of Alloy, only once it succeeds. A failed copy runs again every 15 minutes until it succeeds, and [`ServiceBackupStale`](monitoring.md#service-backup-alert) fires when a copy's last success is over 26 hours old, or its metric is missing.
+Each copy runs on its own, so one failing does not stop the other. A copy writes its metric, in `service-backup-<copy>.prom` of the textfile directory of Alloy, only once it succeeds. A failed copy runs again every 15 minutes until it succeeds, and [`ServiceBackupStale`](observability.md#service-backup-alert) fires when a copy's last success is over 26 hours old, or its metric is missing.
 
 The role reads its keys from the deploy environment, as the [Tailscale role](network.md) does, and writes only those four to `/etc/service-backup/credentials`, mode `0600`, so the first backup starts in the same deploy: the role starts a copy that has no metric yet instead of waiting for the night. The deploy runs `pbs.yaml` after the LXC, so on the release that adds `service-backup@pbs`, the first copy to the server fails until `pbs.yaml` has created the user, and succeeds on its next try, 15 minutes later.
 
@@ -186,7 +198,7 @@ Every LXC that backs up its data shares the user, the access key and `PBS_ENCRYP
 
 For an LXC in `<domain>/lxc.yaml`:
 
-1. Create its age key pair and keep the identity, as for [the bucket](#create-the-service-backup-bucket), as `<LXC>_BACKUP_AGE_IDENTITY` in the `.env`, `.env.example` and the password manager. No LXC declares it.
+1. Create its age key pair and keep the identity, as for [the bucket](backups.md#create-the-service-backup-bucket), as `<LXC>_BACKUP_AGE_IDENTITY` in the `.env`, `.env.example` and the password manager. No LXC declares it.
 2. In its inventory, add the role, its paths, its recipient and the keys:
 
    ```yaml
@@ -204,7 +216,7 @@ For an LXC in `<domain>/lxc.yaml`:
 
 3. Add its two `absent()` lines, one per copy, to `ServiceBackupStale` in [`service-backup.yaml`](../../monitoring/monitoring/prometheus/rules/service-backup.yaml), so a copy that never succeeds alerts too. The `Service backup` CI check fails without them.
 4. An LXC behind the Proxmox firewall with outbound rules, as hermes, also needs `192.168.0.211:8007` and a way to S3 and to `download.proxmox.com`.
-5. Write its restore into its runbook, from [Restore](#restore), and add the drill to the [post-release checks](../post-release-checks.md).
+5. Write its restore into its runbook, from [Restore](backups.md#restore), and add the drill to the [post-release checks](post-release-checks.md).
 
 ### The test service
 
@@ -304,7 +316,7 @@ aws s3 cp "s3://jsisques-homelab-service-backup/$key" - |
   age --decrypt --identity <(printf '%s\n' "$BACKUP_TEST_BACKUP_AGE_IDENTITY") | tar --extract --directory restore
 ```
 
-Either way, `restore/var/lib/backup-test/canary` holds the content [`backup_test`](../../platform/roles/backup_test/tasks/main.yaml) writes. The `Service backup` CI check runs both restores on every pull request that touches the backups ([repository.md](../repository.md)).
+Either way, `restore/var/lib/backup-test/canary` holds the content [`backup_test`](../../platform/roles/backup_test/tasks/main.yaml) writes. The `Service backup` CI check runs both restores on every pull request that touches the backups ([repository.md](repository.md)).
 
 ### Check the service backup acceptance criteria
 
@@ -327,11 +339,11 @@ aws s3 cp s3://jsisques-homelab-service-backup/backup-test/<date>.tar.age - | he
 ssh root@192.168.0.200 'pct exec 214 -- grep -rls AGE-SECRET-KEY- /etc /opt /var/lib /usr/local /root; echo "found: $?"'   # found: 1
 ```
 
-Then [restore](#restore) both copies and compare the canary.
+Then [restore](backups.md#restore) both copies and compare the canary.
 
 ## Check the acceptance criteria
 
-After the release that holds this and the [installation](#install-proxmox-backup-server):
+After the release that holds this and the [installation](backups.md#install-proxmox-backup-server):
 
 ```bash
 curl -ksSo /dev/null -w '%{http_code}\n' https://192.168.0.211:8007/   # 200
@@ -341,4 +353,4 @@ ssh root@192.168.0.211 'proxmox-backup-manager prune-job list; proxmox-backup-ma
 # daily: nas, 05:00, keep-daily 7, keep-weekly 4, keep-monthly 6; weekly: nas, sun 06:00
 ```
 
-The share is not mounted by any PC: see [The NAS share](#the-nas-share).
+The share is not mounted by any PC: see [The NAS share](backups.md#the-nas-share).
