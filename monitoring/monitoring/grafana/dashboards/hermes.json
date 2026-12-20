@@ -1,7 +1,7 @@
 {
   "uid": "hermes",
   "title": "Hermes",
-  "description": "The Hermes Agent of the hermes LXC (ADR-0094): its heartbeat, its Telegram connection and the tokens of the models it cannot price, its spend per day and over the last 30 days against its budget, its tokens by kind, the containers of the LXC (ADR-0049), its CPU and memory, the memory of the Proxmox host, and its logs from Loki; and hermes-gateway (ADR-0095): its heartbeat, the plans waiting for the owner, failed and per day, and its action log. See docs/domains/monitoring.md#hermes-dashboard.",
+  "description": "The Hermes Agent of the hermes LXC (ADR-0094): its heartbeat, its Telegram connection and the tokens of the models it cannot price, its spend per day and over the last 30 days against its budget, its tokens by kind, the containers of the LXC (ADR-0049), its CPU and memory, the memory of the Proxmox host, and its logs from Loki; and hermes-gateway (ADR-0095): its heartbeat, the plans waiting for the owner, failed and per day, and its action log. See docs/operations/observability.md#hermes-dashboard.",
   "tags": ["homelab", "ai"],
   "timezone": "browser",
   "editable": false,

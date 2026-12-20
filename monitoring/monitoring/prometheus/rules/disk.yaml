@@ -1,6 +1,6 @@
 # Disk alerts (ADR-0047), from the filesystem metrics Grafana Alloy collects
 # on the host and in every LXC. Tested by monitoring/tests/disk.yaml. See
-# docs/domains/monitoring.md.
+# docs/operations/observability.md.
 groups:
   - name: disk
     rules:

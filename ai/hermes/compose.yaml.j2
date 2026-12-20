@@ -6,13 +6,13 @@
 # publishes no port: it polls Telegram and calls the OpenAI API, both through
 # the egress proxy the Docker CLI gives every container (ADR-0065), and has no
 # web interface, API server or dashboard. It restarts unless stopped
-# (ADR-0052). See docs/domains/ai.md#hermes.
+# (ADR-0052). See docs/operations/ai.md#hermes-lxc.
 #
 # Hermes runs the commands of its terminal and file tools in a sandbox
 # container it starts through the LXC's Docker, with no network and none of
 # its secrets, and browses with Playwright MCP in the browser service, whose
 # only way out is the relay to the egress proxy's browse port (ADR-0094,
-# #290). See docs/domains/ai.md#hermes-code-and-browser.
+# #290). See docs/operations/ai.md#hermes-code-and-browser.
 #
 # The custom Hermes image of this commit (#289): the base agent image with
 # the Hindsight memory plugin, its CPU-only stack and the embedding models
@@ -33,7 +33,7 @@ services:
         format: raw
     environment:
       # The configuration is Git's, mounted read-only below: Hermes must not
-      # rewrite it on start (docs/domains/ai.md#hermes-configuration).
+      # rewrite it on start (docs/operations/ai.md#hermes-configuration).
       HERMES_SKIP_CONFIG_MIGRATION: "1"
       # The egress proxy by its address, its only way out: a container has
       # neither DNS nor the LXC's /etc/hosts (ADR-0065). Set here as well as

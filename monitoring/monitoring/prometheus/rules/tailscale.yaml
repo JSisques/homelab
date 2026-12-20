@@ -1,6 +1,6 @@
 # tailscale alerts (#207), from the connection metrics the tailscale-metrics
 # timer writes in the tailscale LXC. Tested by monitoring/tests/tailscale.yaml.
-# See docs/domains/monitoring.md.
+# See docs/operations/observability.md.
 groups:
   - name: tailscale
     rules:

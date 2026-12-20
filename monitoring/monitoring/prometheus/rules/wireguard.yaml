@@ -1,6 +1,6 @@
 # WireGuard alerts (#211), from the metric the dynamic DNS updater writes in
 # the wireguard LXC after every successful run. Tested by
-# monitoring/tests/wireguard.yaml. See docs/domains/monitoring.md.
+# monitoring/tests/wireguard.yaml. See docs/operations/observability.md.
 groups:
   - name: wireguard
     rules:

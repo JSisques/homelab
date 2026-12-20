@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
-  <!-- Profile photo of smith's Telegram bot (docs/domains/ai.md#other-credentials).
+  <!-- Profile photo of smith's Telegram bot (docs/security/data-classification.md#other-credentials).
        Telegram crops it to a circle, so everything stays inside the middle 70%. -->
   <defs>
     <radialGradient id="glow" cx="50%" cy="48%" r="60%">

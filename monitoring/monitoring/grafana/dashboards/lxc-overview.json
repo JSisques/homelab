@@ -1,7 +1,7 @@
 {
   "uid": "lxc-overview",
   "title": "LXC overview",
-  "description": "CPU, memory, disk and network of every LXC and of the Proxmox host, from Grafana Alloy. See docs/domains/monitoring.md#lxc-overview-dashboard.",
+  "description": "CPU, memory, disk and network of every LXC and of the Proxmox host, from Grafana Alloy. See docs/operations/observability.md#lxc-overview-dashboard.",
   "tags": ["homelab", "lxc"],
   "timezone": "browser",
   "editable": false,

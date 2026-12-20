@@ -1,6 +1,6 @@
 # Backup alerts (ADR-0005), from the metric the engram-backup script writes
 # in the engram LXC once a dump is uploaded (ADR-0064). Tested by
-# monitoring/tests/backup.yaml. See docs/domains/monitoring.md.
+# monitoring/tests/backup.yaml. See docs/operations/observability.md.
 groups:
   - name: backup
     rules:

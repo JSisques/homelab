@@ -2,7 +2,7 @@
 # Indexes the clone with CodeGraph, enrolls the project of this run, so
 # Engram's autosync replicates it, runs the command, then waits for autosync
 # to push what the run saved. The daemon names the project in ENGRAM_PROJECT,
-# one of those granted to smith (docs/domains/ai.md#managed-users). Without
+# one of those granted to smith (docs/operations/ai.md#managed-users). Without
 # it, the command runs alone and its memories are lost with the container.
 set -eu
 

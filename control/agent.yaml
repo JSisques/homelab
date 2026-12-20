@@ -1,6 +1,6 @@
 # Installs the deploy agent in the control LXC and runs it every 5 minutes
 # (ADR-0021, ADR-0045). Run it after platform/base.yaml, from the repository
-# root, with the .env loaded and both inventories; see docs/domains/control.md:
+# root, with the .env loaded and both inventories; see docs/features/deploy-agent/operations.md:
 #
 #   ansible-playbook -i platform/host/inventory.yaml -i control/lxc.yaml control/agent.yaml
 #

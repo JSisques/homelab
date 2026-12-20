@@ -1,6 +1,6 @@
 # Loki in the monitoring LXC (ADR-0047): one process, one tenant, its chunks
 # and index on the disk of the LXC, in the named volume mounted at /loki.
-# Logs are kept for 30 days. See docs/domains/monitoring.md.
+# Logs are kept for 30 days. See docs/operations/observability.md.
 
 # No tenants: every push and query goes to the same one. Loki is reachable
 # only from the LAN and the VPN (ADR-0010).

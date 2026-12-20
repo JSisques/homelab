@@ -1,7 +1,7 @@
 {
   "uid": "availability",
   "title": "Availability",
-  "description": "The state and history of every availability check of the blackbox exporter (ADR-0047). See docs/domains/monitoring.md#availability-dashboard.",
+  "description": "The state and history of every availability check of the blackbox exporter (ADR-0047). See docs/operations/observability.md#availability-dashboard.",
   "tags": ["homelab", "availability"],
   "timezone": "browser",
   "editable": false,

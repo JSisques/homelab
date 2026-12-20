@@ -1,6 +1,6 @@
 # Host memory alert (ADR-0094): the Proxmox host uses more than 85% of its
 # memory. No such alert existed before (ADR-0094, issue #288). Tested by
-# monitoring/tests/memory.yaml. See docs/domains/monitoring.md.
+# monitoring/tests/memory.yaml. See docs/operations/observability.md.
 groups:
   - name: memory
     rules:

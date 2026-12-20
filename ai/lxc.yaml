@@ -5,7 +5,7 @@
 # engram.homelab.jsisques.net to (ADR-0060), and its size is fixed by
 # ADR-0063; smith and hermes are the clients of the egress proxy, each with
 # its own allowlist (ADR-0061, ADR-0094), and their sizes are fixed by
-# ADR-0065 and ADR-0094. See docs/domains/ai.md.
+# ADR-0065 and ADR-0094. See docs/operations/ai.md.
 all:
   hosts:
     engram:
@@ -14,7 +14,7 @@ all:
       cores: 2
       memory: 1024
       disk: 16
-      # Read by Engram Cloud and Postgres (docs/domains/ai.md#secrets), and
+      # Read by Engram Cloud and Postgres (docs/security/data-classification.md#secrets), and
       # the Cloudflare token by Traefik, for the DNS-01 challenge (ADR-0056).
       # Only this LXC holds them (ADR-0034).
       secrets:
@@ -32,7 +32,7 @@ all:
         - engram_backup
       # The public age key every dump is encrypted for. Not a secret: the
       # identity that decrypts is ENGRAM_BACKUP_AGE_IDENTITY in the .env,
-      # which no LXC receives (docs/domains/ai.md#backup).
+      # which no LXC receives (docs/operations/ai.md#backup).
       engram_backup_recipient: age1n5ulm8a9rndutv05mln6ga9fskg6vvt0vfsdnnafhwlqr80amsksc8rcmw
       # The Proxmox firewall (ADR-0065): only Traefik's 443 from the LAN,
       # smith included, reaches it, besides Prometheus, which the LXC module
@@ -50,7 +50,7 @@ all:
       cores: 2
       memory: 4096
       disk: 32
-      # smith's credentials (docs/domains/ai.md#smith-credentials). Only this
+      # smith's credentials (docs/security/data-classification.md#smith-credentials). Only this
       # LXC holds them (ADR-0034, ADR-0035): the daemon keeps the first four,
       # and passes the others to each run of the work container (ADR-0058).
       # The chat ID is not a secret, but it is the owner's, so it stays out of
@@ -107,7 +107,7 @@ all:
       # (ai/hermes/compose.yaml.j2), leaving the rest to Docker and the LXC.
       memory: 6144
       disk: 32
-      # Hermes's keys (docs/domains/ai.md#hermes-secrets). Only this LXC holds
+      # Hermes's keys (docs/security/data-classification.md#hermes-secrets). Only this LXC holds
       # them (ADR-0034, ADR-0094). The chat ID is not a secret, but it is the
       # owner's, so it stays out of Git, as smith's (ADR-0071). The NAS
       # password is read once Hermes mounts its share (#293).
@@ -136,13 +136,13 @@ all:
         - /var/lib/hindsight-dump
       # The public age key its S3 copy is encrypted for. Not a secret: the
       # identity that decrypts is HERMES_BACKUP_AGE_IDENTITY in the .env,
-      # which no LXC receives (docs/domains/storage.md#service-backups).
+      # which no LXC receives (docs/operations/backups.md#service-backups).
       service_backup_recipient: age1a2zq6992nnt4r3ygqne4xe2fagxp04j9hs6qw5ucmv27ec9qeerqq85jm4
       # The Proxmox firewall (ADR-0065, ADR-0094): nothing reaches it, and it
       # reaches only the egress proxy and Proxmox Backup Server, besides the
       # monitoring paths the LXC module adds. Everything else is dropped, DNS
       # included. OpenAI, Telegram and the S3 copy go through the proxy,
-      # which allows hermes only its own hosts (docs/domains/network.md).
+      # which allows hermes only its own hosts (docs/operations/network.md).
       firewall:
         outbound:
           - dest: 192.168.0.206
@@ -179,7 +179,7 @@ all:
       memory: 512
       disk: 8
       # The gateway's bot and the owner's chat
-      # (docs/domains/ai.md#hermes-gateway-secrets). Only this LXC holds them:
+      # (docs/security/data-classification.md#hermes-gateway-secrets). Only this LXC holds them:
       # Hermes never has the token that approves (ADR-0034, ADR-0095). The
       # chat ID is not a secret, but it is the owner's, so it stays out of Git
       # (ADR-0071).
@@ -187,7 +187,7 @@ all:
         - HERMES_GATEWAY_TELEGRAM_BOT_TOKEN
         - HERMES_GATEWAY_TELEGRAM_CHAT_ID
         # The Gmail OAuth client and the owner's refresh token, scope
-        # gmail.modify (docs/domains/ai.md#hermes-gateway-secrets). Only this
+        # gmail.modify (docs/security/data-classification.md#hermes-gateway-secrets). Only this
         # LXC holds them: the scope can send, and only the gateway's code
         # keeps it from sending (ADR-0095, #292).
         - HERMES_GATEWAY_GMAIL_CLIENT_ID
@@ -209,7 +209,7 @@ all:
         - /var/lib/hermes-gateway
       # The public age key its S3 copy is encrypted for. Not a secret: the
       # identity that decrypts is HERMES_GATEWAY_BACKUP_AGE_IDENTITY in the
-      # .env, which no LXC receives (docs/domains/storage.md#service-backups).
+      # .env, which no LXC receives (docs/operations/backups.md#service-backups).
       service_backup_recipient: age15xmukjvfx9a4t4eeedafn2xg0yctllrduvcthszymqx4929n6ayqd0zuza
       # The Proxmox firewall (ADR-0065, ADR-0095): only hermes reaches its MCP
       # server, and Prometheus Alloy's port, which the LXC module adds. It
