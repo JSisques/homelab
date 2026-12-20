@@ -3,7 +3,7 @@ title: "ADR-0045: Ansible installs the agent, which runs from its own clone on a
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0045: Ansible installs the agent, which runs from its own clone on a 5-minute timer

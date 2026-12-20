@@ -3,7 +3,7 @@ title: "ADR-0033: Hermes runs on fixed-cost subscriptions, with Opus only for or
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0033: Hermes runs on fixed-cost subscriptions, with Opus only for orchestration and verification

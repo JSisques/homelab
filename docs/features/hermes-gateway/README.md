@@ -4,7 +4,7 @@ owner: TBD
 sources:
   - ai/hermes-gateway/**
   - platform/roles/hermes_gateway/**
-verified: 50c8399
+verified: 7ce0f88
 status: current
 ---
 

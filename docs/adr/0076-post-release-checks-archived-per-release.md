@@ -3,7 +3,7 @@ title: "ADR-0076: Post-release checks are archived per release, under the releas
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0076: Post-release checks are archived per release, under the release that brought each change

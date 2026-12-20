@@ -3,7 +3,7 @@ title: "ADR-0067: The smith work container image is built by CI, published to GH
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0067: The smith work container image is built by CI, published to GHCR, and tagged with the Git tree of its folder

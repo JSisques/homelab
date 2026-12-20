@@ -3,7 +3,7 @@ title: "ADR-0091: smith's Playwright MCP server runs Chrome Headless Shell in th
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0091: smith's Playwright MCP server runs Chrome Headless Shell in the work container image, behind a proxy that goes nowhere

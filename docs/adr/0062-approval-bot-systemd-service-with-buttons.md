@@ -3,7 +3,7 @@ title: "ADR-0062: The approval bot is a stdlib Python service in the egress-prox
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0062: The approval bot is a stdlib Python service in the egress-proxy LXC, answered with Telegram buttons

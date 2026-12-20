@@ -3,7 +3,7 @@ title: "Post-release checks: v0.4.1"
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # Post-release checks: v0.4.1

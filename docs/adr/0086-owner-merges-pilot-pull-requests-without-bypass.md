@@ -3,7 +3,7 @@ title: "ADR-0086: The owner merges pull requests of the pilot repositories witho
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0086: The owner merges pull requests of the pilot repositories without bypassing rules, and a merge by anyone else is alerted

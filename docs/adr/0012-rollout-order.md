@@ -3,7 +3,7 @@ title: "ADR-0012: Rollout order: one domain per release"
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0012: Rollout order: one domain per release

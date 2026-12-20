@@ -5,7 +5,7 @@ sources:
   - ai/hermes-gateway/src/hermes_gateway/plans.py
   - ai/hermes-gateway/src/hermes_gateway/gmail.py
   - platform/roles/hermes_gateway/templates/hermes-gateway.service.j2
-verified: 50c8399
+verified: 7ce0f88
 status: current
 ---
 

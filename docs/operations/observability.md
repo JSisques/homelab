@@ -4,7 +4,7 @@ owner: TBD
 sources:
   - monitoring/**
   - platform/roles/alloy/**
-verified: 1cd2945
+verified: 7ce0f88
 status: current
 ---
 

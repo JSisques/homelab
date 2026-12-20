@@ -3,7 +3,7 @@ title: "ADR-0074: smith commits as the owner, on branches named after the first 
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0074: smith commits as the owner, on branches named after the first commit

@@ -3,7 +3,7 @@ title: "ADR-0061: The egress proxy is Squid installed with apt in its own LXC, b
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0061: The egress proxy is Squid installed with apt in its own LXC, by a role the inventory lists, and only smith may use it

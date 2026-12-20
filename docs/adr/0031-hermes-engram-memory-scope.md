@@ -3,7 +3,7 @@ title: "ADR-0031: Hermes shares Engram memory only for the projects it works on"
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0031: Hermes shares Engram memory only for the projects it works on

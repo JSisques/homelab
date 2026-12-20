@@ -3,7 +3,7 @@ title: "ADR-0008: Release versioning and the major-version gate"
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0008: Release versioning and the major-version gate

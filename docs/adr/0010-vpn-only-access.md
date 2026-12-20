@@ -3,7 +3,7 @@ title: "ADR-0010: VPN-only access"
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0010: VPN-only access

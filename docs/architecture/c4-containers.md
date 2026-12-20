@@ -4,7 +4,7 @@ owner: TBD
 sources:
   - */lxc.yaml
   - */vm.yaml
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 

@@ -3,12 +3,14 @@ title: "Architecture Decision Records"
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # Architecture Decision Records
 
 Each file records one decision: what was decided, why, and what it costs.
+
+The numbers 0048, 0090 and 0091 were each used by two ADRs. The later one of each pair was renumbered: ADR-0048 "One shared playbook deploys the Compose project of every LXC" is now [ADR-0097](0097-one-playbook-deploys-every-domain-compose-project.md), ADR-0090 "Release 5 builds the backups ... then Hermes" is [ADR-0098](0098-release-5-builds-backups-and-hermes.md), and ADR-0091 "Service data is backed up daily ..." is [ADR-0099](0099-service-data-backups.md). ADR-0048, 0090 and 0091 now name only the Alloy, smith type-check and Playwright decisions.
 
 | ADR | Decision | Status |
 |-----|----------|--------|

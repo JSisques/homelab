@@ -3,7 +3,7 @@ title: "ADR-0018: State bucket on AWS S3"
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0018: State bucket on AWS S3

@@ -5,7 +5,7 @@ sources:
   - network/approval-bot/**
   - platform/roles/approval_bot/**
   - network/lxc.yaml
-verified: 1cd2945
+verified: 7ce0f88
 status: current
 ---
 

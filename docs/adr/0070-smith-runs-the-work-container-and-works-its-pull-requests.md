@@ -3,7 +3,7 @@ title: "ADR-0070: smith's daemon runs the work container on two clones, and work
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0070: smith's daemon runs the work container on two clones, and works its pull requests within 3 CI attempts

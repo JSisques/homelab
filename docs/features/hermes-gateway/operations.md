@@ -5,7 +5,7 @@ sources:
   - ai/hermes-gateway/**
   - platform/roles/hermes_gateway/**
   - ai/lxc.yaml
-verified: 1cd2945
+verified: 7ce0f88
 status: current
 ---
 

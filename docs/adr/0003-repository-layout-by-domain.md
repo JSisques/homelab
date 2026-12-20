@@ -3,7 +3,7 @@ title: "ADR-0003: Repository layout by domain"
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0003: Repository layout by domain

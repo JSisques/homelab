@@ -3,7 +3,7 @@ title: "ADR-0080: The owner asks smith to redo an issue by closing its pull requ
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0080: The owner asks smith to redo an issue by closing its pull request without merging it

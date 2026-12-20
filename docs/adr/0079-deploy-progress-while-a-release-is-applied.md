@@ -3,7 +3,7 @@ title: "ADR-0079: The deploy agent publishes its progress while it applies a rel
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0079: The deploy agent publishes its progress while it applies a release

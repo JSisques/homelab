@@ -7,7 +7,7 @@ sources:
   - control/files/deploy-agent.service
   - control/files/deploy-agent.timer
   - control/lxc.yaml
-verified: 50c8399
+verified: 7ce0f88
 status: current
 ---
 

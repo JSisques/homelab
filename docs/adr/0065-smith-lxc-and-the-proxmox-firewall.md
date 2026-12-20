@@ -3,7 +3,7 @@ title: "ADR-0065: An LXC declares its Proxmox firewall in its inventory, and smi
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0065: An LXC declares its Proxmox firewall in its inventory, and smith reaches only the egress proxy and Engram Cloud

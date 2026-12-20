@@ -5,7 +5,7 @@ sources:
   - network/approval-bot/**
   - platform/roles/approval_bot/**
   - platform/roles/squid/**
-verified: 50c8399
+verified: 7ce0f88
 status: current
 ---
 

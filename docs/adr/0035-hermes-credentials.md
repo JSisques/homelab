@@ -3,7 +3,7 @@ title: "ADR-0035: Hermes credentials are generated once from the owner's PC and 
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0035: Hermes credentials are generated once from the owner's PC and stored in the `.env`

@@ -3,7 +3,7 @@ title: "ADR-0032: Hermes cannot reach the LAN, and reaches the internet only thr
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0032: Hermes cannot reach the LAN, and reaches the internet only through an allowlist proxy

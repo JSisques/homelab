@@ -3,7 +3,7 @@ title: "ADR-0029: Renovate runs as the hosted app, and its commit type follows w
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # ADR-0029: Renovate runs as the hosted app, and its commit type follows what reaches the server

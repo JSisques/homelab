@@ -3,7 +3,7 @@ title: "Open questions"
 owner: TBD
 sources:
   - TBD
-verified: e4d4ef2
+verified: 7ce0f88
 status: current
 ---
 # Open questions
@@ -31,3 +31,14 @@ None left. The six questions found while planning release 1 were answered by [AD
 | Order of the remaining domains | Release 5 builds the backups and Hermes ([ADR-0098](adr/0098-release-5-builds-backups-and-hermes.md)) and release 6 Home Assistant. Still open: the order of the other domains | Release 7 |
 
 Service data backups were answered by [ADR-0099](adr/0099-service-data-backups.md) and [ADR-0092](adr/0092-proxmox-backup-server-vm.md), and the NAS backup by [ADR-0093](adr/0093-nas-backup-with-snapshots-and-a-usb-copy.md).
+
+## Documentation not written yet
+
+The architecture-docs layout has documents this repository has no grounded material for. Each needs its values from the owner, not from a guess.
+
+| Document | What needs deciding | Owner |
+|----------|---------------------|-------|
+| `architecture/nfr.md` | Availability and recovery targets, and retention beyond what the ADRs already fix | TBD |
+| `operations/config.md` | Whether to keep one catalog of the settings in the example environment file and the `<domain>/lxc.yaml` inventories, or leave them documented where each is used | TBD |
+| `operations/errors.md` | Whether an error catalog is useful for a homelab whose failures surface as alerts | TBD |
+| `operations/runbooks/` | Which alerts need a runbook, beyond the acceptance checks in each operations document | TBD |
