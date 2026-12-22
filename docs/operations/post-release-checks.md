@@ -14,7 +14,7 @@ status: current
 
 # Post-release checks
 
-What to check on the server once the deploy agent has applied a release, for changes that CI and `tofu plan` cannot prove. Each item names the change that added it. Once an item has passed on a deployed release, move it to [`post-release-checks/<version>/check-list.md`](post-release-checks), ticked; the commands stay in the document of its domain. The checks of v0.3.0 to v0.3.3 are in [v0.3.0](post-release-checks/v0.3.0/check-list.md), [v0.3.1](post-release-checks/v0.3.1/check-list.md), [v0.3.2](post-release-checks/v0.3.2/check-list.md) and [v0.3.3](post-release-checks/v0.3.3/check-list.md), which the owner reviews on 2026-12-04, and those of v0.4.0 and v0.4.1 in [v0.4.0](post-release-checks/v0.4.0/check-list.md) and [v0.4.1](post-release-checks/v0.4.1/check-list.md), run on 2026-12-15; the items below are the ones still open.
+What to check on the server once the deploy agent has applied a release, for changes that CI and `tofu plan` cannot prove. Each item names the change that added it. Once an item has passed on a deployed release, move it to [`post-release-checks/<version>/check-list.md`](post-release-checks), ticked; the commands stay in the document of its domain. The checks of v0.3.0 to v0.3.3 are in [v0.3.0](post-release-checks/v0.3.0/check-list.md), [v0.3.1](post-release-checks/v0.3.1/check-list.md), [v0.3.2](post-release-checks/v0.3.2/check-list.md) and [v0.3.3](post-release-checks/v0.3.3/check-list.md), which the owner reviews on 2026-12-04, those of v0.4.0 and v0.4.1 in [v0.4.0](post-release-checks/v0.4.0/check-list.md) and [v0.4.1](post-release-checks/v0.4.1/check-list.md), run on 2026-12-15, and that of v0.5.0 in [v0.5.0](post-release-checks/v0.5.0/check-list.md), run on 2026-12-22; the items below are the ones still open.
 
 ## Before the release
 
@@ -138,10 +138,11 @@ Details, with the commands: [domains/network.md](network.md#check-the-homepage-a
 
 ### Homepage as a start page ([#305](https://github.com/JSisques/homelab/issues/305))
 
-- [ ] The page shows the services in their categories, each with its title, icon, description and green dot.
-- [ ] Each Grafana dashboard has a link that opens it, and a dashboard added to the folder appears after one deploy with nothing else edited.
-- [ ] The widgets show live data, none with an error, and the `traefik` LXC declares no secret for them.
-- [ ] With the page open in a browser for 5 minutes, `services-homepage-1` does not restart.
+- [ ] A dashboard added to the folder appears after one deploy with nothing else edited: after the next deploy, `Hermes -> https://grafana.homelab.jsisques.net/d/hermes` appears, `hermes.json` joining main:
+
+  ```bash
+  curl -s https://homelab.jsisques.net/api/services | jq -r '.[] | select(.name == "Dashboards") | .services[] | "\(.name) -> \(.href)"'
+  ```
 
 Details, with the commands: [domains/network.md](network.md#check-the-homepage-acceptance-criteria).
 
@@ -287,9 +288,8 @@ Details: [domains/monitoring.md](observability.md#availability-dashboard).
 
 ### Check history readable ([#313](https://github.com/JSisques/homelab/issues/313))
 
-- [ ] At the default 24-hour range, Check history shows exactly the 15 current checks, each name legible and not overlapping the next.
-- [ ] No `Value 1` row and no row named after a route's hostname, even within 24 hours of a rename.
-- [ ] A red stretch of one check (for example the blackbox exporter stopped for 2 minutes) is visible on its own row.
+- [ ] At the default 24-hour range, Check history shows exactly the 15 current checks, each name legible and not overlapping the next: on 2026-12-22 the panel's query returned exactly 15 series over 24 h, with existing zeros only on AdGuard primary at 21/12 20:49 and 22/12 00:19, but the rendered panel was not seen. The owner checks it at `http://192.168.0.202:3000/d/availability`.
+- [ ] A red stretch of one check (for example the blackbox exporter stopped for 2 minutes) is visible on its own row: the owner checks it in the panel at `http://192.168.0.202:3000/d/availability`.
 
 Details, with the commands: [domains/monitoring.md](observability.md#check-the-availability-dashboard-acceptance-criteria).
 

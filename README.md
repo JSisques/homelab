@@ -5,7 +5,7 @@
 
 Infrastructure as code for my homelab: one Proxmox server, rebuilt from this repository and one `.env` file.
 
-Latest release: [v0.4.1](CHANGELOG.md). An agent inside the LAN applies every release on its own; nobody deploys by hand.
+Latest release: [v0.5.0](CHANGELOG.md). An agent inside the LAN applies every release on its own; nobody deploys by hand.
 
 ## What runs today
 
