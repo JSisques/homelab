@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.6.0](https://github.com/JSisques/homelab/compare/v0.5.0...v0.6.0) (2026-12-22)
+
+
+### Features
+
+* **ai:** give Hermes its memory with Hindsight in local mode ([#319](https://github.com/JSisques/homelab/issues/319)) ([3f171c1](https://github.com/JSisques/homelab/commit/3f171c1f4091a6f34fb23ea0008d92b124694d2a))
+* **ai:** keep every hermes-gateway plan summary within a budget so the approval line is never cut ([#328](https://github.com/JSisques/homelab/issues/328)) ([#333](https://github.com/JSisques/homelab/issues/333)) ([4281923](https://github.com/JSisques/homelab/commit/4281923496ef9c58f536fbaf34bc9bc86364323c))
+* **ai:** run Hermes in LXC 212 over Telegram ([#318](https://github.com/JSisques/homelab/issues/318)) ([dc1283f](https://github.com/JSisques/homelab/commit/dc1283fdc7325eade0e4bc46778d42e31080cb3f))
+* **ai:** run hermes-gateway in LXC 213 with its approval bot and action log ([#322](https://github.com/JSisques/homelab/issues/322)) ([b0e95de](https://github.com/JSisques/homelab/commit/b0e95de9a0150e610ba03ee7a80fbc018560b761))
+* **ai:** run Hermes's code without network and browse through the allowlist ([#321](https://github.com/JSisques/homelab/issues/321)) ([be1be90](https://github.com/JSisques/homelab/commit/be1be908e691bc809b8dc86ef4bda2475447205e))
+* **ai:** sort Gmail through hermes-gateway, which cannot send ([#325](https://github.com/JSisques/homelab/issues/325)) ([3cc3ac8](https://github.com/JSisques/homelab/commit/3cc3ac82de351ca132d0f495d61481e30d42606e))
+* **platform:** define VMs in OpenTofu from storage/vm.yaml ([#315](https://github.com/JSisques/homelab/issues/315)) ([a869fc5](https://github.com/JSisques/homelab/commit/a869fc5fb1a3065c7394f84255e3f86ce1eff338))
+* **storage:** back up service data daily to Proxmox Backup Server and S3 ([#317](https://github.com/JSisques/homelab/issues/317)) ([87f4cd3](https://github.com/JSisques/homelab/commit/87f4cd3cc9a79c919f130c82056009ddd2b4ae58))
+* **storage:** install Proxmox Backup Server in VM 211 with its datastore on the NAS ([#316](https://github.com/JSisques/homelab/issues/316)) ([50d2e7c](https://github.com/JSisques/homelab/commit/50d2e7ccb89d5e9e6ac3593d9e92f056db51f813))
+
+
+### Bug Fixes
+
+* **ai:** refuse a plan at the caps before its summary reads Gmail ([#326](https://github.com/JSisques/homelab/issues/326)) ([#331](https://github.com/JSisques/homelab/issues/331)) ([f6e0827](https://github.com/JSisques/homelab/commit/f6e082773ea8881e03ddc2138a2be8e41e7d579e))
+* **ai:** validate the arguments of the hermes-gateway Gmail tools before calling Gmail ([#327](https://github.com/JSisques/homelab/issues/327)) ([#332](https://github.com/JSisques/homelab/issues/332)) ([50c8399](https://github.com/JSisques/homelab/commit/50c83998eb221100d4e559d5b8d8330311a8e3b1))
+* **ci:** wait for Proxmox Backup Server to be ready in the Service backup check ([#323](https://github.com/JSisques/homelab/issues/323)) ([#329](https://github.com/JSisques/homelab/issues/329)) ([569a379](https://github.com/JSisques/homelab/commit/569a379e2e706aaee3a88a7d977508c9ffc6534c))
+
 ## [0.5.0](https://github.com/JSisques/homelab/compare/v0.4.1...v0.5.0) (2026-12-20)
 
 
