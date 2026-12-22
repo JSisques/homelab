@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/JSisques/homelab/compare/v0.4.1...v0.5.0) (2026-12-20)
+
+
+### Features
+
+* **ai:** let the owner's Engram token reach every project ([#310](https://github.com/JSisques/homelab/issues/310)) ([2a1a4b9](https://github.com/JSisques/homelab/commit/2a1a4b9d612dd70f26d435e49843ef67f92d46e6))
+* **network:** add the owner's phone as a WireGuard peer ([#309](https://github.com/JSisques/homelab/issues/309)) ([9042a52](https://github.com/JSisques/homelab/commit/9042a52074a3627841743e4b7b49941fd7569599))
+* **network:** make the homepage a start page with categories and widgets ([#312](https://github.com/JSisques/homelab/issues/312)) ([6daeec3](https://github.com/JSisques/homelab/commit/6daeec36174e8cbdaf68dc930bfadcb01d71dc8f))
+
+
+### Bug Fixes
+
+* **monitoring:** readable Check history with only current checks ([#314](https://github.com/JSisques/homelab/issues/314)) ([aa7097e](https://github.com/JSisques/homelab/commit/aa7097ef791bf702bc04fcec3fa45f36bad5b011))
+
 ## [0.4.1](https://github.com/JSisques/homelab/compare/v0.4.0...v0.4.1) (2026-12-15)
 
 

@@ -227,7 +227,8 @@ The `release-please` workflow ([`.github/workflows/release-please.yml`](../../.g
 - **The first release pull request proposes `v0.1.0`.** With no previous release, release-please uses `initial-version`; without it, the `simple` type would propose `v1.0.0`.
 - **The first breaking change after that bumps to `v1.0.0`,** so the major-version gate works from the first release.
 - **Release pull requests run CI** and merge under branch protection like any other: the workflow opens them with `RELEASE_PLEASE_TOKEN`, since pull requests opened with `GITHUB_TOKEN` start no workflows ([ADR-0027](../adr/0027-release-please-token.md)).
-- Do not edit `CHANGELOG.md` or the manifest by hand; release-please owns them.
+- Do not edit `CHANGELOG.md` or the manifest by hand; release-please owns them, with the one-off `v0.5.0` baseline below as the only exception.
+- **`v0.5.0` was tagged by hand on `aa7097e`** (on `main`, as the deploy agent requires, [ADR-0027](../adr/0027-release-please-token.md)) instead of merging the release pull request #311, so the manifest and the `0.5.0` `CHANGELOG.md` section were written by hand once; release-please counts the next release from that tag.
 - release-please creates and applies the `autorelease: pending` and `autorelease: tagged` labels to its pull requests, and uses them to find the release to tag. Do not remove them.
 
 ## smith work container image
